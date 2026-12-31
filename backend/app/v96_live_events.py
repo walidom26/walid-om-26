@@ -658,6 +658,8 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
         down = bool(carrier_down and (bool(carrier_down["is_down"]) or int(carrier_down["health"]) <= 0))
         same_server = bool(session and str(session[0]).startswith(str(account_server_id) + ":"))
         fresh = bool(pose and len(pose) >= 4 and clock.monotonic() - float(pose[3]) <= 8.0)
+        last_seen = int(state["bag_last_seen_at"] or state["updated_at"])
+
         if down and same_server and fresh:
             db.execute(text("""UPDATE v96_diamond_facility_state
                 SET bag_status='dropped',carrier_account_id=NULL,carrier_gang_id=NULL,
@@ -665,22 +667,20 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 WHERE id=:id AND bag_status='carried'"""),
                 {"x": float(pose[0]), "y": float(pose[1]), "z": float(pose[2]),
                  "now": now, "id": int(state["id"])})
+            db.execute(text("""INSERT INTO v96_diamond_audit
+                (server_id,occurrence_key,gang_id,account_id,action_key,result_key,details,x,y,z,created_at)
+                VALUES(:server,:occurrence,:gang,:account,'carrier_down','bag_dropped',
+                       'carrier entered medical down state; bag dropped at last server pose',
+                       :x,:y,:z,:now)"""),
+                {"server": str(account_server_id), "occurrence": state["occurrence_key"],
+                 "gang": int(state["carrier_gang_id"] or 0), "account": carrier_id,
+                 "x": float(pose[0]), "y": float(pose[1]), "z": float(pose[2]), "now": now})
             state = dict(state)
             state.update({"bag_status": "dropped", "carrier_account_id": None,
                           "carrier_gang_id": None, "bag_x": float(pose[0]),
                           "bag_y": float(pose[1]), "bag_z": float(pose[2])})
             return state
-        if same_server and fresh:
-            db.execute(text("""UPDATE v96_diamond_facility_state
-                SET bag_x=:x,bag_y=:y,bag_z=:z,bag_last_seen_at=:now,updated_at=:now
-                WHERE id=:id AND bag_status='carried'"""),
-                {"x": float(pose[0]), "y": float(pose[1]), "z": float(pose[2]),
-                 "now": now, "id": int(state["id"])})
-            state = dict(state)
-            state.update({"bag_x": float(pose[0]), "bag_y": float(pose[1]),
-                          "bag_z": float(pose[2]), "bag_last_seen_at": now})
-            return state
-        last_seen = int(state["bag_last_seen_at"] or state["updated_at"])
+
         if same_server and fresh:
             elapsed = max(1, int(now) - last_seen)
             verified_distance = math.sqrt(
@@ -690,10 +690,10 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             )
             if verified_distance / float(elapsed) > 5.4:
                 # Carrier movement is server-checked; impossible speed drops
-                # the one shipment at its last verified position.
+                # the single shipment at its last previously verified position.
                 db.execute(text("""UPDATE v96_diamond_facility_state
-                    SET bag_status='dropped',carrier_account_id=NULL,carrier_gang_id=NULL,
-                        updated_at=:now WHERE id=:id AND bag_status='carried'"""),
+                    SET bag_status='dropped',carrier_account_id=NULL,carrier_gang_id=NULL,updated_at=:now
+                    WHERE id=:id AND bag_status='carried'"""),
                     {"now": now, "id": int(state["id"])})
                 db.execute(text("""INSERT INTO v96_diamond_audit
                     (server_id,occurrence_key,gang_id,account_id,action_key,result_key,details,x,y,z,created_at)
@@ -708,6 +708,17 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 state.update({"bag_status": "dropped", "carrier_account_id": None,
                               "carrier_gang_id": None})
                 return state
+
+            db.execute(text("""UPDATE v96_diamond_facility_state
+                SET bag_x=:x,bag_y=:y,bag_z=:z,bag_last_seen_at=:now,updated_at=:now
+                WHERE id=:id AND bag_status='carried'"""),
+                {"x": float(pose[0]), "y": float(pose[1]), "z": float(pose[2]),
+                 "now": now, "id": int(state["id"])})
+            state = dict(state)
+            state.update({"bag_x": float(pose[0]), "bag_y": float(pose[1]),
+                          "bag_z": float(pose[2]), "bag_last_seen_at": now})
+            return state
+
         if int(now) - last_seen >= DIAMOND_CARRIER_GRACE_SECONDS:
             db.execute(text("""UPDATE v96_diamond_facility_state
                 SET bag_status='dropped',carrier_account_id=NULL,carrier_gang_id=NULL,updated_at=:now
