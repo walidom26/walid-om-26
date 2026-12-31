@@ -361,9 +361,11 @@ func _run() -> void:
             weapon_range_collision_valid = false
     if weapon_ranges.size() == 1:
         var weapon_range := weapon_ranges[0] as Node3D
-        weapon_range_collision_valid = weapon_range_collision_valid and weapon_range.get_node_or_null("WeaponRangeBackstopCollision") != null
+        weapon_range_collision_valid = weapon_range_collision_valid and (
+            weapon_range.get_node_or_null("WeaponRangeBackstopCollision") != null
             and weapon_range.get_node_or_null("WeaponRangeLeftSafetyWallCollision") != null
             and weapon_range.get_node_or_null("WeaponRangeRightSafetyWallCollision") != null
+        )
     _check(weapon_range_collision_valid and weapon_lane_indices.size() == 3,
         "ميدان الرماية يعرض ثلاث حارات حقيقية بأهداف وتصادمات وحاجز أمان")
 
