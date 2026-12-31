@@ -37,6 +37,11 @@ def register_v68_armory(app, deps):
     write_db_dep = deps.get("serialized_write_db_dep", db_dep)
     Membership = deps["FactionMembership"]
     ActionLog = deps["FactionActionLog"]
+    require_weapon_license = deps.get("require_weapon_license")
+
+    def require_permit(db, account_id: int) -> None:
+        if require_weapon_license is not None:
+            require_weapon_license(db, account_id, "weapon")
 
     class FactionArmoryAsset(Base):
         __tablename__ = "faction_armory_assets"
@@ -102,11 +107,13 @@ def register_v68_armory(app, deps):
     @app.get("/factions/armory")
     def faction_armory_inventory(account=Depends(current_account), db=Depends(db_dep)):
         member = membership_or_403(db, account.id)
+        require_permit(db, account.id)
         return snapshot(db, account.id, member.faction_id, member.rank)
 
     @app.post("/factions/armory/collect-all")
     def faction_armory_collect_all(account=Depends(current_account), db=Depends(write_db_dep)):
         member = membership_or_403(db, account.id)
+        require_permit(db, account.id)
         now = int(time.time())
         granted_weapons = []
         granted_supplies = []
