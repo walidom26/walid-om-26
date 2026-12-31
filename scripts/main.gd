@@ -165,6 +165,7 @@ var police_hq_offset := Vector3.ZERO
 var police_hq_floor := 0
 var nearest_hq_point := -1
 var pending_hq_action := ""
+var pending_hq_faction_id := ""
 var pending_hq_floor := -1
 var pending_faction_command_panel := false
 var police_equipment_view := "armory"
@@ -2601,8 +2602,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         if operation == "v27_faction_room_access":
             if not pending_hq_action.is_empty():
                 pending_hq_action = ""
+                pending_hq_faction_id = ""
                 pending_hq_floor = -1
-                _set_status("رفض الخادم صلاحية مركز الشرطة: " + str(payload.get("detail", "تعذر التحقق")))
+                _set_status("رفض الخادم صلاحية غرفة الفصيل: " + str(payload.get("detail", "تعذر التحقق")))
                 return
             pending_landmark.clear()
             pending_landmark_access = false
@@ -5217,15 +5219,14 @@ func _interact_hospital() -> void:
         return
     match str(hospital_points[nearest_hospital_point].action):
         "exit", "garage_exit": _exit_interior()
-        "ambulance_bay": _set_status("مرآب الإسعاف: منطقة تحميل ونزول سيارات الطوارئ. استخدم مدخل المركبات المخصص.")
-        "medical_store": _issue_hospital_medical_supply()
+        "ambulance_bay": _request_faction_room_access("ems", "ambulance_bay", "ambulance_bay", hospital_floor)
+        "medical_store": _request_faction_room_access("ems", "medical_store", "medical_supply_store", hospital_floor)
         "reception": ems_hospital.call("_toggle")
         "triage", "exam", "ward": ems_hospital.call("_examine")
-        "surgery": ems_hospital.call("_treat_hospital")
-        "pharmacy": _set_status("الصيدلية: صرف المستلزمات الطبية عبر سجل الحالة.")
+        "surgery": _request_faction_room_access("ems", "surgery", "emergency", hospital_floor)
+        "pharmacy": _request_faction_room_access("ems", "pharmacy", "pharmacy", hospital_floor)
         "elevator": _use_hospital_elevator()
-        "admin": _set_status("إدارة المستشفى: سجلات المناوبات والموظفين متاحة من لوحة هيئة الإسعاف.")
-
+        "admin": _request_faction_room_access("ems", "admin", "medical_director", hospital_floor)
 func _issue_hospital_medical_supply() -> void:
     # Online inventory is server-authoritative. Do not grant local-only items to an online character.
     if not ApiClient.access_token.is_empty():
@@ -5256,17 +5257,27 @@ func _issue_hospital_medical_supply() -> void:
 
 
 func _use_hospital_elevator() -> void:
-    hospital_floor = (hospital_floor + 1) % 3
-    var floor_y := -4.7 if hospital_floor == 0 else (0.3 if hospital_floor == 1 else 4.9)
-    # Keep the generated-interior coordinate contract explicit: the hospital
-    # room is authored below the interior root's remote staging level.
-    # The runtime offset remains hospital_interior_offset for compatibility
-    # with the existing generated collision and interaction nodes.
-    # interior_root.global_position + Vector3(0,-150.0+floor_y,8.0)
-    player.global_position = hospital_interior_offset + Vector3(0,floor_y,8.0)
-    var floor_label := "المرآب ومخزن المستلزمات" if hospital_floor == 0 else ("الطوارئ والاستقبال والعيادات" if hospital_floor == 1 else "أجنحة المرضى والإدارة والاجتماعات")
-    _set_status("المصعد: وصلت إلى " + floor_label + ".")
-
+    var window := Window.new()
+    window.title = "مصعد المستشفى | اختر الطابق"
+    window.size = Vector2i(440, 300)
+    add_child(window)
+    var column := VBoxContainer.new()
+    column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    column.layout_direction = Control.LAYOUT_DIRECTION_RTL
+    window.add_child(column)
+    var floor_titles := ["0 — المرآب والمستلزمات", "1 — الاستقبال والعيادات والطوارئ", "2 — السجلات والأجنحة والإدارة"]
+    var room_ids := ["reception", "triage", "patient_ward"]
+    for floor in range(3):
+        var captured_floor := floor
+        var button := Button.new()
+        button.text = floor_titles[captured_floor]
+        button.custom_minimum_size.y = 48
+        button.pressed.connect(func():
+            _request_faction_room_access("ems", "hospital_elevator", room_ids[captured_floor], captured_floor)
+            window.queue_free()
+        )
+        column.add_child(button)
+    window.popup_centered()
 func _interior_subtitle(role: String) -> String:
     match role:
         "Police": return "الاستقبال • البلاغات • مكاتب الضباط"
@@ -5319,49 +5330,18 @@ func _interact_police_hq() -> void:
         "fines", "citizen_services":
             if ApiClient.access_token.is_empty(): _set_status("خدمة المخالفات تتطلب اتصالاً بحسابك.")
             else: ApiClient.fetch_my_fines()
-        "missions":
-            if ApiClient.access_token.is_empty(): _set_status("لوحة المهام المحفوظة تتطلب حساباً واتصالاً بالخادم.")
-            else: ApiClient.fetch_v27_faction_tasks()
-        "dispatch":
-            if ApiClient.access_token.is_empty(): _set_status("البلاغات تتطلب اتصالاً بحسابك.")
-            else: ApiClient.fetch_dispatch_calls("police")
-        "garage":
-            if ApiClient.access_token.is_empty(): _set_status("مرآب الفصيل يتطلب تسجيل الدخول وعضوية شرطة.")
-            else: ApiClient.fetch_v27_faction_fleet()
-        "return_vehicle":
-            if ApiClient.access_token.is_empty(): _set_status("إرجاع مركبة الفصيل يتطلب اتصالاً بالخادم.")
-            else:
-                var return_error: Error = ApiClient.return_v27_faction_vehicle()
-                if return_error != OK: _set_status("لا توجد عهدة مركبة صالحة للإرجاع: " + str(return_error))
+        "missions", "dispatch": _request_hq_room_access(action, "patrol_dispatch", police_hq_floor)
+        "garage", "return_vehicle": _request_hq_room_access(action, "fleet_garage", police_hq_floor)
         "duty": _show_police_duty_actions()
         "investigations": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
         "swat": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
         "leadership": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
-        "armory", "weapon_shop":
-            police_equipment_view = "shop" if action == "weapon_shop" else "armory"
-            if ApiClient.access_token.is_empty(): _set_status("مخزون وتجهيزات الشرطة يتطلب تسجيل الدخول.")
-            else:
-                var equipment_error: Error = ApiClient.fetch_v23_police_equipment_catalog()
-                if equipment_error != OK: _set_status("تعذر تحميل مخزون الشرطة: " + str(equipment_error))
-        "training":
-            if ApiClient.access_token.is_empty(): _set_status("الاختبار الشرطي محفوظ على الخادم ويتطلب تسجيل الدخول.")
-            else:
-                var exam_error: Error = ApiClient.fetch_v23_training_exam("police_basic")
-                if exam_error != OK: _set_status("تعذر بدء اختبار الشرطة: " + str(exam_error))
-        "range": _show_police_range_training()
-        "custody":
-            police_custody_roster_view = false
-            if ApiClient.access_token.is_empty(): _set_status("خدمات التوقيف تتطلب تسجيل الدخول.")
-            else:
-                var custody_error: Error = ApiClient.fetch_v23_police_custody_self()
-                if custody_error != OK: _set_status("تعذر تحميل حالة التوقيف: " + str(custody_error))
-        "warrants":
-            if ApiClient.access_token.is_empty(): _set_status("نظام المطلوبين يتطلب تسجيل الدخول.")
-            else:
-                var warrants_error: Error = ApiClient.fetch_v23_police_warrants()
-                if warrants_error != OK: _set_status("تعذر تحميل قائمة المطلوبين: " + str(warrants_error))
+        "armory", "weapon_shop": _request_hq_room_access(action, "police_armory", police_hq_floor)
+        "training": _request_hq_room_access(action, "training_yard", police_hq_floor)
+        "range": _request_hq_room_access(action, "shooting_range", police_hq_floor)
+        "custody": _request_hq_room_access(action, "custody_office", police_hq_floor)
+        "warrants": _request_hq_room_access(action, "investigation_lab", police_hq_floor)
         _: _set_status("هذه النقطة موجودة، لكن لا توجد خدمة خادمية موصولة بها بعد.")
-
 func _show_police_hq_elevator() -> void:
     var window := Window.new()
     window.title = "مصعد مركز الشرطة"
@@ -5382,65 +5362,47 @@ func _show_police_hq_elevator() -> void:
     heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(heading)
     var floor_names := ["0 — المرآب والتجهيز", "1 — الاستقبال والخدمات", "2 — العمليات والوحدات", "3 — القيادة العليا"]
+    var floor_room_ids := ["public_lobby", "traffic_office", "operations_command", "chief_office"]
     for floor_index in range(4):
         var button := Button.new()
         button.text = floor_names[floor_index]
         button.custom_minimum_size.y = 48
         button.pressed.connect(func():
             window.queue_free()
-            if floor_index == 3:
-                _request_hq_room_access("floor", "chief_office", 3)
-            else:
-                _move_to_police_hq_floor(floor_index)
+            _request_hq_room_access("floor", floor_room_ids[floor_index], floor_index)
         )
         column.add_child(button)
     window.popup_centered()
-
 func _move_to_police_hq_floor(floor_index: int) -> void:
     police_hq_floor = clampi(floor_index, 0, 3)
     player.global_position = police_hq_offset + Vector3(12.2, float(police_hq_floor) * 4.25 + 0.3, 3.0)
     _set_status("وصل المصعد إلى الطابق %d. استخدم الدوائر الزرقاء للخدمات." % police_hq_floor)
 
 func _request_hq_room_access(action: String, room_id: String, floor_index: int) -> void:
-    if ApiClient.access_token.is_empty():
-        _set_status("يجب تسجيل الدخول للتحقق من صلاحية هذه المنطقة على الخادم.")
-        return
-    if not pending_hq_action.is_empty() or pending_landmark_access:
-        _set_status("جارٍ إكمال تحقق صلاحية سابق؛ انتظر قليلاً.")
-        return
-    pending_hq_action = action
-    pending_hq_floor = floor_index
-    var err: Error = ApiClient.check_v27_faction_room_access("police", room_id)
-    if err != OK:
-        pending_hq_action = ""
-        pending_hq_floor = -1
-        _set_status("تعذر إرسال طلب الصلاحية: " + str(err))
-    else:
-        _set_status("جارٍ التحقق من الرتبة والوحدة والدوام على الخادم...")
-
+    _request_faction_room_access("police", action, room_id, floor_index)
 func _handle_hq_room_access(payload: Dictionary) -> void:
     var action := pending_hq_action
+    var faction_id := pending_hq_faction_id
     var floor_index := pending_hq_floor
     pending_hq_action = ""
+    pending_hq_faction_id = ""
     pending_hq_floor = -1
     if not bool(payload.get("allowed", false)):
-        _set_status("رفض الخادم الوصول: " + str(payload.get("reason", "denied")))
+        var reasons := {
+            "wrong_faction":"عضويتك ليست في هذا الفصيل.",
+            "off_duty":"يجب بدء المناوبة قبل دخول هذه الغرفة.",
+            "rank_too_low":"رتبتك الحالية لا تسمح بدخول هذه الغرفة.",
+            "wrong_unit":"هذه الغرفة مخصصة لوحدة تخصصية محددة."
+        }
+        var reason := str(payload.get("reason", "denied"))
+        _set_status("رفض الخادم الدخول: " + str(reasons.get(reason, "لا تملك صلاحية الغرفة.")))
         return
-    match action:
-        "floor": _move_to_police_hq_floor(floor_index)
-        "investigations":
-            _set_status("تم التحقق من صلاحية التحقيقات. جارٍ تحميل سجلات القضايا المتاحة...")
-            ApiClient.fetch_court_cases()
-        "swat": _set_status("تم التحقق من تصريح SWAT. واجهة العمليات الخاصة لم تُدمج بعد.")
-        "leadership":
-            _set_status("تم التحقق من صلاحية القيادة. جارٍ تحميل سجل الأعضاء...")
-            pending_faction_command_panel = true
-            var roster_error: Error = ApiClient.fetch_v27_faction_roster()
-            if roster_error != OK:
-                pending_faction_command_panel = false
-                _set_status("تعذر تحميل سجل الأعضاء: " + str(roster_error))
-
-
+    match faction_id:
+        "police": _handle_authorized_police_room(action, floor_index)
+        "army": _handle_authorized_army_room(action, floor_index)
+        "republican_guard": _handle_authorized_guard_room(action, floor_index)
+        "ems": _handle_authorized_ems_room(action, floor_index)
+        _: _set_status("لا توجد خدمة مرتبطة بهذا الفصيل.")
 func _show_faction_command_panel(roster: Dictionary) -> void:
     var faction_id := str(roster.get("faction_id", GameCore.profile.faction_id)).to_lower()
     var faction_rank := int(GameCore.profile.faction_rank)
@@ -5789,6 +5751,20 @@ func _show_police_task_board(payload: Dictionary) -> void:
             _set_status("لوحة أعضاء الفصيل غير متاحة حالياً.")
     )
     overview_actions.add_child(roster_button)
+
+    var fleet_button := Button.new()
+    fleet_button.text = "مركبات الفصيل"
+    fleet_button.custom_minimum_size.y = 42
+    fleet_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    fleet_button.pressed.connect(func():
+        if ApiClient.access_token.is_empty():
+            _set_status("أسطول الفصيل يتطلب تسجيل الدخول.")
+            return
+        var fleet_error: Error = ApiClient.fetch_v27_faction_fleet()
+        if fleet_error != OK:
+            _set_status("تعذر تحميل مركبات الفصيل: " + str(fleet_error))
+    )
+    overview_actions.add_child(fleet_button)
 
     var refresh := Button.new()
     refresh.text = "تحديث المهام والدوام"
@@ -7327,20 +7303,19 @@ func _update_army_hq_prompt() -> void:
 
 func _interact_army_hq() -> void:
     if nearest_army_point < 0 or nearest_army_point >= army_hq_points.size():
-        _set_status("اقترب من دائرة ذهبية داخل القاعدة أولاً.")
+        _set_status("اقترب من دائرة خضراء داخل القاعدة أولاً.")
         return
     var action := str(army_hq_points[nearest_army_point].action)
     match action:
         "exit": _exit_interior()
         "duty": _show_army_duty_window()
-        "training": _show_army_training_window()
-        "vehicle": _show_army_vehicle_window()
-        "missions": _show_army_missions_window()
-        "armory": _show_army_armory_window()
-        "records": _show_army_records_window()
-        "leadership": _show_army_leadership_window()
+        "training": _request_faction_room_access("army", action, "training_yard", army_hq_floor)
+        "vehicle": _request_faction_room_access("army", action, "vehicle_motorpool", army_hq_floor)
+        "missions": _request_faction_room_access("army", action, "operations_center", army_hq_floor)
+        "armory": _request_faction_room_access("army", action, "armory", army_hq_floor)
+        "records": _request_faction_room_access("army", action, "barracks", army_hq_floor)
+        "leadership": _request_faction_room_access("army", action, "commander_hq", army_hq_floor)
         "elevator": _show_army_elevator()
-
 func _army_window(title_text: String, size: Vector2i = Vector2i(560, 600)) -> Dictionary:
     var window := Window.new()
     window.title = title_text
@@ -7880,14 +7855,15 @@ func _show_army_leadership_window() -> void:
     ui.window.popup_centered()
 
 func _show_army_elevator() -> void:
-    var ui := _army_window("مصعد القاعدة العسكرية", Vector2i(420, 300))
+    var ui := _army_window("مصعد القاعدة العسكرية | تحقق خادمي", Vector2i(420, 300))
     var column: VBoxContainer = ui.column
+    var room_ids := ["gate", "base_hall", "command_hall"]
     for floor in range(3):
+        var captured_floor := floor
         var button := Button.new()
-        button.text = "الطابق " + str(floor)
+        button.text = "الطابق " + str(captured_floor)
         button.pressed.connect(func():
-            army_hq_floor = floor
-            player.global_position = army_hq_offset + Vector3(15, float(floor) * 4.0 + 0.3, 0)
+            _request_faction_room_access("army", "army_elevator", room_ids[captured_floor], captured_floor)
             ui.window.queue_free()
         )
         column.add_child(button)
@@ -7915,20 +7891,16 @@ func _interact_guard_site() -> void:
     var action := str(guard_points[nearest_guard_point].action)
     match action:
         "exit": _exit_interior()
-        "access": _show_guard_access_window()
-        "duty_training": _show_guard_duty_training_window()
-        "vehicles": _show_guard_vehicle_window()
-        "missions": _show_guard_missions_window()
-        "permits": _show_guard_permits_window()
-        "records": _show_guard_records_window()
-        "command": _show_guard_command_window()
-        "civilian_prison": _show_guard_custody_window("civilian")
-        "government_prison": _show_guard_custody_window("government")
-        "palace_permit": _show_guard_palace_permit_window()
-        "ceremony": _show_guard_ceremony_window()
-        "protect_person": _show_guard_protection_window()
+        "access", "duty_training": _request_faction_room_access("republican_guard", action, "reception", guard_floor)
+        "vehicles": _request_faction_room_access("republican_guard", action, "motorcade_garage", guard_floor)
+        "missions": _request_faction_room_access("republican_guard", action, "convoy_ops", guard_floor)
+        "permits", "protect_person": _request_faction_room_access("republican_guard", action, "protection_office", guard_floor)
+        "records": _request_faction_room_access("republican_guard", action, "guard_records", guard_floor)
+        "command": _request_faction_room_access("republican_guard", action, "commander_suite", guard_floor)
+        "civilian_prison": _request_faction_room_access("republican_guard", action, "civilian_cell", guard_floor)
+        "government_prison": _request_faction_room_access("republican_guard", action, "government_cell", guard_floor)
+        "palace_permit", "ceremony": _request_faction_room_access("republican_guard", action, "ceremonial_hall", guard_floor)
         "elevator": _show_guard_elevator()
-
 func _guard_window(title_text: String, size: Vector2i = Vector2i(620, 560)) -> Dictionary:
     var window := Window.new()
     window.title = title_text
@@ -8248,18 +8220,19 @@ func _show_guard_records_window() -> void:
     ui.window.popup_centered()
 
 func _show_guard_elevator() -> void:
-    var ui := _guard_window("مصعد مرافق الحرس", Vector2i(420, 300))
+    var ui := _guard_window("مصعد مرافق الحرس | تحقق خادمي", Vector2i(420, 300))
     var column: VBoxContainer = ui.column
+    var room_ids := ["reception", "service_hall", "upper_hall"]
     for floor in range(3):
-        var button := Button.new(); button.text = "الطابق " + str(floor)
         var captured_floor := floor
+        var button := Button.new()
+        button.text = "الطابق " + str(captured_floor)
         button.pressed.connect(func():
-            guard_floor = captured_floor
-            player.global_position = guard_offset + Vector3(15, float(captured_floor) * 4.2 + 0.3, 0)
-            ui.window.queue_free())
+            _request_faction_room_access("republican_guard", "guard_elevator", room_ids[captured_floor], captured_floor)
+            ui.window.queue_free()
+        )
         column.add_child(button)
     ui.window.popup_centered()
-
 func _build_district() -> void:
     # The district is created exactly once, no matter how often this runs.
     if is_instance_valid(district):
@@ -8464,3 +8437,118 @@ func _show_army_advanced_operations_window() -> void:
     ApiClient.fetch_v95_army_operations_pending()
     ui.window.popup_centered()
 
+func _request_faction_room_access(faction_id: String, action: String, room_id: String, floor_index: int = -1) -> void:
+    if ApiClient.access_token.is_empty():
+        _set_status("يجب تسجيل الدخول للتحقق من صلاحية الغرفة من خادم الفصيل.")
+        return
+    if not pending_hq_action.is_empty() or pending_landmark_access:
+        _set_status("هناك تحقق صلاحية سابق قيد التنفيذ؛ انتظر نتيجته.")
+        return
+    pending_hq_action = action
+    pending_hq_faction_id = faction_id
+    pending_hq_floor = floor_index
+    var err: Error = ApiClient.check_v27_faction_room_access(faction_id, room_id)
+    if err != OK:
+        pending_hq_action = ""
+        pending_hq_faction_id = ""
+        pending_hq_floor = -1
+        _set_status("تعذر إرسال طلب صلاحية الغرفة: " + str(err))
+    else:
+        _set_status("جارٍ التحقق خادمياً من الفصيل والرتبة والوحدة والدوام...")
+
+func _handle_authorized_police_room(action: String, floor_index: int) -> void:
+    match action:
+        "floor": _move_to_police_hq_floor(floor_index)
+        "investigations":
+            _set_status("تم اعتماد صلاحية التحقيقات. جارٍ تحميل القضايا.")
+            ApiClient.fetch_court_cases()
+        "warrants":
+            var warrants_error: Error = ApiClient.fetch_v23_police_warrants()
+            if warrants_error != OK: _set_status("تعذر تحميل قائمة المطلوبين: " + str(warrants_error))
+        "swat": _set_status("تم اعتماد صلاحية SWAT. افتح مهمة العمليات الخاصة من لوحة الفصيل.")
+        "missions":
+            var task_error: Error = ApiClient.fetch_v27_faction_tasks()
+            if task_error != OK: _set_status("تعذر تحميل مهام الشرطة: " + str(task_error))
+        "dispatch":
+            var dispatch_error: Error = ApiClient.fetch_dispatch_calls("police")
+            if dispatch_error != OK: _set_status("تعذر تحميل البلاغات: " + str(dispatch_error))
+        "garage":
+            var garage_error: Error = ApiClient.fetch_v27_faction_fleet()
+            if garage_error != OK: _set_status("تعذر تحميل الأسطول: " + str(garage_error))
+        "return_vehicle":
+            var return_error: Error = ApiClient.return_v27_faction_vehicle()
+            if return_error != OK: _set_status("تعذر إرجاع المركبة: " + str(return_error))
+        "armory", "weapon_shop":
+            police_equipment_view = "shop" if action == "weapon_shop" else "armory"
+            var equipment_error: Error = ApiClient.fetch_v23_police_equipment_catalog()
+            if equipment_error != OK: _set_status("تعذر تحميل مخزون الشرطة: " + str(equipment_error))
+        "training":
+            var exam_error: Error = ApiClient.fetch_v23_training_exam("police_basic")
+            if exam_error != OK: _set_status("تعذر بدء اختبار الشرطة: " + str(exam_error))
+        "range": _show_police_range_training()
+        "custody":
+            police_custody_roster_view = false
+            var custody_error: Error = ApiClient.fetch_v23_police_custody_self()
+            if custody_error != OK: _set_status("تعذر تحميل حالة التوقيف: " + str(custody_error))
+        "leadership":
+            pending_faction_command_panel = true
+            var roster_error: Error = ApiClient.fetch_v27_faction_roster()
+            if roster_error != OK:
+                pending_faction_command_panel = false
+                _set_status("تعذر تحميل سجل الأعضاء: " + str(roster_error))
+        _: _set_status("تم اعتماد صلاحية الغرفة.")
+
+func _handle_authorized_army_room(action: String, floor_index: int) -> void:
+    match action:
+        "army_elevator": _move_to_army_hq_floor(floor_index)
+        "training": _show_army_training_window()
+        "vehicle": _show_army_vehicle_window()
+        "missions": _show_army_missions_window()
+        "armory": _show_army_armory_window()
+        "records": _show_army_records_window()
+        "leadership": _show_army_leadership_window()
+        _: _set_status("تم اعتماد صلاحية غرفة الجيش.")
+
+func _move_to_army_hq_floor(floor_index: int) -> void:
+    army_hq_floor = clampi(floor_index, 0, 2)
+    player.global_position = army_hq_offset + Vector3(15, float(army_hq_floor) * 4.0 + 0.3, 0)
+    _set_status("وصلت إلى طابق القاعدة العسكرية %d بعد التحقق من صلاحية الوصول." % army_hq_floor)
+
+func _handle_authorized_guard_room(action: String, floor_index: int) -> void:
+    match action:
+        "guard_elevator": _move_to_guard_hq_floor(floor_index)
+        "access": _show_guard_access_window()
+        "duty_training": _show_guard_duty_training_window()
+        "vehicles": _show_guard_vehicle_window()
+        "missions": _show_guard_missions_window()
+        "permits": _show_guard_permits_window()
+        "protect_person": _show_guard_protection_window()
+        "records": _show_guard_records_window()
+        "command": _show_guard_command_window()
+        "civilian_prison": _show_guard_custody_window("civilian")
+        "government_prison": _show_guard_custody_window("government")
+        "palace_permit": _show_guard_palace_permit_window()
+        "ceremony": _show_guard_ceremony_window()
+        _: _set_status("تم اعتماد صلاحية غرفة الحرس.")
+
+func _move_to_guard_hq_floor(floor_index: int) -> void:
+    guard_floor = clampi(floor_index, 0, 2)
+    player.global_position = guard_offset + Vector3(15, float(guard_floor) * 4.2 + 0.3, 0)
+    _set_status("وصلت إلى طابق مرافق الحرس %d بعد التحقق من صلاحية الوصول." % guard_floor)
+
+func _handle_authorized_ems_room(action: String, floor_index: int) -> void:
+    match action:
+        "hospital_elevator": _move_to_hospital_floor(floor_index)
+        "medical_store": _issue_hospital_medical_supply()
+        "ambulance_bay": ApiClient.fetch_v27_faction_fleet()
+        "surgery": ems_hospital.call("_treat_hospital")
+        "pharmacy": _set_status("تم اعتماد دخول صيدلية الموظفين الطبية. صرف الدواء يجب أن يمر عبر سجل المستلزمات.")
+        "admin": ems_hospital.call("_open_server_roster")
+        _: _set_status("تم اعتماد صلاحية الغرفة الطبية.")
+
+func _move_to_hospital_floor(floor_index: int) -> void:
+    hospital_floor = clampi(floor_index, 0, 2)
+    var floor_y := -4.7 if hospital_floor == 0 else (0.3 if hospital_floor == 1 else 4.9)
+    player.global_position = hospital_interior_offset + Vector3(0, floor_y, 8.0)
+    var floor_label := "المرآب ومخزن المستلزمات" if hospital_floor == 0 else ("الطوارئ والاستقبال والعيادات" if hospital_floor == 1 else "أجنحة المرضى والإدارة والاجتماعات")
+    _set_status("تم التحقق من الوصول إلى: " + floor_label)

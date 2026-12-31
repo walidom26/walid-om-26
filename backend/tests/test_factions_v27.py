@@ -149,3 +149,110 @@ armored=client.post('/v27/factions/vehicles/checkout',headers=gh,json={'model_id
 assert armored.status_code==200,armored.text
 assert client.post('/v27/factions/vehicles/return',headers=gh,json={'lease_token':armored.json()['lease_token']}).status_code==200
 print('PASS: faction facilities, rank-based room access, command rank/unit management, duty-gated fleet checkout, duplicate prevention, lease return, SWAT qualification, real gang/court membership and Guard armored-vehicle permit')
+
+
+# EMS emergency response fleet uses an actual catalogued fire engine with strict rank/unit/course gates.
+ems_response=client.post('/auth/register',json={'email':'ems-fleet@test.invalid','password':'EmsFleetPass!123','display_name':'EmsFleet'})
+assert ems_response.status_code==200, ems_response.text
+eh={'Authorization':'Bearer '+ems_response.json()['access_token']}
+with SessionLocal() as db:
+    ems_account=db.scalar(select(Account).where(Account.email=='ems-fleet@test.invalid'))
+    db.add(FactionMembership(account_id=ems_account.id,faction_id='ems',rank=6,on_duty=True))
+    db.add(FactionMemberUnit(account_id=ems_account.id,unit_id='emergency'))
+    db.commit()
+ems_fleet=client.get('/v27/factions/fleet',headers=eh)
+assert ems_fleet.status_code==200, ems_fleet.text
+fire_engine=next(v for v in ems_fleet.json()['vehicles'] if v['model_id']=='fire_engine')
+assert fire_engine['available_to_member'] is False
+assert client.post('/v27/factions/vehicles/checkout',headers=eh,json={'model_id':'fire_engine'}).status_code==403
+with SessionLocal() as db:
+    db.add(V23FactionTraining(account_id=ems_account.id,faction_id='ems',course_id='ems_advanced',score=3,passed=True))
+    db.commit()
+# Passing the course is not enough while assigned to a non-response unit.
+with SessionLocal() as db:
+    db.get(FactionMemberUnit,ems_account.id).unit_id='triage'
+    db.commit()
+assert client.post('/v27/factions/vehicles/checkout',headers=eh,json={'model_id':'fire_engine'}).status_code==403
+with SessionLocal() as db:
+    db.get(FactionMemberUnit,ems_account.id).unit_id='emergency'
+    db.commit()
+ems_fleet=client.get('/v27/factions/fleet',headers=eh)
+fire_engine=next(v for v in ems_fleet.json()['vehicles'] if v['model_id']=='fire_engine')
+assert fire_engine['available_to_member'] is True
+fire_checkout=client.post('/v27/factions/vehicles/checkout',headers=eh,json={'model_id':'fire_engine'})
+assert fire_checkout.status_code==200, fire_checkout.text
+assert fire_checkout.json()['model_id']=='fire_engine'
+assert client.post('/v27/factions/vehicles/return',headers=eh,json={'lease_token':fire_checkout.json()['lease_token']}).status_code==200
+catalog_models={v['id']:v for v in __import__('json').loads((Path(__file__).resolve().parents[2]/'data/vehicles_catalog.json').read_text(encoding='utf-8'))['models']}
+assert catalog_models['fire_engine']['faction']=='ems'
+print('PASS: EMS fire engine is catalogued, rank 6+, emergency-unit and advanced-course gated, and checked out/returned through the server.')
+
+
+# V287: server-side room authorization matrix for all four official factions.
+def _register_room_member(email, faction_id, rank, unit_id):
+    response = client.post('/auth/register',json={'email':email,'password':'RoomAccessPass!123','display_name':email.split('@')[0]})
+    assert response.status_code==200, response.text
+    headers={'Authorization':'Bearer '+response.json()['access_token']}
+    account_id=response.json()['account_id']
+    with SessionLocal() as db:
+        db.add(FactionMembership(account_id=account_id,faction_id=faction_id,rank=rank,on_duty=True))
+        db.add(FactionMemberUnit(account_id=account_id,unit_id=unit_id))
+        db.commit()
+    return headers, account_id
+
+def _room(headers, faction_id, room_id):
+    response=client.post('/v27/factions/rooms/access',headers=headers,json={'faction_id':faction_id,'room_id':room_id})
+    assert response.status_code==200,response.text
+    return response.json()
+
+citizen_response=client.post('/auth/register',json={'email':'public-hospital-room@test.invalid','password':'RoomAccessPass!123','display_name':'HospitalGuest'})
+assert citizen_response.status_code==200,citizen_response.text
+citizen_headers={'Authorization':'Bearer '+citizen_response.json()['access_token']}
+assert _room(citizen_headers,'ems','reception')['allowed'] is True
+assert _room(citizen_headers,'ems','triage')['allowed'] is True
+assert _room(citizen_headers,'ems','patient_ward')['allowed'] is True
+assert _room(citizen_headers,'ems','medical_records')['allowed'] is False
+
+police_rooms,police_room_id=_register_room_member('police-room-access@test.invalid','police',6,'general')
+assert _room(police_rooms,'police','investigation_lab')['reason']=='wrong_unit'
+with SessionLocal() as db:
+    db.get(FactionMemberUnit,police_room_id).unit_id='investigations'
+    db.commit()
+assert _room(police_rooms,'police','investigation_lab')['allowed'] is True
+
+army_rooms,army_room_id=_register_room_member('army-room-access@test.invalid','army',5,'infantry')
+assert _room(army_rooms,'army','operations_center')['reason']=='wrong_unit'
+with SessionLocal() as db:
+    db.get(FactionMemberUnit,army_room_id).unit_id='operations'
+    db.commit()
+assert _room(army_rooms,'army','operations_center')['allowed'] is True
+
+guard_rooms,guard_room_id=_register_room_member('guard-room-access@test.invalid','republican_guard',5,'general')
+assert _room(guard_rooms,'republican_guard','civilian_cell')['reason']=='wrong_unit'
+with SessionLocal() as db:
+    db.get(FactionMemberUnit,guard_room_id).unit_id='operations'
+    db.commit()
+assert _room(guard_rooms,'republican_guard','civilian_cell')['allowed'] is True
+assert _room(guard_rooms,'republican_guard','government_cell')['reason']=='rank_too_low'
+with SessionLocal() as db:
+    db.get(FactionMembership,guard_room_id).rank=9
+    db.commit()
+assert _room(guard_rooms,'republican_guard','government_cell')['allowed'] is True
+
+ems_rank4,ems_rank4_id=_register_room_member('ems-room-rank4@test.invalid','ems',5,'emergency')
+assert _room(ems_rank4,'ems','emergency')['reason']=='rank_too_low'
+assert _room(ems_rank4,'ems','pharmacy')['allowed'] is True
+ems_rank5,ems_rank5_id=_register_room_member('ems-room-rank5@test.invalid','ems',6,'general')
+assert _room(ems_rank5,'ems','emergency')['reason']=='wrong_unit'
+with SessionLocal() as db:
+    db.get(FactionMemberUnit,ems_rank5_id).unit_id='emergency'
+    db.commit()
+assert _room(ems_rank5,'ems','emergency')['allowed'] is True
+
+off_duty_member,off_duty_id=_register_room_member('off-duty-garage-room@test.invalid','police',1,'general')
+with SessionLocal() as db:
+    db.get(FactionMembership,off_duty_id).on_duty=False
+    db.commit()
+assert _room(off_duty_member,'police','fleet_garage')['allowed'] is True
+assert _room(off_duty_member,'police','patrol_dispatch')['reason']=='off_duty'
+print('PASS: room access enforces faction/rank/exact unit/on-duty across Police, Army, Guard and EMS; public care and off-duty vehicle return remain reachable.')

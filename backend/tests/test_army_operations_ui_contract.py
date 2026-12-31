@@ -462,3 +462,12 @@ def test_v27_task_board_roster_and_members_are_isolated_by_server():
     assert "main_ids.isdisjoint(remote_ids)" in runtime
     assert "'task_id':patrol['id']" in runtime
     assert "'task_id':patrol['id'],'decision':'approve'" in runtime
+
+
+def test_shared_faction_board_exposes_the_server_authorized_faction_fleet():
+    board = MAIN.split("func _show_police_task_board(payload: Dictionary) -> void:", 1)[1].split("func _show_task_report_form(", 1)[0]
+    assert 'fleet_button.text = "مركبات الفصيل"' in board
+    assert 'ApiClient.fetch_v27_faction_fleet()' in board
+    assert 'overview_actions.add_child(fleet_button)' in board
+    assert 'ApiClient.checkout_v27_faction_vehicle(captured_model)' in MAIN
+    assert 'ApiClient.return_v27_faction_vehicle()' in MAIN
