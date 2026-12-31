@@ -1660,6 +1660,43 @@ func claim_v52_daily_mission(mission_key: String) -> Error:
     return _send("v52_daily_mission_claim", "/v52/daily-missions/" + mission_key + "/claim", HTTPClient.METHOD_POST, {}, true)
 
 
+# V96 rotating events: schedule, server-verified sign-up, attendance and rewards.
+func fetch_v96_live_event_schedule() -> Error:
+    return _send("v96_event_schedule", "/v96/events/schedule", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v96_live_event_history() -> Error:
+    return _send("v96_event_history", "/v96/events/me", HTTPClient.METHOD_GET, {}, true)
+
+func register_v96_live_event(event_key: String, event_date: String = "", role: String = "support") -> Error:
+    if event_key.strip_edges().is_empty() or role.strip_edges().is_empty():
+        return ERR_INVALID_PARAMETER
+    var path := "/v96/events/" + event_key.uri_encode() + "/register"
+    if not event_date.strip_edges().is_empty():
+        path += "?event_date=" + event_date.strip_edges().uri_encode()
+    return _send("v96_event_register", path, HTTPClient.METHOD_POST, {"role":role.strip_edges()}, true)
+
+func checkin_v96_live_event(event_key: String, event_date: String = "") -> Error:
+    if event_key.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
+    var path := "/v96/events/" + event_key.uri_encode() + "/check-in"
+    if not event_date.strip_edges().is_empty():
+        path += "?event_date=" + event_date.strip_edges().uri_encode()
+    return _send("v96_event_checkin", path, HTTPClient.METHOD_POST, {}, true)
+
+func claim_v96_live_event_reward(event_key: String, event_date: String = "") -> Error:
+    if event_key.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
+    var path := "/v96/events/" + event_key.uri_encode() + "/claim"
+    if not event_date.strip_edges().is_empty():
+        path += "?event_date=" + event_date.strip_edges().uri_encode()
+    return _send("v96_event_claim", path, HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v96_live_event_roster(event_key: String, event_date: String = "") -> Error:
+    if event_key.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
+    var path := "/v96/events/" + event_key.uri_encode() + "/roster"
+    if not event_date.strip_edges().is_empty():
+        path += "?event_date=" + event_date.strip_edges().uri_encode()
+    return _send("v96_event_roster", path, HTTPClient.METHOD_GET, {}, true)
+
+
 # V73: luxury gang HQ routing, treasury, store, training and gang-only activities.
 func fetch_v73_gang_catalog() -> Error:
     return _send("v73_gang_catalog", "/v73/gangs/catalog", HTTPClient.METHOD_GET, {}, false)
