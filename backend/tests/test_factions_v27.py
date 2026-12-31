@@ -193,7 +193,7 @@ def _register_room_member(email, faction_id, rank, unit_id):
     response = client.post('/auth/register',json={'email':email,'password':'RoomAccessPass!123','display_name':email.split('@')[0]})
     assert response.status_code==200, response.text
     headers={'Authorization':'Bearer '+response.json()['access_token']}
-    account_id=response.json()['account']['id']
+    account_id=response.json()['account_id']
     with SessionLocal() as db:
         db.add(FactionMembership(account_id=account_id,faction_id=faction_id,rank=rank,on_duty=True))
         db.add(FactionMemberUnit(account_id=account_id,unit_id=unit_id))
