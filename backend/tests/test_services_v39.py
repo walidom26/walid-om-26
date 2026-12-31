@@ -24,7 +24,7 @@ def test_mechanic_and_taxi_persist_and_settle():
         driver_id=db.scalar(select(Account).where(Account.email=='driver-v39@test.invalid')).id
         db.add(FactionMembership(account_id=mechanic_id,faction_id='mechanic',rank=2,on_duty=True))
         customer_profile=db.get(Profile,customer_id);customer_profile.cash=10000
-        driver_profile=db.get(Profile,driver_id);driver_profile.cash=100
+        driver_profile=db.scalar(select(Profile).where(Profile.account_id==driver_id));driver_profile.cash=100
         vehicle=OwnedVehicle(owner_account_id=customer_id,model_id='compact_sedan',display_name='Test Sedan',plate='V39TEST',health=500,fuel=50,odometer=0,stored=False,locked=False,world_x=5,world_y=0,world_z=5)
         db.add(vehicle);db.commit();vehicle_id=vehicle.id
     # A tow must reference a vehicle owned by the caller; never charge for a no-op tow.
@@ -43,7 +43,7 @@ def test_mechanic_and_taxi_persist_and_settle():
     # The dispatch gate must reject a character who has not selected the taxi career.
     assert client.post('/v39/taxi/driver/register',headers=driver).status_code==403
     with SessionLocal() as db:
-        driver_profile=db.get(Profile,driver_id)
+        driver_profile=db.scalar(select(Profile).where(Profile.account_id==driver_id))
         driver_profile.job="taxi_driver"
         db.commit()
     assert client.post('/v39/taxi/driver/register',headers=driver).status_code==200
