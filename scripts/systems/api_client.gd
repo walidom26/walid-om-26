@@ -45,6 +45,9 @@ var active_v22_job_stage := 0
 var active_v22_job_waypoint: Dictionary = {}
 var active_v27_faction_lease_token := ""
 var active_gang_hq_session_token := ""
+var _pending_v79_treasury_request_key := ""
+var _pending_v79_treasury_amount := 0
+var _pending_v79_treasury_reason := ""
 var _faction_payroll_active := false
 var _faction_payroll_poll_at := 0.0
 var _faction_payroll_request_pending := false
@@ -1092,6 +1095,10 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
             parsed = response_json.data
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
+    if success and _pending_operation == "v79_treasury_create":
+        _pending_v79_treasury_request_key = ""
+        _pending_v79_treasury_amount = 0
+        _pending_v79_treasury_reason = ""
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
     if success and _pending_operation in ["faction_membership", "faction_duty"]:
@@ -1884,10 +1891,19 @@ func fetch_v79_treasury_requests() -> Error:
     return _send("v79_treasury_list", "/v79/gangs/treasury/requests", HTTPClient.METHOD_GET, {}, true)
 
 func create_v79_treasury_request(amount: int, reason: String) -> Error:
-    if amount <= 0 or amount > 1000000 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180:
+    var clean_reason := reason.strip_edges()
+    if amount <= 0 or amount > 1000000 or clean_reason.length() < 8 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
+    # Keep one stable idempotency key until the server confirms creation.
+    if not _pending_v79_treasury_request_key.is_empty():
+        if _pending_v79_treasury_amount != amount or _pending_v79_treasury_reason != clean_reason:
+            return ERR_BUSY
+    else:
+        _pending_v79_treasury_request_key = Crypto.new().generate_random_bytes(16).hex_encode()
+        _pending_v79_treasury_amount = amount
+        _pending_v79_treasury_reason = clean_reason
     return _send("v79_treasury_create", "/v79/gangs/treasury/requests", HTTPClient.METHOD_POST,
-        {"amount":amount,"reason":reason.strip_edges()}, true)
+        {"amount":amount,"reason":clean_reason,"request_key":_pending_v79_treasury_request_key}, true)
 
 func approve_v79_treasury_request(request_id: int) -> Error:
     if request_id <= 0: return ERR_INVALID_PARAMETER
