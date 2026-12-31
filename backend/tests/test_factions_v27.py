@@ -88,9 +88,13 @@ with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=12
     db.commit()
 assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==410
-assert client.post('/v42/factions/members/promote',headers=h,json={
+promotion=client.post('/v42/factions/members/promote',headers=h,json={
     'target_account_id':target_account_id,'reason':'Promotion after documented review'
-}).status_code==200
+})
+assert promotion.status_code==409 and promotion.json()['detail']['code']=='faction_promotion_requirements_not_met',promotion.text
+assert promotion.json()['detail']['xp_remaining']>0 and promotion.json()['detail']['tasks_remaining']>0
+with SessionLocal() as db:
+    assert db.get(FactionMembership,target_account_id).rank==1
 # Regression: a deputy cannot use the legacy endpoint to push rank 10 to 11.
 with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=13

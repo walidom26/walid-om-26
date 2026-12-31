@@ -47,6 +47,11 @@ func _run() -> void:
     var name_field := _find_line_edit(get_tree().root, "اسم الشخصية داخل السيرفر (3 إلى 24 حرفاً)")
     assert(name_field != null, "character name must be requested only after choosing a server")
     name_field.text = "Runtime Citizen"
+    await get_tree().process_frame
+    var create_button := _find_button(get_tree().root, "إنشاء الشخصية")
+    assert(create_button != null and create_button.is_visible_in_tree() and not create_button.disabled,
+        "character creation action must remain visible and enabled after server selection")
+    print("CHARACTER_CREATE_PRECHECK: server_id=", _api.selected_server_id, " global_token_present=", not _api.global_access_token.is_empty(), " name_length=", name_field.text.strip_edges().length())
     _press_button("إنشاء الشخصية")
     var created := await _wait_for("character_create")
     _assert_ok(created, "create character in selected server")

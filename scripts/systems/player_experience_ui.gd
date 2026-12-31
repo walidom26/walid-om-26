@@ -603,7 +603,9 @@ func _show_character_slot(characters: Array) -> void:
                 _message("اسم الشخصية يجب أن يكون بين 3 و24 حرفاً.")
                 return
             _onboarding = true
+            print("CHARACTER_CREATE_SUBMIT: server_id=", ApiClient.selected_server_id, " global_token_present=", not ApiClient.global_access_token.is_empty(), " name_length=", clean_name.length())
             var err := ApiClient.create_character(clean_name)
+            print("CHARACTER_CREATE_DISPATCH_RESULT: ", err)
             if err != OK:
                 _onboarding = false
                 _message("تعذر إنشاء الشخصية: " + str(err))

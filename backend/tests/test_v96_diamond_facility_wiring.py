@@ -88,8 +88,8 @@ def test_diamond_facility_build_and_interaction_zones_are_wired_into_city():
     assert "set_facility_state" in builder and "set_bag_state" in builder
     assert "func fetch_v96_diamond_state(" in api
     assert "func interact_v96_diamond(" in api
-    assert "ApiClient.interact_v96_diamond(interaction_key)" in main
-    assert "ApiClient.interact_v96_diamond(\"vault_keypad\", code)" in main
+    assert 'ApiClient.interact_v96_diamond(interaction_key, "", diamond_event_date)' in main
+    assert "ApiClient.interact_v96_diamond(\"vault_keypad\", code, diamond_event_date)" in main
     assert 'world_expansion.call("set_diamond_facility_state", facility_data, bag_data)' in main
     assert "diamond_bag_carrier" in main
 
