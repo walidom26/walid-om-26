@@ -2217,7 +2217,7 @@ func _create_civic_weapon_training_range() -> void:
 			var ring := MeshInstance3D.new()
 			ring.name = "TargetBullseye_%d" % ring_index
 			var ring_mesh := CylinderMesh.new()
-			var radius := [0.43, 0.29, 0.14][ring_index]
+			var radius: float = [0.43, 0.29, 0.14][ring_index]
 			ring_mesh.top_radius = radius
 			ring_mesh.bottom_radius = radius
 			ring_mesh.height = 0.035
