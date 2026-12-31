@@ -281,6 +281,11 @@ assert client.post('/character/wardrobe/buy', headers={"Authorization":"Bearer "
                    json={"item_id":"jacket_02"}).status_code == 409
 assert client.get('/character/wardrobe', headers={"Authorization":"Bearer "+player_token}).status_code == 200
 assert client.put('/character/appearance', headers={"Authorization":"Bearer "+player_token}, json=appearance).status_code == 200
+# Fund this isolated smoke-test character for the three paid appearance services.
+with SessionLocal() as db:
+    appearance_profile = db.scalar(select(Profile).where(Profile.account_id == player_id))
+    appearance_profile.cash = max(int(appearance_profile.cash or 0), 5_000)
+    db.commit()
 # Barber and beauty clinic services are priced and debited by the server.
 hair_service = client.post('/character/appearance/service', headers={"Authorization":"Bearer "+player_token},
                            json={"service_type":"hair_style","selection":"short"})
