@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v19.db")
 os.environ["JWT_SECRET"] = "test-only-v19-secret-do-not-use-in-production"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, VehicleSaleOffer, UsedVehicleListing
+from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, VehicleImpound, VehicleSaleOffer, UsedVehicleListing
 client = TestClient(app)
 
 def register(email: str, display: str):
@@ -151,6 +151,31 @@ public_list=client.get('/vehicles/market-listings',headers=headers(buyer_token))
 assert public_list.status_code==200 and any(row["id"]==market_listing_id and row["seller_name"]=="SellerV19" and "seller_id" not in row for row in public_list.json())
 filtered=client.get('/vehicles/market-listings?min_price=60000&max_price=65000&model_id=compact_sedan',headers=headers(buyer_token))
 assert filtered.status_code==200 and len(filtered.json())==1 and filtered.json()[0]["vehicle_id"]==market_vehicle_id
+
+# An active administrative impound must hide an already-published listing.
+with SessionLocal() as db:
+    active_impound = VehicleImpound(
+        vehicle_id=market_vehicle_id,
+        owner_account_id=seller_id,
+        reason="حجز إداري موثق لاختبار إخفاء الإعلان",
+        fee=500,
+        released=False,
+    )
+    db.add(active_impound)
+    db.commit()
+impounded_market = client.get('/vehicles/market-listings',headers=headers(buyer_token))
+assert impounded_market.status_code==200 and all(row["id"]!=market_listing_id for row in impounded_market.json()),impounded_market.text
+with SessionLocal() as db:
+    active_impound = db.scalar(select(VehicleImpound).where(
+        VehicleImpound.vehicle_id==market_vehicle_id,
+        VehicleImpound.released==False,
+    ))
+    assert active_impound is not None
+    active_impound.released = True
+    db.commit()
+released_market = client.get('/vehicles/market-listings',headers=headers(buyer_token))
+assert released_market.status_code==200 and any(row["id"]==market_listing_id for row in released_market.json()),released_market.text
+
 with SessionLocal() as db:
     db.get(Account,buyer_id).server_id="closed-2"
     db.commit()
