@@ -564,3 +564,118 @@ def test_storefront_purchase_controls_require_the_matching_customer_floor():
     assert 'if not _is_customer_store_active(business_id):' in dashboard
     assert 'business_dashboard.set_store_interior_context(active_interior_id, active_business_id, active_interior_floor)' in main
     assert 'business_dashboard.set_store_interior_context("", 0, -1)' in main
+
+
+# V292 city pharmacy: purchases must originate from the trusted live position at a
+# physical pharmacy entrance and must debit cash / grant stock atomically.
+@pytest.mark.parametrize(
+    "venue_id,x,z",
+    [
+        ("pharmacy_01", -2690.0, 1076.0),
+        ("pharmacy_02", -1440.0, -2674.0),
+        ("pharmacy_03", -190.0, 2326.0),
+        ("pharmacy_04", 1060.0, -1424.0),
+    ],
+)
+def test_v292_each_pharmacy_sells_medical_stock_only_at_its_live_entrance(venue_id, x, z):
+    from app.main import PlayerItem, WalletTransaction
+
+    headers, account_id, server_id = _register(
+        f"v292-{venue_id}@test.invalid", f"Pharmacy{venue_id[-2:]}"
+    )
+    room, ws, _entry = _install_world_session(account_id, server_id, x + 1.0, z + 1.5)
+    try:
+        with SessionLocal() as db:
+            profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+            assert profile is not None
+            cash_before = profile.cash
+
+        response = client.post(
+            f"/v292/city-vendors/{venue_id}/purchase",
+            headers=headers,
+            json={"item_id": "medkit"},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["venue_id"] == venue_id
+        assert response.json()["item_id"] == "medkit"
+        assert response.json()["price"] == 180
+
+        with SessionLocal() as db:
+            profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+            item = db.scalar(select(PlayerItem).where(
+                PlayerItem.account_id == account_id, PlayerItem.item_id == "medkit"
+            ))
+            ledger = db.scalar(select(WalletTransaction).where(
+                WalletTransaction.account_id == account_id,
+                WalletTransaction.kind == "city_vendor_purchase",
+                WalletTransaction.reason == f"{venue_id}:medkit",
+            ))
+            assert profile is not None and profile.cash == cash_before - 180
+            assert item is not None and item.quantity == 1
+            assert ledger is not None and ledger.amount == -180
+    finally:
+        _cleanup_world_session(account_id, room, ws)
+
+
+def test_v292_pharmacy_rejects_remote_visitors_and_nonmedical_items_without_charging():
+    from app.main import PlayerItem
+
+    headers, account_id, server_id = _register(
+        "v292-pharmacy-remote@test.invalid", "PharmacyRemote"
+    )
+    room, ws, _entry = _install_world_session(account_id, server_id, -2690.0 + 9.0, 1076.0)
+    try:
+        remote = client.post(
+            "/v292/city-vendors/pharmacy_01/purchase",
+            headers=headers,
+            json={"item_id": "medkit"},
+        )
+        assert remote.status_code == 403, remote.text
+
+        wrong_vendor_item = client.post(
+            "/v292/city-vendors/pharmacy_01/purchase",
+            headers=headers,
+            json={"item_id": "water"},
+        )
+        assert wrong_vendor_item.status_code == 403, wrong_vendor_item.text
+
+        non_pharmacy = client.post(
+            "/v292/city-vendors/weapon_shop_01/purchase",
+            headers=headers,
+            json={"item_id": "medkit"},
+        )
+        assert non_pharmacy.status_code == 404, non_pharmacy.text
+
+        with SessionLocal() as db:
+            profile = db.scalar(select(Profile).where(Profile.account_id == account_id))
+            item = db.scalar(select(PlayerItem).where(
+                PlayerItem.account_id == account_id, PlayerItem.item_id == "medkit"
+            ))
+            assert profile is not None and profile.cash == 2500
+            assert item is None
+    finally:
+        _cleanup_world_session(account_id, room, ws)
+
+
+def test_v292_pharmacy_requires_a_live_same_server_outside_session():
+    headers, account_id, server_id = _register(
+        "v292-pharmacy-session@test.invalid", "PharmacySession"
+    )
+    response = client.post(
+        "/v292/city-vendors/pharmacy_01/purchase",
+        headers=headers,
+        json={"item_id": "medicine"},
+    )
+    assert response.status_code == 409, response.text
+
+    room, ws, entry = _install_world_session(account_id, server_id, -2690.0, 1076.0)
+    try:
+        entry["interior_id"] = "business:999"
+        inside = client.post(
+            "/v292/city-vendors/pharmacy_01/purchase",
+            headers=headers,
+            json={"item_id": "medicine"},
+        )
+        assert inside.status_code == 409, inside.text
+    finally:
+        _cleanup_world_session(account_id, room, ws)
