@@ -581,6 +581,13 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             raise HTTPException(403, "عضوية الفصيل أو حالة الخدمة تغيرت بعد التسجيل")
         if event["category"] == "gang" and int(identity["gang_id"]) != int(participant["gang_id"]):
             raise HTTPException(403, "عضوية العصابة تغيرت بعد التسجيل")
+        if event_key == "gang_supply_intercept":
+            crew_count = db.execute(text("""SELECT COUNT(*) FROM v96_event_participants
+                WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+                {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+                 "gang": int(participant["gang_id"])}).scalar() or 0
+            if int(crew_count) < 2:
+                raise HTTPException(409, "تتطلب المهمة تسجيل عضوين نشطين على الأقل من العصابة نفسها")
         if event_key == "joint_faction_operations":
             faction_count = db.execute(text("""SELECT COUNT(DISTINCT faction_id)
                 FROM v96_event_participants
@@ -700,7 +707,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 added = min(gap, CHECKIN_CREDIT_CAP_SECONDS)
             first = int(participant["first_checkin_at"] or now_epoch)
         total = int(participant["active_seconds"]) + added
-        db.execute(text("""UPDATE v96_event_participants
+        changed = db.execute(text("""UPDATE v96_event_participants
             SET first_checkin_at=COALESCE(first_checkin_at,:first),
                 last_checkin_at=:now,active_seconds=:active,
                 checkin_count=checkin_count+1,updated_at=:now
