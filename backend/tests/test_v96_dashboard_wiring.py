@@ -62,6 +62,15 @@ def test_v96_diamond_heist_is_playable_and_server_authoritative():
     assert 'action_text.begins_with("diamond_")' in main_game
     assert "ApiClient.interact_v96_diamond(interaction_key)" in main_game
     assert "INTERACTION_ZONE_CATALOG.make_custom_zone" in world_builder
+    registration = module[module.index("def v96_register_event"):module.index("def v96_advance_event_objective")]
+    assert '"event_date": chosen_date' in registration
+    assert '"occurrence_key": event["occurrence_key"]' in registration
+    assert '"playable_objectives_enabled": True' in registration
+    assert 'var diamond_event_date := ""' in main_game
+    assert '_start_diamond_state_poll(str(payload.get("event_date", "")))' in main_game
+    assert 'ApiClient.fetch_v96_diamond_state(diamond_event_date)' in main_game
+    assert 'diamond_error_text.contains("الفريق غير مكتمل")' in main_game
+    assert "سيُعاد التحقق تلقائياً" in main_game
     assert "reward_claimed" in module
     assert "DIAMOND_REQUIRED_ACTIVITIES" in module
     assert '"gang_supply_intercept"' in module
