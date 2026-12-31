@@ -28,6 +28,7 @@ def test_v112_adds_distinct_missions_for_all_four_factions_and_two_public_groups
         assert event["start"] == start
         assert event["category"] == "faction"
         assert event["eligible_factions"] == [faction]
+        assert event["min_level"] == 11
         assert event["mission_reward"] is True
         assert event["attendance_reward"] is False
         assert len(event["mission_objectives"]) == 3
