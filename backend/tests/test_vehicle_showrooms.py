@@ -105,6 +105,7 @@ def test_gold_only_vehicle_purchase_route_is_registered():
     schema = client.get("/openapi.json").json()
     assert "/vehicles/buy-gold" in schema["paths"]
     assert "GoldVehiclePurchaseIn" in schema["components"]["schemas"]
+    assert "PresentIn" in schema["components"]["schemas"]
 
 
 def test_police_special_vehicles_are_confined_by_rank_and_traffic_unit():

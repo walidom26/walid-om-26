@@ -1,2 +1,0 @@
-# Source archive retained in Git for provenance, but not used by runtime scenes.
-# Keep Godot from importing and packaging this unused source-only directory.

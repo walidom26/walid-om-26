@@ -1,5 +1,0 @@
-The imported CharacterCreator output assets in this folder and the paired clothing folder are CC0-1.0 Universal.
-Only generated output assets and JSON data are included. The upstream CharacterCreator generator code (GPL-3.0-or-later) is NOT copied into WISE CITY RP.
-Source repository: https://github.com/kblood/CharacterCreator
-Pinned source commit: 852e48f316b90a0937234886630e4fb4cdfd1f78
-See import_manifest.json for exact file hashes and source URLs.

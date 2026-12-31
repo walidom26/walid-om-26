@@ -1,1 +1,0 @@
-# This directory contains source-only or invalid archive payloads not referenced by runtime scenes. Keep the original files in Git, but skip Godot import/export.

@@ -1,6 +1,0 @@
-Creative Commons Attribution 4.0 International (CC BY 4.0).
-Creator: vinish.dev
-Source: https://vinish.dev/free-3d-models/
-License: https://creativecommons.org/licenses/by/4.0/
-Attribution: Models by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
-Original glTF copyright metadata is preserved in each GLB.

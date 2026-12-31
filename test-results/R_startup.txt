@@ -1,9 +1,0 @@
-Godot Engine v4.7.stable.official.5b4e0cb0f - https://godotengine.org
-
-[Deco] batched labels=9 boxes=9
-[District] building at (0.0, 0.0, 0.0)
-[District] facade modules: 147
-[District] shell variants: 8
-[District] blocks placed=82 skipped_for_v26=18
-[District] building multimeshes=189 instances=246
-[District] blocks=82 variants=8 lamps_lit=24

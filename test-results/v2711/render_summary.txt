@@ -1,9 +1,0 @@
-PLAY 06_street_night rc=0 GAME_STATS primitives=4979035 draw_calls=1107 objects=1110 vram_mb=134.7
-BATCH_DONE
-FRAMED 01_wide_day rc=0 GAME_SHOT_OK 01_wide_day 1280x720 
-FRAMED 02_building_facade rc=0 GAME_SHOT_OK 02_building_facade 1280x720 SHOT_RECT fully_inside=true
-FRAMED 03_multi_buildings rc=0 GAME_SHOT_OK 03_multi_buildings 1280x720 SHOT_RECT fully_inside=true
-FRAMED 04_night_lamp rc=0 GAME_SHOT_OK 04_night_lamp 1280x720 
-PLAY 05_street_day rc=0 GAME_STATS primitives=2495420 draw_calls=817 objects=820 vram_mb=134.7
-PLAY 06_street_night rc=0 GAME_STATS primitives=4979035 draw_calls=1107 objects=1110 vram_mb=134.7
-BATCH_DONE

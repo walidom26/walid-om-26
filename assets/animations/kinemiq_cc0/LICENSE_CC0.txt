@@ -1,8 +1,0 @@
-KinemIQ Free Game Animations — 35 humanoid clips + mannequin
-Source: https://github.com/Kinemiq/free-game-animations
-Release: v1.0
-Archive SHA-256: 64ca5ab4a92c9da079c5e88ca509391b0a58a24ccf2a1307b16e2f0fc6b23ffc
-License: CC0 1.0 (public domain); commercial use and modification permitted.
-The motion source is Quaternius Universal Animation Library (CC0 1.0).
-KinemIQ retargeted, cleaned and exported the pack. Attribution is appreciated
-but not required. This project does not claim authorship of these files.
