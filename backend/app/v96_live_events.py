@@ -9,6 +9,8 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 import math
+import secrets
+import uuid
 import time as clock
 
 from fastapi import Depends, HTTPException, Query
@@ -42,6 +44,7 @@ VENUES = {
     "restaurant_row": {"name": "شارع المطاعم", "x": 150.0, "y": 0.0, "z": -100.0, "radius": 65.0},
     "amusement_island": {"name": "جزيرة الملاهي", "x": 1900.0, "y": 0.0, "z": 3885.0, "radius": 90.0},
     "harbor": {"name": "ميناء وايز", "x": -4200.0, "y": 0.0, "z": 120.0, "radius": 100.0},
+    "diamond_facility": {"name": "منشأة وايز للأمن الدولي", "x": 3000.0, "y": 0.0, "z": -1640.0, "radius": 110.0},
     "government": {"name": "مركز العمليات الحكومية", "x": 900.0, "y": 0.0, "z": -800.0, "radius": 85.0},
     "industrial": {"name": "المنطقة الصناعية", "x": -4250.0, "y": 0.0, "z": -150.0, "radius": 100.0},
 }
@@ -81,8 +84,8 @@ WEEKLY_EVENTS = {
         "category": "gang",
         "start": "21:00",
         "duration_minutes": 60,
-        "venue": "harbor",
-        "description_ar": "تجميع فريق العصابة والتحقق من استخباراته السابقة قبل العملية المشتركة.",
+        "venue": "diamond_facility",
+        "description_ar": "عملية تسلل مشتركة إلى منشأة أمنية دولية؛ بطاقة وصول ورمز وخط ليزر وحقيبة ألماس ومخرجان للهروب.",
         "min_level": 1,
         "attendance_reward": False,
         "crew_min": 4,
@@ -120,8 +123,8 @@ WEEKLY_EVENTS = {
         "category": "gang",
         "start": "21:00",
         "duration_minutes": 60,
-        "venue": "harbor",
-        "description_ar": "الموعد الثاني أسبوعياً؛ فريق واحد لكل عصابة في هذه النسخة من الحدث.",
+        "venue": "diamond_facility",
+        "description_ar": "الموعد الثاني أسبوعياً؛ شحنة واحدة مشتركة لكل شارد، ويمكن اعتراض الحقيبة بعد إسقاطها.",
         "min_level": 1,
         "attendance_reward": False,
         "crew_min": 4,
@@ -186,6 +189,11 @@ MISSION_ROUTES = {
 
 class EventRegisterIn(BaseModel):
     role: str = Field(default="support", min_length=3, max_length=20)
+
+
+class DiamondInteractIn(BaseModel):
+    interaction_key: str = Field(min_length=4, max_length=32)
+    vault_code: str = Field(default="", max_length=4)
 
 
 def _parse_hhmm(value: str) -> time:
@@ -397,10 +405,84 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             UNIQUE(server_id,occurrence_key,account_id,objective_key),
             UNIQUE(server_id,occurrence_key,account_id,objective_index)
         )"""))
+        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v96_diamond_facility_state (
+            id {id_column},
+            server_id VARCHAR(32) NOT NULL,
+            occurrence_key VARCHAR(80) NOT NULL,
+            event_day VARCHAR(10) NOT NULL,
+            phase VARCHAR(20) NOT NULL DEFAULT 'approach',
+            alarm_level INTEGER NOT NULL DEFAULT 0,
+            vault_code VARCHAR(4) NOT NULL,
+            bag_id VARCHAR(64) NOT NULL,
+            bag_type VARCHAR(24) NOT NULL,
+            bag_quantity INTEGER NOT NULL DEFAULT 1,
+            bag_status VARCHAR(16) NOT NULL DEFAULT 'sealed',
+            carrier_account_id INTEGER,
+            carrier_gang_id INTEGER,
+            bag_x FLOAT NOT NULL,
+            bag_y FLOAT NOT NULL,
+            bag_z FLOAT NOT NULL,
+            bag_last_seen_at INTEGER NOT NULL DEFAULT 0,
+            exit_key VARCHAR(32) NOT NULL,
+            delivered_at INTEGER,
+            rewarded_gang_id INTEGER,
+            reward_cash INTEGER NOT NULL DEFAULT 0,
+            reward_diamonds INTEGER NOT NULL DEFAULT 0,
+            reward_influence INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            UNIQUE(server_id,occurrence_key)
+        )"""))
+        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v96_diamond_team_state (
+            id {id_column},
+            server_id VARCHAR(32) NOT NULL,
+            occurrence_key VARCHAR(80) NOT NULL,
+            gang_id INTEGER NOT NULL,
+            phase VARCHAR(20) NOT NULL DEFAULT 'assembling',
+            access_card_verified INTEGER NOT NULL DEFAULT 0,
+            cameras_disabled_until INTEGER NOT NULL DEFAULT 0,
+            code_revealed INTEGER NOT NULL DEFAULT 0,
+            laser_disabled INTEGER NOT NULL DEFAULT 0,
+            code_attempts INTEGER NOT NULL DEFAULT 0,
+            vault_opened INTEGER NOT NULL DEFAULT 0,
+            reward_claimed INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            UNIQUE(server_id,occurrence_key,gang_id)
+        )"""))
+        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v96_diamond_contributions (
+            id {id_column},
+            server_id VARCHAR(32) NOT NULL,
+            occurrence_key VARCHAR(80) NOT NULL,
+            gang_id INTEGER NOT NULL,
+            account_id INTEGER NOT NULL,
+            action_count INTEGER NOT NULL DEFAULT 0,
+            last_action VARCHAR(32) NOT NULL DEFAULT '',
+            updated_at INTEGER NOT NULL,
+            UNIQUE(server_id,occurrence_key,gang_id,account_id)
+        )"""))
+        conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v96_diamond_audit (
+            id {id_column},
+            server_id VARCHAR(32) NOT NULL,
+            occurrence_key VARCHAR(80) NOT NULL,
+            gang_id INTEGER NOT NULL,
+            account_id INTEGER NOT NULL,
+            action_key VARCHAR(32) NOT NULL,
+            result_key VARCHAR(24) NOT NULL,
+            details VARCHAR(240) NOT NULL DEFAULT '',
+            x FLOAT NOT NULL DEFAULT 0,
+            y FLOAT NOT NULL DEFAULT 0,
+            z FLOAT NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL
+        )"""))
         conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v96_event_roster
             ON v96_event_participants(server_id,occurrence_key,gang_id,created_at)"""))
         conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v96_event_claims
             ON v96_event_participants(server_id,event_day,account_id,reward_claimed)"""))
+        conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v96_diamond_audit
+            ON v96_diamond_audit(server_id,occurrence_key,gang_id,created_at)"""))
+        conn.execute(text("""CREATE INDEX IF NOT EXISTS ix_v96_diamond_bag_carrier
+            ON v96_diamond_facility_state(server_id,bag_status,carrier_account_id)"""))
         conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v96_diamond_role
             ON v96_event_participants(server_id,occurrence_key,gang_id,role)
             WHERE gang_id IS NOT NULL AND role NOT IN ('support')"""))
@@ -433,6 +515,212 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 "venue": venue["name"],
             })
         return round(distance, 1)
+
+    DIAMOND_INTERACTIONS = {
+        "front_gate": {"x": 3000.0, "y": 0.0, "z": -1695.0, "radius": 7.0, "roles": {"scout", "technician", "assault", "driver"}},
+        "security_terminal": {"x": 2981.0, "y": 0.0, "z": -1657.0, "radius": 6.0, "roles": {"technician"}},
+        "admin_console": {"x": 2993.0, "y": 0.0, "z": -1637.0, "radius": 6.0, "roles": {"technician"}},
+        "laser_panel": {"x": 3018.0, "y": 0.0, "z": -1637.0, "radius": 6.0, "roles": {"technician"}},
+        "vault_keypad": {"x": 3000.0, "y": 0.0, "z": -1614.0, "radius": 6.0, "roles": {"technician", "assault"}},
+        "diamond_case": {"x": 3012.0, "y": 0.0, "z": -1614.0, "radius": 5.0, "roles": {"assault", "cargo_guard"}},
+        "extraction_primary": {"x": 3120.0, "y": 0.0, "z": -1640.0, "radius": 9.0, "roles": {"driver", "cargo_guard"}},
+        "extraction_secondary": {"x": 2880.0, "y": 0.0, "z": -1640.0, "radius": 9.0, "roles": {"driver", "cargo_guard"}},
+    }
+    DIAMOND_CARRIER_GRACE_SECONDS = 20
+    DIAMOND_REWARD = {"cash": 4500, "diamonds": 2, "influence": 180, "material": "secured_diamond_crate"}
+
+    def diamond_event_context(db, account, event_date: str):
+        event = event_for_occurrence("diamond_facility", event_date)
+        now, start, end = event_now(event)
+        if now < start or now >= end:
+            raise HTTPException(409, "منشأة الألماس تفتح من 21:00 إلى 22:00 فقط في يوم الحدث")
+        identity = _event_identity(db, account, event, int(account.id))
+        gang_id = int(identity["gang_id"])
+        participant = _one(db, """SELECT * FROM v96_event_participants
+            WHERE server_id=:server AND occurrence_key=:occurrence
+              AND account_id=:account AND gang_id=:gang""",
+            server=str(account.server_id), occurrence=event["occurrence_key"],
+            account=int(account.id), gang=gang_id)
+        if not participant:
+            raise HTTPException(403, "سجّل في فريق منشأة الألماس أولاً")
+        roster = db.execute(text("""SELECT account_id,role FROM v96_event_participants
+            WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang"""),
+            {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+             "gang": gang_id}).mappings().all()
+        roles = {str(row["role"]) for row in roster}
+        if len(roster) < int(event["crew_min"]) or len(roster) > int(event["crew_max"]):
+            raise HTTPException(409, "يجب أن يتكون الفريق من 4 إلى 8 أعضاء مسجلين")
+        if not DIAMOND_CORE_ROLES.issubset(roles):
+            raise HTTPException(409, detail={
+                "message": "الفريق غير مكتمل؛ يجب تعيين الكشاف والتقني والاقتحام والسائق.",
+                "missing_roles": sorted(DIAMOND_CORE_ROLES - roles),
+            })
+        intelligence = _validate_diamond_intelligence(db, gang_id, int(now.timestamp()))
+        team = _one(db, """SELECT * FROM v96_diamond_team_state
+            WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang""",
+            server=str(account.server_id), occurrence=event["occurrence_key"], gang=gang_id)
+        if not team:
+            db.execute(text("""INSERT INTO v96_diamond_team_state
+                (server_id,occurrence_key,gang_id,phase,access_card_verified,created_at,updated_at)
+                VALUES(:server,:occurrence,:gang,'assembling',1,:now,:now)
+                ON CONFLICT(server_id,occurrence_key,gang_id) DO NOTHING"""),
+                {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+                 "gang": gang_id, "now": int(now.timestamp())})
+            team = _one(db, """SELECT * FROM v96_diamond_team_state
+                WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang""",
+                server=str(account.server_id), occurrence=event["occurrence_key"], gang=gang_id)
+        return event, now, identity, participant, dict(team), roster, intelligence
+
+    def diamond_live_position(account, interaction_key: str):
+        marker = DIAMOND_INTERACTIONS.get(interaction_key)
+        if not marker:
+            raise HTTPException(422, "تفاعل منشأة غير معروف")
+        session = live_world.by_account.get(int(account.id))
+        pose = live_world.last_pose.get(int(account.id))
+        if not session or not pose or len(pose) < 4:
+            raise HTTPException(409, "اتصل بعالم اللعب وأرسل موقعاً حديثاً")
+        if not str(session[0]).startswith(str(account.server_id) + ":"):
+            raise HTTPException(403, "جلسة العالم لا تتبع خادم الشخصية الحالي")
+        if clock.monotonic() - float(pose[3]) > 8.0:
+            raise HTTPException(409, "موقع اللاعب قديم؛ حدّث اتصال العالم")
+        distance = math.sqrt((float(pose[0]) - marker["x"]) ** 2
+                             + (float(pose[1]) - marker["y"]) ** 2
+                             + (float(pose[2]) - marker["z"]) ** 2)
+        if distance > float(marker["radius"]):
+            raise HTTPException(403, detail={
+                "message": "اقترب من نقطة التفاعل الصحيحة داخل المنشأة.",
+                "interaction": interaction_key,
+                "distance_m": round(distance, 1),
+                "required_radius_m": marker["radius"],
+            })
+        return pose, marker
+
+    def diamond_ensure_global_state(db, account, event, now):
+        state = _one(db, """SELECT * FROM v96_diamond_facility_state
+            WHERE server_id=:server AND occurrence_key=:occurrence""",
+            server=str(account.server_id), occurrence=event["occurrence_key"])
+        if state:
+            return dict(state)
+        vault_code = f"{secrets.randbelow(10000):04d}"
+        shipment_type = secrets.choice(("natural_diamonds", "industrial_diamonds", "rare_diamonds"))
+        exit_key = secrets.choice(("extraction_primary", "extraction_secondary"))
+        db.execute(text("""INSERT INTO v96_diamond_facility_state
+            (server_id,occurrence_key,event_day,phase,alarm_level,vault_code,bag_id,
+             bag_type,bag_quantity,bag_status,bag_x,bag_y,bag_z,bag_last_seen_at,
+             exit_key,created_at,updated_at)
+            VALUES(:server,:occurrence,:day,'approach',0,:code,:bag,:type,1,'sealed',
+             3012.0,0.0,-1614.0,0,:exit,:now,:now)
+            ON CONFLICT(server_id,occurrence_key) DO NOTHING"""),
+            {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+             "day": event["event_date"], "code": vault_code, "bag": uuid.uuid4().hex,
+             "type": shipment_type, "exit": exit_key, "now": int(now.timestamp())})
+        state = _one(db, """SELECT * FROM v96_diamond_facility_state
+            WHERE server_id=:server AND occurrence_key=:occurrence""",
+            server=str(account.server_id), occurrence=event["occurrence_key"])
+        return dict(state)
+
+    def diamond_audit(db, account, event, gang_id, interaction_key, result_key,
+                      details: str, pose=None, now: int | None = None):
+        coords = pose or (0.0, 0.0, 0.0)
+        db.execute(text("""INSERT INTO v96_diamond_audit
+            (server_id,occurrence_key,gang_id,account_id,action_key,result_key,details,x,y,z,created_at)
+            VALUES(:server,:occurrence,:gang,:account,:action,:result,:details,:x,:y,:z,:now)"""),
+            {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+             "gang": int(gang_id), "account": int(account.id), "action": interaction_key,
+             "result": result_key, "details": str(details)[:240],
+             "x": float(coords[0]), "y": float(coords[1]), "z": float(coords[2]),
+             "now": int(now if now is not None else time.time())})
+
+    def diamond_contribute(db, account, event, gang_id, action_key, now):
+        db.execute(text("""INSERT INTO v96_diamond_contributions
+            (server_id,occurrence_key,gang_id,account_id,action_count,last_action,updated_at)
+            VALUES(:server,:occurrence,:gang,:account,1,:action,:now)
+            ON CONFLICT(server_id,occurrence_key,gang_id,account_id)
+            DO UPDATE SET action_count=v96_diamond_contributions.action_count+1,
+                last_action=:action,updated_at=:now"""),
+            {"server": str(account.server_id), "occurrence": event["occurrence_key"],
+             "gang": int(gang_id), "account": int(account.id),
+             "action": action_key, "now": int(now)})
+
+    def diamond_reconcile_carrier(db, account_server_id: str, state, now: int):
+        if not state or state["bag_status"] != "carried" or not state["carrier_account_id"]:
+            return dict(state) if state else None
+        carrier_id = int(state["carrier_account_id"])
+        session = live_world.by_account.get(carrier_id)
+        pose = live_world.last_pose.get(carrier_id)
+        carrier_down = _one(db, "SELECT health,is_down FROM medical_states WHERE account_id=:account",
+                            account=carrier_id)
+        down = bool(carrier_down and (bool(carrier_down["is_down"]) or int(carrier_down["health"]) <= 0))
+        same_server = bool(session and str(session[0]).startswith(str(account_server_id) + ":"))
+        fresh = bool(pose and len(pose) >= 4 and clock.monotonic() - float(pose[3]) <= 8.0)
+        if down and same_server and fresh:
+            db.execute(text("""UPDATE v96_diamond_facility_state
+                SET bag_status='dropped',carrier_account_id=NULL,carrier_gang_id=NULL,
+                    bag_x=:x,bag_y=:y,bag_z=:z,updated_at=:now
+                WHERE id=:id AND bag_status='carried'"""),
+                {"x": float(pose[0]), "y": float(pose[1]), "z": float(pose[2]),
+                 "now": now, "id": int(state["id"])})
+            state = dict(state)
+            state.update({"bag_status": "dropped", "carrier_account_id": None,
+                          "carrier_gang_id": None, "bag_x": float(pose[0]),
+                          "bag_y": float(pose[1]), "bag_z": float(pose[2])})
+            return state
+        if same_server and fresh:
+            db.execute(text("""UPDATE v96_diamond_facility_state
+                SET bag_x=:x,bag_y=:y,bag_z=:z,bag_last_seen_at=:now,updated_at=:now
+                WHERE id=:id AND bag_status='carried'"""),
+                {"x": float(pose[0]), "y": float(pose[1]), "z": float(pose[2]),
+                 "now": now, "id": int(state["id"])})
+            state = dict(state)
+            state.update({"bag_x": float(pose[0]), "bag_y": float(pose[1]),
+                          "bag_z": float(pose[2]), "bag_last_seen_at": now})
+            return state
+        last_seen = int(state["bag_last_seen_at"] or state["updated_at"])
+        if int(now) - last_seen >= DIAMOND_CARRIER_GRACE_SECONDS:
+            db.execute(text("""UPDATE v96_diamond_facility_state
+                SET bag_status='dropped',carrier_account_id=NULL,carrier_gang_id=NULL,updated_at=:now
+                WHERE id=:id AND bag_status='carried'"""),
+                {"now": now, "id": int(state["id"])})
+            db.execute(text("""INSERT INTO v96_diamond_audit
+                (server_id,occurrence_key,gang_id,account_id,action_key,result_key,details,x,y,z,created_at)
+                VALUES(:server,:occurrence,:gang,:account,'carrier_disconnect','bag_dropped',
+                       'disconnect grace expired; bag retained at last verified position',
+                       :x,:y,:z,:now)"""),
+                {"server": str(account_server_id), "occurrence": state["occurrence_key"],
+                 "gang": int(state["carrier_gang_id"] or 0), "account": carrier_id,
+                 "x": float(state["bag_x"]), "y": float(state["bag_y"]),
+                 "z": float(state["bag_z"]), "now": now})
+            state = dict(state)
+            state.update({"bag_status": "dropped", "carrier_account_id": None,
+                          "carrier_gang_id": None})
+        return state
+
+    def diamond_state_payload(db, event, team, global_state):
+        contributions = db.execute(text("""SELECT account_id,action_count,last_action
+            FROM v96_diamond_contributions
+            WHERE server_id=:server AND occurrence_key=:occurrence AND gang_id=:gang
+            ORDER BY action_count DESC,account_id ASC"""),
+            {"server": str(event["_server_id"]), "occurrence": event["occurrence_key"],
+             "gang": int(team["gang_id"])}).mappings().all()
+        return {
+            "success": True, "version": "V96-DIAMOND",
+            "event_date": event["event_date"], "team": dict(team),
+            "facility": {
+                "phase": global_state["phase"], "alarm_level": int(global_state["alarm_level"]),
+                "cameras_disabled_until": int(team["cameras_disabled_until"]),
+                "code_revealed": bool(team["code_revealed"]),
+                "laser_disabled": bool(team["laser_disabled"]),
+                "vault_opened": bool(team["vault_opened"]),
+                "exit_key": str(global_state["exit_key"]) if global_state["bag_status"] in {"available", "carried", "dropped", "delivered"} else "",
+            },
+            "bag": {
+                "id": str(global_state["bag_id"]), "status": str(global_state["bag_status"]),
+                "type": str(global_state["bag_type"]), "quantity": int(global_state["bag_quantity"]),
+                "carrier_account_id": int(global_state["carrier_account_id"]) if global_state["carrier_account_id"] else None,
+                "x": float(global_state["bag_x"]), "y": float(global_state["bag_y"]), "z": float(global_state["bag_z"]),
+            },
+            "contributions": [dict(row) for row in contributions],
+        }
 
     @app.get("/v96/events/schedule")
     def v96_schedule():
