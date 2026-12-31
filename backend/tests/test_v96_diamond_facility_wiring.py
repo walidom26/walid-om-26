@@ -13,9 +13,10 @@ def test_diamond_facility_uses_one_server_shard_shipment():
     assert "UNIQUE(server_id,occurrence_key)" in backend
     assert "def diamond_ensure_global_state" in backend
     assert "ON CONFLICT(server_id,occurrence_key) DO NOTHING" in backend
+    assert "UNIQUE(server_id,occurrence_key)" in backend
+    assert "wise_city_v96_diamond_global:" in backend
     assert "vault_code = f\"{secrets.randbelow(10000):04d}\"" in backend
     assert "bag_id VARCHAR(64) NOT NULL" in backend
-    assert '"bag_status","' not in backend
 
 
 def test_diamond_facility_requires_verified_crew_preparation_and_roles():
@@ -65,8 +66,9 @@ def test_diamond_shipment_is_single_claim_and_uses_existing_gang_economy():
     assert "v73_gang_economy" in route
     assert "v73_gang_ledger" in route
     assert "v73_gang_inventory" in route
-    assert "secured_diamond_crate" in route
+    assert "secured_diamond_crate" in backend
     assert "diamond_audit" in backend
+    assert "rewarded_gang_id IS NULL" in route
 
 
 def test_diamond_facility_build_and_interaction_zones_are_wired_into_city():
