@@ -80,7 +80,7 @@ def test_non_finite_or_unreadable_legacy_fuel_is_rejected_before_clamping_or_cha
 def test_insurance_actions_are_serialized_idempotent_and_revoke_delegated_leases():
     source = source_for("vehicle_insurance")
     assert "Depends(serialized_write_db_dep)" in source
-    assert 'begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "insurance"' in source
+    assert 'begin_vehicle_action_request(db,vehicle_id,account.id,data.request_id,"insurance"' in source
     assert source.count("finish_vehicle_action_request(") == 2
     vehicle_lock = source.index("select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update()")
     lease_lock = source.index("SELECT booking_id FROM v83_gang_driver_leases")
@@ -94,7 +94,7 @@ def test_insurance_actions_are_serialized_idempotent_and_revoke_delegated_leases
 def test_vehicle_upgrades_are_idempotent_and_client_reuses_request_ids():
     source = source_for("upgrade_owned_vehicle")
     assert "Depends(serialized_write_db_dep)" in source
-    assert 'begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "upgrade"' in source
+    assert 'begin_vehicle_action_request(db,vehicle_id,account.id,data.request_id,"upgrade"' in source
     assert source.count("finish_vehicle_action_request(") == 1
     assert source.index("finish_vehicle_action_request(") < source.index("db.commit()")
     client = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
@@ -113,13 +113,13 @@ def test_vehicle_action_client_clears_successful_upgrade_and_insurance_request_i
 def test_vehicle_customization_is_idempotent_and_keeps_patch_method():
     source = source_for("customize_owned_vehicle")
     assert "Depends(serialized_write_db_dep)" in source
-    assert 'begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "customize"' in source
+    assert 'begin_vehicle_action_request(db,vehicle_id,account.id,data.request_id,"customize"' in source
     assert source.count("finish_vehicle_action_request(") == 1
     assert source.index("finish_vehicle_action_request(") < source.index("db.commit()")
     client = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
     assert 'func _gang_fleet_request_body(operation: String, payload: Dictionary) -> Dictionary' in client
     assert 'if success and _pending_gang_fleet_requests.has(_pending_operation):' in client
-    assert '"vehicle_custom"]:' in client
+    assert '_gang_fleet_request_body("vehicle_custom", options)' in client
 
 
 
