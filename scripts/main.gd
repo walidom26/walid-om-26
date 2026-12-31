@@ -2694,8 +2694,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _set_status("تعذر تحديث حالة منشأة الألماس: " + diamond_error_text)
             return
         var bag_data: Variant = payload.get("bag", {})
+        var facility_data: Dictionary = payload.get("facility", {})
         if is_instance_valid(world_expansion) and bag_data is Dictionary:
-            world_expansion.call("set_diamond_bag_state", bag_data)
+            world_expansion.call("set_diamond_facility_state", facility_data, bag_data)
         if is_instance_valid(player) and bag_data is Dictionary:
             player.set_meta("diamond_bag_carrier",
                 int(bag_data.get("carrier_account_id", 0)) == int(ApiClient.current_account_id)
@@ -2703,7 +2704,6 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         var bag_status := str(bag_data.get("status", ""))
         if bag_status == "delivered" and is_instance_valid(diamond_state_poll_timer):
             diamond_state_poll_timer.stop()
-        var facility_data: Dictionary = payload.get("facility", {})
         _set_status("منشأة الألماس • %s • الإنذار %d/3 • الحقيبة: %s" % [
             str(facility_data.get("phase", "غير معروفة")),
             int(facility_data.get("alarm_level", 0)),
