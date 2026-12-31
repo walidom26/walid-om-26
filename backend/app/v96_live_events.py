@@ -554,6 +554,9 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             raise HTTPException(409, "تسجيل الحالة يفتح قبل الحدث بـ15 دقيقة؛ التفاعلات تبدأ 21:00 وتنتهي 22:00")
         identity = _event_identity(db, account, event, int(account.id))
         gang_id = int(identity["gang_id"])
+        if engine.dialect.name == "postgresql":
+            db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
+                {"lock_key": f"wise_city_v96_diamond_roles:{account.server_id}:{event['occurrence_key']}:{gang_id}"})
         participant = _one(db, """SELECT * FROM v96_event_participants
             WHERE server_id=:server AND occurrence_key=:occurrence
               AND account_id=:account AND gang_id=:gang""",
@@ -810,13 +813,17 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
             gang=gang_id, role=role, account=int(account.id))
         if occupied and role != "support":
             raise HTTPException(409, "هذا الدور محجوز لعضو آخر؛ اختر دوراً آخر")
-        changed = db.execute(text("""UPDATE v96_event_participants
-            SET role=:role,updated_at=:now
-            WHERE server_id=:server AND occurrence_key=:occurrence
-              AND account_id=:account AND gang_id=:gang"""),
-            {"role": role, "now": int(now.timestamp()), "server": str(account.server_id),
-             "occurrence": event["occurrence_key"], "account": int(account.id),
-             "gang": gang_id})
+        try:
+            changed = db.execute(text("""UPDATE v96_event_participants
+                SET role=:role,updated_at=:now
+                WHERE server_id=:server AND occurrence_key=:occurrence
+                  AND account_id=:account AND gang_id=:gang"""),
+                {"role": role, "now": int(now.timestamp()), "server": str(account.server_id),
+                 "occurrence": event["occurrence_key"], "account": int(account.id),
+                 "gang": gang_id})
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "حجز عضو آخر هذا الدور قبل تحديثك؛ اختر دوراً بديلاً")
         if changed.rowcount != 1:
             db.rollback()
             raise HTTPException(409, "تغير تسجيل الفريق؛ حدّث القائمة وحاول مجدداً")
