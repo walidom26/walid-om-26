@@ -136,7 +136,7 @@ def register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile,
         db.add(MentorshipClaim(mentorship_id=row.id, milestone=milestone, account_id=account.id,
                                cash=cash, xp=xp, claimed_at=int(time.time())))
         profile.cash += cash
-        level_ups = award_xp(db, profile, xp, f"mentorship:{row.id}:{milestone}") if award_xp else []
+        level_ups = award_xp(db, profile, xp, "mentorship") if award_xp else []
         if award_xp is None:
             profile.xp += xp
         db.add(WalletTransaction(account_id=account.id, amount=cash, kind="gang_mentor",
