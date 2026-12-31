@@ -1,5 +1,6 @@
 extends CanvasLayer
 ## Arabic V26 player-facing dashboard. It uses the existing server APIs; no fake voice is shown.
+signal event_waypoint_requested(active: bool, position: Vector3, caption: String)
 
 var panel: PanelContainer
 var output: RichTextLabel
@@ -85,6 +86,7 @@ func _build() -> void:
     v96_event_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     v96_event_select.add_theme_color_override("font_color", INK)
     v96_event_select.add_theme_stylebox_override("normal", _style(Color("#0F141E"), Color("#8D7428")))
+    v96_event_select.item_selected.connect(_on_v96_event_selected)
     v96_box.add_child(v96_event_select)
     v96_role_select = OptionButton.new()
     for role in [
@@ -178,6 +180,22 @@ func _create_visit() -> void:
     var now := int(Time.get_unix_time_from_system())
     V26WorldService.create_visit(visitor, location, now + 60, now + 3600)
 
+func _on_v96_event_selected(index: int) -> void:
+    if not is_instance_valid(v96_event_select) or index < 0 or index >= v96_event_select.item_count:
+        event_waypoint_requested.emit(false, Vector3.ZERO, "")
+        return
+    var metadata: Variant = v96_event_select.get_item_metadata(index)
+    if not metadata is Dictionary:
+        event_waypoint_requested.emit(false, Vector3.ZERO, "")
+        return
+    var objectives: Array = metadata.get("objectives", [])
+    if objectives.is_empty() or not objectives[0] is Dictionary:
+        event_waypoint_requested.emit(false, Vector3.ZERO, "")
+        return
+    var first: Dictionary = objectives[0]
+    var target := Vector3(float(first.get("x", 0.0)), float(first.get("y", 0.0)), float(first.get("z", 0.0)))
+    event_waypoint_requested.emit(true, target, str(first.get("title_ar", "نقطة المهمة")))
+
 func _v96_selection() -> Dictionary:
     if not is_instance_valid(v96_event_select) or v96_event_select.item_count <= 0 or v96_event_select.selected < 0:
         return {}
@@ -230,7 +248,8 @@ func _render_v96_schedule(payload: Dictionary) -> void:
         var label_text := "%s  •  %s  •  %s" % [event_date, start_at, title_ar]
         v96_event_select.add_item(label_text)
         v96_event_select.set_item_metadata(v96_event_select.item_count - 1,
-            {"event_key":event_key,"event_date":event_date,"category":category})
+            {"event_key":event_key,"event_date":event_date,"category":category,
+             "objectives":event_data.get("mission_objectives", [])})
         lines.append("[color=#E9D9A6]%s[/color]  —  %s  [%s]" % [event_date, title_ar, start_at])
         lines.append(str(event_data.get("description_ar", "")))
         var objectives: Array = event_data.get("mission_objectives", [])
@@ -239,6 +258,7 @@ func _render_v96_schedule(payload: Dictionary) -> void:
                 lines.append("  • " + str(objective.get("title_ar", objective.get("key", ""))))
     if v96_event_select.item_count > 0:
         v96_event_select.select(0)
+        _on_v96_event_selected(0)
     lines.append("")
     lines.append("مكافأة الحضور محدودة بثلاث مرات يومياً. لا توجد عقوبة عند الغياب أو سلسلة دخول قسرية.")
     lines.append("عملية الألماس: تسجيل الفريق والتحقق من شروطه متاحان؛ أهداف الخزنة والاستخراج ليست مفعلة بعد.")
@@ -254,4 +274,12 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
     if operation == "v96_event_schedule":
         _render_v96_schedule(payload)
         return
+    if operation == "v96_event_advance":
+        var next_value: Variant = payload.get("next_objective", null)
+        if next_value is Dictionary:
+            var next_stage: Dictionary = next_value
+            var target := Vector3(float(next_stage.get("x", 0.0)), float(next_stage.get("y", 0.0)), float(next_stage.get("z", 0.0)))
+            event_waypoint_requested.emit(true, target, str(next_stage.get("title_ar", "المرحلة التالية")))
+        else:
+            event_waypoint_requested.emit(false, Vector3.ZERO, "")
     output.text = "[right][font_size=18][color=#D4AF37]" + operation + "[/color][/font_size]\n" + str(payload).replace("{", "{\n").replace("}", "\n}").replace(",", ",\n") + "[/right]"
