@@ -62,7 +62,7 @@ def test_server_task_completion_checks_assignment_and_awards_army_service_points
     assert '@app.post("/v27/factions/tasks/claim")' in V27
     assert '@app.post("/v27/factions/tasks/complete")' in V27
     assert 'row["assigned_account_id"]!=account.id' in V27
-    compact_v27 = re.sub(r"\\s+", "", V27)
+    compact_v27 = re.sub(r"\s+", "", V27)
     assert '("army","حراسة المحيط"):20' in compact_v27
     assert '("army","جولة إمداد"):30' in compact_v27
     assert '("army","تدريب الوحدة"):25' in compact_v27
