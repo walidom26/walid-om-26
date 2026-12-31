@@ -25,7 +25,20 @@ def register(email, display_name):
         "email": email, "password": "StrongPass!123", "display_name": display_name
     })
     assert response.status_code == 200, response.text
-    return int(response.json()["account_id"]), {
+    account_id = int(response.json()["account_id"])
+    with SessionLocal() as db:
+        profile = db.get(main_module.Profile, account_id)
+        assert profile is not None
+        profile.level = max(8, int(profile.level or 1))
+        identity_model = main_module._v100_civic["CivicIdentityCard"]
+        license_model = main_module._v100_civic["CivicLicense"]
+        now = 1_800_000_000
+        db.add(identity_model(account_id=account_id, card_number=f"WC-TEST-{account_id:08d}",
+            display_name=display_name[:24], signature=display_name[:24], issued_at=now))
+        db.add(license_model(account_id=account_id, license_type="driving", issued_at=now, training_session_id=0))
+        db.add(license_model(account_id=account_id, license_type="weapon", issued_at=now, training_session_id=0))
+        db.commit()
+    return account_id, {
         "Authorization": "Bearer " + response.json()["access_token"]
     }
 
