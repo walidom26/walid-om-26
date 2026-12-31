@@ -15,10 +15,14 @@ from sqlalchemy import select
 from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionActionLog, FactionPayrollProgress, _v100_civic
 
 client = TestClient(app)
+_REGISTER_CLIENT_IP = 2
 
 
 def _register(email: str, name: str) -> tuple[str, int]:
-    response = client.post("/auth/register", json={
+    global _REGISTER_CLIENT_IP
+    registration_client = TestClient(app, client=(f"127.0.0.{_REGISTER_CLIENT_IP}", 50000))
+    _REGISTER_CLIENT_IP += 1
+    response = registration_client.post("/auth/register", json={
         "email": email,
         "password": "FactionV42!123",
         "display_name": name,
