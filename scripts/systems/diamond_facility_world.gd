@@ -3,6 +3,7 @@ extends RefCounted
 ## Event authority remains in V96; this builder never grants permissions or rewards.
 
 const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone_catalog.gd")
+const DIAMOND_GUARD_SCRIPT = preload("res://scripts/systems/diamond_facility_guard_patrol.gd")
 const GOLD := Color("#D4AF37")
 const GOLD_LIGHT := Color("#E9D9A6")
 const GRAPHITE := Color("#171F2B")
@@ -40,6 +41,7 @@ static func build(world: Node3D) -> Dictionary:
     _build_building_collision(facility)
     _build_checkpoint(facility)
     _build_camera_network(world, facility)
+    _build_guard_patrols(facility)
     _build_luxury_signage(facility)
     _build_alarm_beacon(facility)
     _build_control_rooms(facility)
@@ -219,6 +221,24 @@ static func _build_camera_network(world: Node3D, parent: Node) -> void:
             status_led.light_energy = 0.42
             status_led.omni_range = 4.2
             camera.add_child(status_led)
+
+
+static func _build_guard_patrols(parent: Node) -> void:
+    var patrols := [
+        {"id":"north_gate_west","route":[Vector3(-5.0,0.0,-47.0),Vector3(5.0,0.0,-47.0),Vector3(5.0,0.0,-37.0),Vector3(-5.0,0.0,-37.0)],"speed":1.25,"sight":23.0},
+        {"id":"west_perimeter","route":[Vector3(-50.0,0.0,-35.0),Vector3(-50.0,0.0,32.0),Vector3(-38.0,0.0,45.0),Vector3(-38.0,0.0,-38.0)],"speed":1.18,"sight":24.0},
+        {"id":"east_perimeter","route":[Vector3(50.0,0.0,-35.0),Vector3(50.0,0.0,32.0),Vector3(38.0,0.0,45.0),Vector3(38.0,0.0,-38.0)],"speed":1.18,"sight":24.0},
+        {"id":"security_room","route":[Vector3(-21.0,0.0,-17.0),Vector3(-13.0,0.0,-17.0),Vector3(-13.0,0.0,-10.0),Vector3(-21.0,0.0,-10.0)],"speed":1.05,"sight":18.0},
+        {"id":"operations_room","route":[Vector3(-7.0,0.0,2.0),Vector3(17.0,0.0,2.0),Vector3(17.0,0.0,8.0),Vector3(-7.0,0.0,8.0)],"speed":1.0,"sight":18.0},
+        {"id":"vault_approach","route":[Vector3(-7.0,0.0,14.0),Vector3(7.0,0.0,14.0),Vector3(7.0,0.0,18.0),Vector3(-7.0,0.0,18.0)],"speed":0.95,"sight":16.0},
+    ]
+    for patrol in patrols:
+        var guard: Node3D = DIAMOND_GUARD_SCRIPT.new()
+        guard.name = "DiamondGuard_" + str(patrol["id"])
+        guard.set_meta("server_alarm_authority", "v96")
+        parent.add_child(guard)
+        guard.call("configure", str(patrol["id"]), patrol["route"],
+            float(patrol["speed"]), float(patrol["sight"]), 58.0)
 
 
 static func _build_luxury_signage(parent: Node) -> void:
