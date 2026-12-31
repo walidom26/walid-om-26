@@ -61,6 +61,10 @@ def test_legacy_sqlite_schema_allows_multiple_owners_and_preserves_staff_rows():
             "SELECT server_id FROM v53_player_businesses WHERE id = 1"
         )).scalar_one()
         assert server == "main"
+        # Give the legacy row a concrete plot before checking composite uniqueness.
+        connection.execute(text(
+            "UPDATE v53_player_businesses SET location_key = 'cafe_01' WHERE id = 1"
+        ))
         # The same plot may be independently owned once per server shard.
         connection.execute(text("""
             INSERT INTO v53_player_businesses

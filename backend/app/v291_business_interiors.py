@@ -256,6 +256,9 @@ def register_v291_business_interiors(app, current_account, db_dep, ns):
         business = find_business(db, business_id, account)
         if not business:
             raise HTTPException(404, "المتجر غير موجود في خادمك")
+        location = BUSINESS_LOCATIONS.get(str(business.location_key or ""))
+        if not location or location["business_key"] != business.business_key:
+            raise HTTPException(409, "موقع واجهة المتجر غير صالح أو غير مسجل")
         if not is_active_staff(db, business, account.id):
             raise HTTPException(403, "الانتقال بين مناطق المتجر مخصص للمالك والموظفين النشطين")
         previous_floor = int(entry.get("interior_floor", 0))
