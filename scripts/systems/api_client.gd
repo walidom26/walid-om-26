@@ -1464,6 +1464,43 @@ func fetch_v28_road_check(vehicle_id: int) -> Error:
 func fetch_v28_license_questions() -> Error:
     return _send("v28_license_questions", "/rp/civic/licenses/exam/questions", HTTPClient.METHOD_GET, {}, true)
 
+
+# V100: permanent civic identity, practical driver/weapon training and period missions.
+func fetch_v100_civic_dashboard() -> Error:
+    return _send("v100_civic_dashboard", "/v100/civic/dashboard", HTTPClient.METHOD_GET, {}, true)
+
+func issue_v100_identity(signature: String) -> Error:
+    if signature.strip_edges().length() < 2: return ERR_INVALID_PARAMETER
+    return _send("v100_identity_issue", "/v100/civic/identity/issue", HTTPClient.METHOD_POST,
+        {"signature":signature.strip_edges()}, true)
+
+func start_v100_training(course: String) -> Error:
+    if not ["driving", "weapon"].has(course): return ERR_INVALID_PARAMETER
+    return _send("v100_training_start", "/v100/training/" + course + "/start", HTTPClient.METHOD_POST, {}, true)
+
+func complete_v100_driving_checkpoint(session_id: int, checkpoint: int) -> Error:
+    if session_id <= 0 or checkpoint < 0: return ERR_INVALID_PARAMETER
+    return _send("v100_driving_checkpoint", "/v100/training/driving/checkpoint", HTTPClient.METHOD_POST,
+        {"session_id":session_id,"checkpoint":checkpoint}, true)
+
+func submit_v100_weapon_target(session_id: int, target: int, hit: bool = true) -> Error:
+    if session_id <= 0 or target < 1 or target > 10: return ERR_INVALID_PARAMETER
+    return _send("v100_weapon_target", "/v100/training/weapon/target", HTTPClient.METHOD_POST,
+        {"session_id":session_id,"target":target,"hit":hit}, true)
+
+func cancel_v100_training(course: String, session_id: int) -> Error:
+    if not ["driving", "weapon"].has(course) or session_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v100_training_cancel", "/v100/training/%s/cancel" % course, HTTPClient.METHOD_POST,
+        {"session_id":session_id}, true)
+
+func fetch_v100_missions() -> Error:
+    return _send("v100_missions", "/v100/missions", HTTPClient.METHOD_GET, {}, true)
+
+func claim_v100_mission(period_type: String, mission_key: String) -> Error:
+    if not ["daily", "weekly"].has(period_type) or mission_key.strip_edges().is_empty(): return ERR_INVALID_PARAMETER
+    return _send("v100_mission_claim", "/v100/missions/%s/%s/claim" % [period_type, mission_key.uri_encode()],
+        HTTPClient.METHOD_POST, {}, true)
+
 # V39 mechanic and taxi service APIs.
 func v39_mechanic_create_order(x: float, z: float, vehicle_id: int = 0, kind: String = "repair", repair_type: String = "body") -> Error:
     var body := {"x":x,"z":z,"kind":kind,"repair_type":repair_type}
