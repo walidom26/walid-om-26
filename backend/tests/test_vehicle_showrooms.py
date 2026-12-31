@@ -102,9 +102,13 @@ def test_job_mission_and_faction_vehicles_are_not_for_sale():
 
 
 def test_gold_only_vehicle_purchase_route_is_registered():
-    schema = client.get("/openapi.json").json()
+    schema_response = client.get("/openapi.json")
+    assert schema_response.status_code == 200, schema_response.text
+    schema = schema_response.json()
     assert "/vehicles/buy-gold" in schema["paths"]
     assert "GoldVehiclePurchaseIn" in schema["components"]["schemas"]
+    assert "/v29/documents/present" in schema["paths"]
+    assert "PresentIn" in schema["components"]["schemas"]
 
 
 def test_police_special_vehicles_are_confined_by_rank_and_traffic_unit():
