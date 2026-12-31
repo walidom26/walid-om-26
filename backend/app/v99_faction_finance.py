@@ -13,7 +13,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import (
     Column, Integer, String, Table, UniqueConstraint, and_, select, update,
     func,
-)from sqlalchemy.exc import IntegrityError
+)
+from sqlalchemy.exc import IntegrityError
 
 
 CORE_FACTIONS = {"police", "army", "republican_guard", "ems"}
