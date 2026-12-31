@@ -6,7 +6,7 @@ os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'factions.db')
 os.environ['JWT_SECRET']='test-only-faction-secret-000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining
+from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining, _v100_civic
 
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'faction@test.invalid','password':'FactionPass!123','display_name':'FactionTest'})
@@ -16,6 +16,8 @@ with SessionLocal() as db:
     account=db.scalar(select(Account).where(Account.email=='faction@test.invalid'))
     db.add(FactionMembership(account_id=account.id,faction_id='police',rank=5,on_duty=True))
     db.add(FactionMemberUnit(account_id=account.id,unit_id='general'))
+    db.add(_v100_civic["CivicLicense"](account_id=account.id, license_type="driving",
+        issued_at=1_800_000_000, training_session_id=0))
     db.commit()
 catalog=client.get('/v27/factions/catalog')
 assert catalog.status_code==200 and len(catalog.json()['factions'])==8
@@ -118,6 +120,8 @@ with SessionLocal() as db:
     db.add(FactionMembership(account_id=guard_account.id,faction_id='republican_guard',rank=10,on_duty=True))
     db.add(FactionMemberUnit(account_id=guard_account.id,unit_id='heavy_vehicles'))
     db.add(V23FactionTraining(account_id=guard_account.id,faction_id='republican_guard',course_id='guard_security',score=3,passed=True))
+    db.add(_v100_civic["CivicLicense"](account_id=guard_account.id, license_type="driving",
+        issued_at=1_800_000_000, training_session_id=0))
     db.commit()
 assert client.post('/v27/factions/vehicles/checkout',headers=gh,json={'model_id':'guard_armored'}).status_code==403
 with SessionLocal() as db:
