@@ -202,6 +202,7 @@ def test_player_businesses_and_employment_are_isolated_by_server():
         owner_id = db.query(Account).filter_by(email="owner-v53-isolation@test.invalid").one().id
         worker_id = db.query(Account).filter_by(email="worker-v53-isolation@test.invalid").one().id
         buyer_id = db.query(Account).filter_by(email="buyer-v53-isolation@test.invalid").one().id
+        db.get(Account, owner_id).server_id = "v53-owner-isolation"
         db.query(Profile).filter_by(account_id=owner_id).one().bank = 100000
         db.query(Profile).filter_by(account_id=buyer_id).one().cash = 1000
         db.get(Account, worker_id).server_id = "elite"
@@ -244,8 +245,8 @@ def test_storefront_locations_are_independent_per_server():
     local_id = client.get("/me", headers=local).json()["account_id"]
     remote_id = client.get("/me", headers=remote).json()["account_id"]
     with SessionLocal() as db:
-        db.get(Account, local_id).server_id = "main"
-        db.get(Account, remote_id).server_id = "elite"
+        db.get(Account, local_id).server_id = "v53-location-local"
+        db.get(Account, remote_id).server_id = "v53-location-remote"
         db.get(Profile, local_id).bank = 100000
         db.get(Profile, remote_id).bank = 100000
         db.commit()
