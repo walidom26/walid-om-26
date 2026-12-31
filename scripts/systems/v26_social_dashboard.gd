@@ -108,6 +108,7 @@ func _build() -> void:
     v96_box.add_child(v96_roster_row)
     v96_roster_row.add_child(_button("تنفيذ المرحلة التالية", func(): _v96_advance_selected(), true))
     v96_roster_row.add_child(_button("تشكيل فريق العصابة", func(): _v96_roster_selected()))
+    v96_roster_row.add_child(_button("تحديث دوري", func(): _v96_update_role_selected()))
     v96_roster_row.add_child(_button("سجل مشاركاتي", func(): ApiClient.fetch_v96_live_event_history()))
     var card := PanelContainer.new(); card.add_theme_stylebox_override("panel", _style(CARD)); root.add_child(card)
     var social := VBoxContainer.new(); social.add_theme_constant_override("separation", 7); card.add_child(social); social.add_child(_label("العلاقات، الهدايا، المجموعات والراديو", 17, GOLD))
@@ -233,6 +234,16 @@ func _v96_roster_selected() -> void:
         status_line.text = "اختر فعالية العصابات أولاً."; return
     ApiClient.fetch_v96_live_event_roster(str(item.get("event_key", "")), str(item.get("event_date", "")))
 
+
+func _v96_update_role_selected() -> void:
+    var item := _v96_selection()
+    if item.is_empty() or str(item.get("event_key", "")) != "diamond_facility":
+        status_line.text = "اختر عملية منشأة الألماس أولاً لتحديث دورك."; return
+    var role := str(v96_role_select.get_item_metadata(v96_role_select.selected))
+    var result: Error = ApiClient.update_v96_diamond_role(role, str(item.get("event_date", "")))
+    if result != OK:
+        status_line.text = "تعذر إرسال تغيير الدور: " + error_string(result)
+
 func _render_v96_schedule(payload: Dictionary) -> void:
     if not is_instance_valid(v96_event_select): return
     v96_event_select.clear()
@@ -273,6 +284,13 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
     status_line.text = "اكتمل الطلب الحقيقي: " + operation; status_line.add_theme_color_override("font_color", GOLD)
     if operation == "v96_event_schedule":
         _render_v96_schedule(payload)
+        return
+    if operation == "v96_diamond_role":
+        if success:
+            status_line.text = str(payload.get("notice_ar", "تم تحديث دورك."))
+            var selected := _v96_selection()
+            if not selected.is_empty():
+                ApiClient.fetch_v96_live_event_roster("diamond_facility", str(selected.get("event_date", "")))
         return
     if operation == "v96_event_advance":
         var next_value: Variant = payload.get("next_objective", null)
