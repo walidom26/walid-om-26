@@ -881,6 +881,7 @@ def literal_assignment(tree, name):
     raise SystemExit("FAIL: missing literal assignment " + name)
 wardrobe_catalog = literal_assignment(backend_tree, "WARDROBE_CATALOG")
 wardrobe_bindings = literal_assignment(backend_tree, "WARDROBE_ASSET_BINDINGS")
+wardrobe_gold_catalog = literal_assignment(backend_tree, "WARDROBE_GOLD_CATALOG")
 clothing_manifest = json.loads((ROOT / "assets/models/clothing/charactercreator_cc0/clothing.json").read_text(encoding="utf-8"))
 clothing_assets = {item["id"]: item for item in clothing_manifest.get("items", [])}
 require(set(wardrobe_catalog) == set(wardrobe_bindings),
@@ -899,8 +900,22 @@ for wardrobe_id, binding in wardrobe_bindings.items():
     require(binding["visual_type"] in {"mesh", "material_variant"},
             f"wardrobe visual type is explicit for {wardrobe_id}")
     if binding["visual_type"] == "material_variant":
-        require(wardrobe_catalog[wardrobe_id][3] in {"urban", "premium"},
-                f"material variants are clearly sold as paid color/material variants: {wardrobe_id}")
+        cash_offer = wardrobe_catalog[wardrobe_id]
+        rarity = str(cash_offer[3])
+        gold_offer = wardrobe_gold_catalog.get(wardrobe_id)
+        paid_cash_variant = (
+            int(cash_offer[2]) > 0 and rarity in {"urban", "premium"}
+        )
+        paid_gold_variant = (
+            isinstance(gold_offer, dict)
+            and int(gold_offer.get("gold", 0)) > 0
+            and str(gold_offer.get("rarity", "")) == rarity
+            and rarity in {"special", "legendary", "elite"}
+        )
+        require(
+            paid_cash_variant or paid_gold_variant,
+            f"material variants are sold as paid cash/gold color variants with matching rarity: {wardrobe_id}",
+        )
 require('item.get("visual_type", "mesh")' in wardrobe_ui and "تنويع لون/خامة" in wardrobe_ui,
         "wardrobe UI discloses color/material variants instead of implying new mesh silhouettes")
 
