@@ -3799,6 +3799,11 @@ def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account)
         item=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.item_id).with_for_update())
         if not item or item.server_id!=account.server_id or item.owner_account_id!=account.id or not item.stored: raise HTTPException(404,"Stored owned vehicle not found")
         now=int(time.time()); ref=str(item.id)
+        if item.lease_token or item.lease_until>now:
+            raise HTTPException(409,"Return the active driving lease before listing this vehicle at auction")
+        impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==item.id,VehicleImpound.released==False))
+        if impound:
+            raise HTTPException(409,"Release the administrative impound before auctioning this vehicle")
         active=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==ref,AuctionListing.status=="open"))
         offer=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==item.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>now))
         market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==item.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now))
@@ -5164,7 +5169,7 @@ def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depend
 def browse_used_vehicle_listings(model_id:Optional[str]=Query(default=None,min_length=2,max_length=48),min_price:Optional[int]=Query(default=None,ge=1),max_price:Optional[int]=Query(default=None,ge=1),limit:int=Query(default=50,ge=1,le=100),offset:int=Query(default=0,ge=0,le=10000),account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     if min_price is not None and max_price is not None and min_price>max_price: raise HTTPException(400,"Minimum price exceeds maximum price")
     now=int(time.time())
-    query=select(UsedVehicleListing,OwnedVehicle,Profile,Account).join(OwnedVehicle,OwnedVehicle.id==UsedVehicleListing.vehicle_id).join(Profile,Profile.account_id==UsedVehicleListing.seller_id).join(Account,Account.id==UsedVehicleListing.seller_id).where(UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now,OwnedVehicle.stored==True,OwnedVehicle.server_id==account.server_id,Account.server_id==account.server_id)
+    query=select(UsedVehicleListing,OwnedVehicle,Profile,Account).join(OwnedVehicle,OwnedVehicle.id==UsedVehicleListing.vehicle_id).join(Profile,Profile.account_id==UsedVehicleListing.seller_id).join(Account,Account.id==UsedVehicleListing.seller_id).where(UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now,OwnedVehicle.stored==True,OwnedVehicle.server_id==account.server_id,Account.server_id==account.server_id,~select(VehicleImpound.id).where(VehicleImpound.vehicle_id==OwnedVehicle.id,VehicleImpound.released==False).exists())
     if model_id: query=query.where(OwnedVehicle.model_id==model_id)
     if min_price is not None: query=query.where(UsedVehicleListing.price>=min_price)
     if max_price is not None: query=query.where(UsedVehicleListing.price<=max_price)
