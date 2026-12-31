@@ -56,15 +56,13 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
 
-    def member(db, gang_id, account_id, lock=False):
-        suffix = " FOR UPDATE" if lock and db.get_bind().dialect.name == "postgresql" else ""
+    def member(db, gang_id, account_id, server_id, lock=False):
+        suffix = " FOR UPDATE OF m,a" if lock and db.get_bind().dialect.name == "postgresql" else ""
         row = one(db, """SELECT m.rank FROM v24_gang_members m
-            JOIN accounts member_account ON member_account.id=m.account_id
-            JOIN v24_gangs g ON g.id=m.gang_id
-            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            JOIN accounts a ON a.id=m.account_id
             WHERE m.gang_id=:gang AND m.account_id=:actor AND m.active=1
-              AND member_account.server_id=gang_owner.server_id""" + suffix,
-            gang=gang_id, actor=account_id)
+              AND a.server_id=:server""" + suffix,
+            gang=gang_id, actor=account_id, server=server_id)
         if not row:
             return None
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -77,13 +75,14 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
             rank = "recruit"
         return rank
 
-    def gang_context(db, account_id):
+    def gang_context(db, account_id, server_id):
         row = one(db, """SELECT m.gang_id FROM v24_gang_members m
-            JOIN accounts member_account ON member_account.id=m.account_id
+            JOIN accounts actor_account ON actor_account.id=m.account_id
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE m.account_id=:actor AND m.active=1
-              AND member_account.server_id=gang_owner.server_id""", actor=account_id)
+              AND actor_account.server_id=:server AND gang_owner.server_id=:server""",
+            actor=account_id, server=server_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         return int(row["gang_id"])
@@ -101,16 +100,18 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
              "actor": account_id, "action": action, "door": door_key,
              "allowed": 1 if allowed else 0, "reason": reason[:180], "now": int(time.time())})
 
-    def owner_still_valid(db, row):
-        suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
-        prop = one(db, "SELECT owner_account_id FROM owned_properties WHERE id=:id" + suffix,
-                   id=row["property_id"])
+    def owner_still_valid(db, row, server_id):
+        suffix = " FOR UPDATE OF p,a" if db.get_bind().dialect.name == "postgresql" else ""
+        prop = one(db, """SELECT p.owner_account_id FROM owned_properties p
+            JOIN accounts a ON a.id=p.owner_account_id
+            WHERE p.id=:id AND a.server_id=:server""" + suffix,
+            id=row["property_id"], server=server_id)
         return bool(prop and int(prop["owner_account_id"]) == int(row["owner_id"])
-                    and member(db, row["gang_id"], row["owner_id"], lock=True))
+                    and member(db, row["gang_id"], row["owner_id"], server_id, lock=True))
 
     @app.get("/v84/gangs/property-facilities")
     def v84_list_facilities(account=Depends(current_account), db=Depends(db_dep)):
-        gang_id = gang_context(db, account.id)
+        gang_id = gang_context(db, account.id, account.server_id)
         rows = db.execute(text("""SELECT f.id,f.property_id,f.owner_id,f.status,f.requested_at,
             f.approved_by,f.approved_at,p.property_key,p.display_name
             FROM v84_property_gang_facilities f JOIN owned_properties p ON p.id=f.property_id
@@ -121,7 +122,7 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
             item = dict(raw)
             if item["status"] == "active":
                 current = facility(db, item["property_id"])
-                if current and not owner_still_valid(db, current):
+                if current and not owner_still_valid(db, current, account.server_id):
                     db.execute(text("""UPDATE v84_property_gang_facilities SET status='suspended'
                         WHERE id=:id AND status='active'"""), {"id": item["id"]})
                     item["status"] = "suspended"
@@ -131,9 +132,11 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
 
     @app.post("/v84/gangs/property-facilities/register")
     def v84_register_facility(data: FacilityRegisterIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang_id = gang_context(db, account.id)
-        prop = one(db, "SELECT id,owner_account_id FROM owned_properties WHERE id=:id",
-                   id=data.property_id)
+        gang_id = gang_context(db, account.id, account.server_id)
+        prop = one(db, """SELECT p.id,p.owner_account_id FROM owned_properties p
+            JOIN accounts owner_account ON owner_account.id=p.owner_account_id
+            WHERE p.id=:id AND owner_account.server_id=:server""",
+            id=data.property_id, server=account.server_id)
         if not prop or int(prop["owner_account_id"]) != int(account.id):
             raise HTTPException(404, "Property must be legally owned by the requesting account")
         existing = facility(db, data.property_id, lock=True)
@@ -157,14 +160,14 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
 
     @app.post("/v84/gangs/property-facilities/approve")
     def v84_approve_facility(data: FacilityActionIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang_id = gang_context(db, account.id)
-        actor_rank = member(db, gang_id, account.id, lock=True)
+        gang_id = gang_context(db, account.id, account.server_id)
+        actor_rank = member(db, gang_id, account.id, account.server_id, lock=True)
         if actor_rank not in ("leader", "deputy"):
             raise HTTPException(403, "Only gang leader or deputy may approve a facility")
         row = facility(db, data.property_id, lock=True)
         if not row or int(row["gang_id"]) != gang_id or row["status"] != "pending":
             raise HTTPException(404, "Pending facility request not found")
-        if not owner_still_valid(db, row):
+        if not owner_still_valid(db, row, account.server_id):
             db.execute(text("UPDATE v84_property_gang_facilities SET status='suspended' WHERE id=:id"),
                        {"id": row["id"]})
             db.commit()
@@ -177,11 +180,11 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
 
     @app.post("/v84/gangs/property-facilities/retire")
     def v84_retire_facility(data: FacilityActionIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang_id = gang_context(db, account.id)
+        gang_id = gang_context(db, account.id, account.server_id)
         row = facility(db, data.property_id, lock=True)
         if not row or int(row["gang_id"]) != gang_id or row["status"] not in ("pending", "active", "suspended"):
             raise HTTPException(404, "Gang facility not found")
-        actor_rank = member(db, gang_id, account.id, lock=True)
+        actor_rank = member(db, gang_id, account.id, account.server_id, lock=True)
         if int(row["owner_id"]) != int(account.id) and actor_rank not in ("leader", "deputy"):
             raise HTTPException(403, "Facility owner or gang leadership required")
         db.execute(text("""UPDATE v84_property_gang_facilities SET status='retired',retired_by=:actor,
@@ -197,6 +200,18 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
         if not row:
             raise HTTPException(404, "Gang facility not found")
         reason = ""
+        facility_server = one(db, """SELECT owner_account.server_id AS server_id
+            FROM v24_gangs g JOIN accounts owner_account ON owner_account.id=g.owner_account_id
+            WHERE g.id=:gang""", gang=row["gang_id"])
+        # Cross-server requests are denied without suspending a healthy facility.
+        # Only the facility's own server may evaluate its owner's membership.
+        if not facility_server or str(facility_server["server_id"]) != str(account.server_id):
+            allowed = False
+            reason = "Facility belongs to another server"
+            log(db, row, account.id, data.action, data.door_key, allowed, reason)
+            db.commit()
+            return {"allowed": False, "property_id": data.property_id,
+                    "door_key": data.door_key, "reason": reason, "logged": True}
         if data.action == "exit":
             # Exiting remains possible after membership revocation or lockdown,
             # but an arbitrary caller must not use the exit action as an entry bypass.
@@ -213,13 +228,13 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
         elif row["status"] != "active":
             allowed = False
             reason = "Facility is not active"
-        elif not owner_still_valid(db, row):
+        elif not owner_still_valid(db, row, account.server_id):
             db.execute(text("""UPDATE v84_property_gang_facilities SET status='suspended'
                 WHERE id=:id AND status='active'"""), {"id": row["id"]})
             allowed = False
             reason = "Facility owner is no longer an active gang member or legal owner"
         else:
-            rank = member(db, row["gang_id"], account.id, lock=True)
+            rank = member(db, row["gang_id"], account.id, account.server_id, lock=True)
             if rank is None:
                 allowed = False
                 reason = "Active gang membership required"
@@ -240,14 +255,14 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
 
     @app.post("/v84/gangs/property-facilities/door")
     def v84_facility_door(data: FacilityDoorIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang_id = gang_context(db, account.id)
+        gang_id = gang_context(db, account.id, account.server_id)
         row = facility(db, data.property_id, lock=True)
         if not row or int(row["gang_id"]) != gang_id or row["status"] != "active":
             raise HTTPException(404, "Active gang facility not found")
-        rank = member(db, gang_id, account.id)
+        rank = member(db, gang_id, account.id, account.server_id)
         if rank not in ("leader", "deputy", "captain"):
             raise HTTPException(403, "Facility door management requires captain rank or higher")
-        if not owner_still_valid(db, row):
+        if not owner_still_valid(db, row, account.server_id):
             db.execute(text("UPDATE v84_property_gang_facilities SET status='suspended' WHERE id=:id"),
                        {"id": row["id"]})
             db.commit()
@@ -264,8 +279,8 @@ def register_v84_property_gang_facilities(app, engine, current_account, db_dep):
 
     @app.get("/v84/gangs/property-facilities/logs")
     def v84_facility_logs(property_id: int = Query(gt=0), account=Depends(current_account), db=Depends(db_dep)):
-        gang_id = gang_context(db, account.id)
-        rank = member(db, gang_id, account.id)
+        gang_id = gang_context(db, account.id, account.server_id)
+        rank = member(db, gang_id, account.id, account.server_id)
         if rank not in ("leader", "deputy", "captain"):
             raise HTTPException(403, "Facility audit access requires captain rank or higher")
         row = facility(db, property_id)
