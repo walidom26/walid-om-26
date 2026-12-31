@@ -4,7 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, refresh_socket_restraint, live_world
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, refresh_socket_restraint, live_world, _v100_civic
 c = TestClient(app)
 
 def register(email, name):
@@ -34,6 +34,10 @@ with SessionLocal() as db:
         profile=db.scalar(select(Profile).where(Profile.account_id==account_id)); profile.faction=faction
         db.add(FactionMembership(account_id=account_id,faction_id=faction,rank=rank,on_duty=True))
         db.add(FactionMemberUnit(account_id=account_id,unit_id=unit))
+    driving_license = _v100_civic["CivicLicense"]
+    for account_id in (pid, aid, gid, junior_guard_id, eid):
+        db.add(driving_license(account_id=account_id, license_type="driving",
+            issued_at=int(time.time()), training_session_id=0))
     db.commit()
 
 # Admin player-report inbox is scoped to the reported player's game server.
