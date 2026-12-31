@@ -268,3 +268,26 @@ def test_v83_driver_revoke_client_reuses_request_id_until_server_acknowledges():
     assert '_gang_fleet_request_body("v83_driver_revoke"' in section
     assert 'return ERR_BUSY' in section
     assert '"request_id"' in helper or 'request_body["request_id"]' in helper
+
+
+def test_v81_asset_client_reuses_request_ids_for_inventory_and_fleet_actions():
+    assert 'var _pending_gang_fleet_requests: Dictionary = {}' in API
+    methods = (
+        ("purchase_v73_gang_item", "v81_store_purchase"),
+        ("transfer_v81_storage", "v81_storage_transfer"),
+        ("issue_v81_storage", "v81_storage_issue"),
+        ("return_v81_storage", "v81_storage_return"),
+        ("register_v81_fleet_vehicle", "v81_fleet_register"),
+        ("set_v81_fleet_status", "v81_fleet_status"),
+        ("withdraw_v81_fleet_vehicle", "v81_fleet_withdraw"),
+        ("reclaim_v81_storage", "v81_storage_reclaim"),
+    )
+    for method, operation in methods:
+        start = API.index("func " + method + "(")
+        end = API.find("\nfunc ", start + 6)
+        if end < 0:
+            end = len(API)
+        section = API[start:end]
+        assert f'_gang_fleet_request_body("{operation}"' in section, method
+        assert "return ERR_BUSY" in section, method
+        assert "request_id" not in section or "_gang_fleet_request_body" in section
