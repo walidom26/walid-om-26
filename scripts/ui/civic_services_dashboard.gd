@@ -10,6 +10,7 @@ var _service := ""
 var _driving_session_id := 0
 var _weapon_session_id := 0
 var _weapon_aim_buttons: Array[Button] = []
+var _weapon_target_tiles: Array[PanelContainer] = []
 var _weapon_target := 1
 var _weapon_target_lane := -1
 var _weapon_hits := 0
@@ -276,6 +277,7 @@ func _render_weapon_targets(payload: Dictionary) -> void:
     board.alignment = BoxContainer.ALIGNMENT_CENTER
     board.add_theme_constant_override("separation", 18)
     _content.add_child(board)
+    _weapon_target_tiles.clear()
     for lane in range(3):
         var tile := PanelContainer.new()
         tile.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -292,11 +294,36 @@ func _render_weapon_targets(payload: Dictionary) -> void:
         tile_label.add_theme_font_size_override("font_size", 23 if lane == _weapon_target_lane else 18)
         tile.add_child(tile_label)
         board.add_child(tile)
+        _weapon_target_tiles.append(tile)
 
-    _add_text("اختر مكان الهدف الذي ظهر أمامك. لا تُحتسب المحاولة إلا مرة واحدة.", MUTED)
+    _add_text("احفظ موضع الهدف خلال الوميض، ثم اختر اليسار أو الوسط أو اليمين بعد اختفائه.", MUTED)
     _weapon_aim_buttons.append(_add_button("التصويب يساراً", Callable(self, "_submit_weapon_aim").bind(0)))
     _weapon_aim_buttons.append(_add_button("التصويب في الوسط", Callable(self, "_submit_weapon_aim").bind(1)))
     _weapon_aim_buttons.append(_add_button("التصويب يميناً", Callable(self, "_submit_weapon_aim").bind(2)))
+    for button in _weapon_aim_buttons:
+        button.disabled = true
+
+    # Brief visual flash: the player must remember the lane before choosing.
+    var flashed_target := _weapon_target
+    await get_tree().create_timer(1.15).timeout
+    if not is_instance_valid(_window) or _service != "weapon" or _weapon_target != flashed_target:
+        return
+    for tile in _weapon_target_tiles:
+        if is_instance_valid(tile):
+            var hidden_style := StyleBoxFlat.new()
+            hidden_style.bg_color = Color("#151F2B")
+            hidden_style.border_color = Color("#405064")
+            hidden_style.set_border_width_all(1)
+            hidden_style.set_corner_radius_all(10)
+            tile.add_theme_stylebox_override("panel", hidden_style)
+            var tile_label := tile.get_child(0) as Label
+            if is_instance_valid(tile_label):
+                tile_label.add_theme_color_override("font_color", MUTED)
+                tile_label.add_theme_font_size_override("font_size", 18)
+    for button in _weapon_aim_buttons:
+        if is_instance_valid(button):
+            button.disabled = false
+    _set_status("اختفى الهدف. اختر موضعه الذي حفظته.")
 
 func _submit_weapon_aim(aim_lane: int) -> void:
     for button in _weapon_aim_buttons:
