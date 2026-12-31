@@ -97,6 +97,7 @@ var active_local_job_id := ""
 var active_local_job_target := Vector3.ZERO
 var active_local_job_started_at := 0.0
 var contract_waypoint: Node3D
+var live_event_waypoint: Node3D
 var rp_panel: Control
 var player_name_label: Label
 var online_panel: PanelContainer
@@ -347,6 +348,7 @@ func _ready() -> void:
     add_child(admin_dashboard)
     v26_social_dashboard = V26_SOCIAL_DASHBOARD.new()
     add_child(v26_social_dashboard)
+    v26_social_dashboard.event_waypoint_requested.connect(_on_live_event_waypoint_requested)
     business_dashboard = BUSINESS_DASHBOARD.new()
     business_dashboard.name = "BusinessDashboard"
     add_child(business_dashboard)
@@ -3461,6 +3463,54 @@ func _handle_menu(action: String) -> void:
         "close":
             if is_instance_valid(rp_panel):
                 rp_panel.visible = false
+
+func _on_live_event_waypoint_requested(active: bool, target: Vector3, caption: String) -> void:
+    _clear_live_event_waypoint()
+    if not active:
+        return
+    live_event_waypoint = Node3D.new()
+    live_event_waypoint.name = "ActiveLiveEventWaypoint"
+    live_event_waypoint.position = Vector3(target.x, 0.12, target.z)
+    add_child(live_event_waypoint)
+
+    var ring_mesh := TorusMesh.new()
+    ring_mesh.inner_radius = 1.65
+    ring_mesh.outer_radius = 2.15
+    ring_mesh.rings = 36
+    ring_mesh.ring_segments = 16
+    var ring := MeshInstance3D.new()
+    ring.name = "LiveEventGoldRing"
+    ring.mesh = ring_mesh
+    var ring_material := StandardMaterial3D.new()
+    ring_material.albedo_color = Color("#D4AF37")
+    ring_material.emission_enabled = true
+    ring_material.emission = Color("#D4AF37")
+    ring_material.emission_energy_multiplier = 2.6
+    ring.material_override = ring_material
+    live_event_waypoint.add_child(ring)
+
+    var beacon := OmniLight3D.new()
+    beacon.name = "LiveEventBeacon"
+    beacon.position.y = 2.8
+    beacon.light_color = Color("#E9D9A6")
+    beacon.light_energy = 1.35
+    beacon.omni_range = 10.0
+    live_event_waypoint.add_child(beacon)
+
+    var text_label := Label3D.new()
+    text_label.name = "LiveEventDestinationLabel"
+    text_label.text = caption
+    text_label.position.y = 3.5
+    text_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    text_label.font_size = 52
+    text_label.outline_size = 9
+    text_label.modulate = Color("#FFF1C4")
+    live_event_waypoint.add_child(text_label)
+
+func _clear_live_event_waypoint() -> void:
+    if is_instance_valid(live_event_waypoint):
+        live_event_waypoint.queue_free()
+    live_event_waypoint = null
 
 func _on_contract_accepted(_contract_id: String) -> void:
     var active: Dictionary = ContractSystem.active_contract
