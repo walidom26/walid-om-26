@@ -770,11 +770,12 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
     def v96_diamond_state(event_date: str = Query(default=""),
                           account=Depends(current_account), db=Depends(write_db_dep)):
         chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
-        event, now, identity, participant, team, roster, intelligence = diamond_event_context(
-            db, account, chosen_date, allow_prestart=True)
+        scheduled_event = event_for_occurrence("diamond_facility", chosen_date)
         if engine.dialect.name == "postgresql":
             db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
-                {"lock_key": f"wise_city_v96_diamond_global:{account.server_id}:{event['occurrence_key']}"})
+                {"lock_key": f"wise_city_v96_diamond_global:{account.server_id}:{scheduled_event['occurrence_key']}"})
+        event, now, identity, participant, team, roster, intelligence = diamond_event_context(
+            db, account, chosen_date, allow_prestart=True)
         state = diamond_ensure_global_state(db, account, event, now)
         state = diamond_reconcile_carrier(db, str(account.server_id), state, int(now.timestamp()))
         db.commit()
@@ -799,11 +800,12 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
         if interaction_key not in DIAMOND_INTERACTIONS:
             raise HTTPException(422, "تفاعل منشأة الألماس غير معروف")
         chosen_date = event_date or datetime.now(GAME_TIMEZONE).date().isoformat()
-        event, now, identity, participant, team, roster, intelligence = diamond_event_context(
-            db, account, chosen_date)
+        scheduled_event = event_for_occurrence("diamond_facility", chosen_date)
         if engine.dialect.name == "postgresql":
             db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:lock_key))"),
-                {"lock_key": f"wise_city_v96_diamond_global:{account.server_id}:{event['occurrence_key']}"})
+                {"lock_key": f"wise_city_v96_diamond_global:{account.server_id}:{scheduled_event['occurrence_key']}"})
+        event, now, identity, participant, team, roster, intelligence = diamond_event_context(
+            db, account, chosen_date)
         marker = DIAMOND_INTERACTIONS[interaction_key]
         role = str(participant["role"]).strip().lower()
         if role not in marker["roles"]:
