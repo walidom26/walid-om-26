@@ -1854,6 +1854,8 @@ func _create_civic_faction_landmarks() -> void:
 		{"id":"republican_guard_hq","name":"مقر الحرس الجمهوري","role":"Republican Guard","asset":"user_pack/landmarks/قصر/domed-palace.glb","position":Vector3(2750,0,-4075),"scale":0.58},
 		{"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","asset":"external/cc0_mint/buildings/hospital-building.glb","position":Vector3(180,0,-1362),"scale":0.46},
 		{"id":"city_hall_annex","name":"مبنى البلدية","role":"Government","asset":"external/cc0_buildings/mint/city_hall_building.glb","position":Vector3(500,0,-800),"scale":0.72},
+		{"id":"driving_school","name":"مدرسة وايز لتعليم السياقة","role":"Driving School","asset":"external/cc0_buildings/modern_school_building.glb","position":Vector3(-750,0,-800),"scale":0.70},
+		{"id":"weapon_training","name":"مركز وايز لتدريب السلاح","role":"Weapon Training","asset":"user_pack/new_city_bundle/buildings/aircraft_hangar.glb","position":Vector3(1750,0,-800),"scale":0.62},
 		{"id":"parliament","name":"مبنى البرلمان","role":"Government","asset":"external/cc0_buildings/mint/parliament_building.glb","position":Vector3(900,0,-800),"scale":0.72},
 		{"id":"natural_history_museum","name":"متحف التاريخ الطبيعي","role":"Museum","asset":"external/cc0_buildings/mint/natural_history_museum.glb","position":Vector3(1300,0,-800),"scale":0.72}
 	]
