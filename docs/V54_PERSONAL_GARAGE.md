@@ -14,7 +14,7 @@ V54 adds an Arabic-first personal garage dashboard to the Godot client. It reuse
 - Repair/refuel: `POST /vehicles/{vehicle_id}/service` requires `action`, `station_id` and the active owner `lease_token`. The server verifies a live same-shard world session, the player's trusted position at the relevant station, vehicle telemetry, ownership and lease, then calculates the cost and debits cash atomically. Refuelling is available at all 9 stations; repair is available only at the 4 premium repair bays.
 - Store: `POST /vehicles/{vehicle_id}/store` with the exact server-issued `lease_token` returned by `POST /vehicles/{vehicle_id}/spawn`. The legacy `PATCH /vehicles/{vehicle_id}/garage` route is intentionally disabled and returns HTTP 409; it cannot mint or revoke a driving lease.
 - Lock: `PATCH /vehicles/{vehicle_id}/lock`.
-- Upgrade: `POST /vehicles/{vehicle_id}/upgrade`; server enforces stored state, maximum level 5, price and bank balance.
+- Upgrade: `POST /vehicles/{vehicle_id}/upgrade` requires a live player session at one of the 4 premium tuning bays and a stored owned vehicle; the server enforces maximum level 5, price, bank balance and auction state.
 - Insurance: `POST /vehicles/{vehicle_id}/insurance`; server enforces renewal price, stored state, active policy and claim deductible.
 - Paint: `PATCH /vehicles/{vehicle_id}/customize`; server validates the HEX colour and charges the bank.
 
