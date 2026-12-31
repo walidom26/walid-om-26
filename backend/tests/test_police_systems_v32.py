@@ -53,6 +53,11 @@ points_before_review = client.get("/v23/police/points", headers=police_headers)
 assert points_before_review.status_code == 200 and points_before_review.json()["points"] == 0, points_before_review.text
 review = client.post("/v27/factions/tasks/review", headers=leader_headers, json={"task_id": patrol["id"], "decision": "approve", "reason": "تم التحقق من سجل الدورية والأدلة."})
 assert review.status_code == 200 and review.json()["points_awarded"] == 20, review.text
+assert review.json()["status"] == "completed"
+duplicate_review = client.post("/v27/factions/tasks/review", headers=leader_headers, json={
+    "task_id": patrol["id"], "decision": "approve", "reason": "محاولة اعتماد مكرر."
+})
+assert duplicate_review.status_code == 409, duplicate_review.text
 points = client.get("/v23/police/points", headers=police_headers)
 assert points.status_code == 200 and points.json()["points"] == 20, points.text
 
