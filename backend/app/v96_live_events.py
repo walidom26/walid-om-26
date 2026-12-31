@@ -1293,7 +1293,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
                 "crew_ready": ready,
                 "verified_intelligence": intelligence,
                 "playable_objectives_enabled": True,
-                "notice_ar": "تم تسجيلك في عملية الألماس. اكتمل الفريق ويمكنه تنفيذ أهداف المنشأة داخل موعد العملية؛ تحقّق من أدوار الكشاف والتقني والاقتحام والسائق قبل التوجه إلى البوابة.",
+                "notice_ar": ("اكتمل الفريق وتوزعت الأدوار الأساسية؛ يمكنكم بدء العملية عند فتح الموعد." if ready else "تم تسجيلك في عملية الألماس؛ ننتظر بقية الأعضاء وتوزيع أدوار الكشاف والتقني والاقتحام والسائق قبل بدء العملية."),
             }
 
         existing = _one(db, """SELECT id FROM v96_event_participants
