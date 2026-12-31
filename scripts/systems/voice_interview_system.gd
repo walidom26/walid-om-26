@@ -37,6 +37,8 @@ var _mic_queue := PackedFloat32Array()
 var _remote_audio: Array[Dictionary] = []
 var _remote_positions: Dictionary = {}
 var local_voice_position := Vector3.ZERO
+var local_voice_interior_id := ""
+var local_voice_interior_floor := -1
 var _position_broadcast_elapsed := 0.0
 var _speaking := false
 
@@ -44,8 +46,10 @@ func _ready() -> void:
     if not ApiClient.request_finished.is_connected(_on_api_request_finished):
         ApiClient.request_finished.connect(_on_api_request_finished)
 
-func update_local_voice_position(position: Vector3) -> void:
+func update_local_voice_position(position: Vector3, interior_id: String = "", floor_index: int = -1) -> void:
     local_voice_position = position
+    local_voice_interior_id = interior_id
+    local_voice_interior_floor = floor_index
 
 func connect_world_voice() -> void:
     if ApiClient.access_token.is_empty():
@@ -221,6 +225,8 @@ func _process(delta: float) -> void:
                 "x": local_voice_position.x,
                 "y": local_voice_position.y,
                 "z": local_voice_position.z,
+                "interior_id": local_voice_interior_id,
+                "interior_floor": local_voice_interior_floor,
             }).to_utf8_buffer()
             var local_participant: Object = _room.call("get_local_participant")
             local_participant.call("publish_data", position_packet, false, PackedStringArray(), "voice_position")
@@ -248,6 +254,13 @@ func _process(delta: float) -> void:
                     var position_data: Dictionary = _remote_positions[participant_id]
                     var position_age_ms := Time.get_ticks_msec() - int(position_data.get("received_at", 0))
                     if position_age_ms > 1500:
+                        remote_player.volume_db = -80.0
+                        continue
+                    var remote_interior_id := str(position_data.get("interior_id", ""))
+                    var remote_interior_floor := int(position_data.get("interior_floor", -1))
+                    var same_interior := remote_interior_id == local_voice_interior_id
+                    var same_floor := local_voice_interior_id.is_empty() or remote_interior_floor == local_voice_interior_floor
+                    if not same_interior or not same_floor:
                         remote_player.volume_db = -80.0
                         continue
                     var remote_position: Vector3 = position_data.get("position", Vector3.ZERO)
@@ -449,6 +462,8 @@ func _on_room_data_received(data: PackedByteArray, participant: Object, _kind: i
                 float(parsed.get("z", 0.0))
             ),
             "received_at": Time.get_ticks_msec(),
+            "interior_id": str(parsed.get("interior_id", "")),
+            "interior_floor": int(parsed.get("interior_floor", -1)),
         }
 
 func _on_track_subscribed(track: Object, _publication: Object, participant: Object, room_kind: String) -> void:
