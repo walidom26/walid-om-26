@@ -324,7 +324,7 @@ static func _build_control_rooms(parent: Node) -> void:
     _visual_box(parent, "DiamondVaultDoorWheel", Vector3(0.0, 2.0, 17.98),
         Vector3(1.2, 1.2, 0.12), Color("#9DA7AC"), 0.95, 0.22)
     for z in [15.0, 19.0, 23.0]:
-        var local_z := z - 7.0
+        var local_z: float = float(z) - 7.0
         _visual_box(parent, "LaserEmitter_%d" % int(z),
             Vector3(-9.0, 1.3, local_z), Vector3(0.28, 2.6, 0.28),
             Color("#7B252E"), 0.74, 0.25, true)
