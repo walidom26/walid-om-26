@@ -767,6 +767,7 @@ def register_v96_live_events(app, engine, current_account, db_dep, Account, Prof
              "gang": int(team["gang_id"])}).mappings().all()
         return {
             "success": True, "version": "V96-DIAMOND",
+            "playable_objectives_enabled": True,
             "event_date": event["event_date"], "team": dict(team),
             "facility": {
                 "phase": global_state["phase"], "alarm_level": int(global_state["alarm_level"]),
