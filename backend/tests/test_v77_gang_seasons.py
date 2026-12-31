@@ -29,8 +29,10 @@ def create_gang(suffix, server_id="main"):
             db.execute(text("UPDATE accounts SET server_id=:server WHERE id=:a"),
                        {"server": server_id, "a": account_id})
             db.commit()
+    # V24 keeps gang names/tags globally unique, even across game shards.
     created = client.post("/v24/gangs", headers=headers, json={
-        "name": f"V77 Gang {suffix}", "tag": ("W" + suffix.upper())[:8]
+        "name": f"V77 {suffix} {account_id}",
+        "tag": f"W{account_id:07d}"[:8],
     })
     assert created.status_code == 200, created.text
     entered = client.post("/v73/gangs/hq/enter", headers=headers)
