@@ -303,6 +303,70 @@ func _run() -> void:
         and civic_ids.has("army_hq") and civic_ids.has("republican_guard_hq")
         and civic_ids.has("ems_clinic"),
         "البلدية والمستشفى والشرطة والجيش والحرس والعيادة موجودة كمبانٍ مستقلة")
+
+    # Civic training must be physically present at the exact server-authoritative
+    # coordinates; a UI-only service marker is not enough to issue a permanent licence.
+    var civic_training_facilities := get_nodes_in_group("wise_city_civic_training_facilities")
+    var driving_courses := get_nodes_in_group("wise_city_driving_school_course")
+    var weapon_ranges := get_nodes_in_group("wise_city_civic_weapon_training_range")
+    var school_checkpoints := get_nodes_in_group("wise_city_driving_training_checkpoints")
+    var weapon_targets := get_nodes_in_group("wise_city_weapon_training_targets")
+    _check(civic_training_facilities.size() == 2 and driving_courses.size() == 1
+        and weapon_ranges.size() == 1,
+        "مدرسة القيادة وميدان الأهداف منشأتان فعليتان مستقلتان")
+
+    var expected_driving_points: Array[Vector3] = [
+        Vector3(-750.0, 0.0, -610.0),
+        Vector3(-500.0, 0.0, -500.0),
+        Vector3(-250.0, 0.0, -500.0),
+        Vector3(-250.0, 0.0, -100.0),
+        Vector3(-500.0, 0.0, -100.0),
+        Vector3(-675.0, 0.0, -820.0),
+    ]
+    var driving_points_valid := school_checkpoints.size() == expected_driving_points.size()
+    var checkpoint_indices := {}
+    for checkpoint in school_checkpoints:
+        var checkpoint_index := int(checkpoint.get_meta("checkpoint_index", -1))
+        if checkpoint_index < 0 or checkpoint_index >= expected_driving_points.size():
+            driving_points_valid = false
+            continue
+        if checkpoint_indices.has(checkpoint_index):
+            driving_points_valid = false
+        checkpoint_indices[checkpoint_index] = true
+        if (checkpoint as Node3D).global_position.distance_to(expected_driving_points[checkpoint_index]) > 0.15:
+            driving_points_valid = false
+    _check(driving_points_valid and checkpoint_indices.size() == 6,
+        "علامات مدرسة السياقة الست تطابق ترتيب وإحداثيات مسار الخادم")
+
+    var school_collision_valid := false
+    if driving_courses.size() == 1:
+        var school_course := driving_courses[0] as Node3D
+        var apron_collision := school_course.get_node_or_null("DrivingSchoolPracticeApronCollision") as StaticBody3D
+        var apron_shape := apron_collision.get_node_or_null("CollisionShape3D") as CollisionShape3D if apron_collision != null else null
+        school_collision_valid = apron_shape != null and apron_shape.shape is BoxShape3D
+        var school_audit := school_course.get_node_or_null("DrivingSchoolPracticalTraining")
+        school_collision_valid = school_collision_valid and school_audit != null and int(school_audit.get_meta("checkpoint_count", 0)) == 6
+    _check(school_collision_valid, "ساحة مدرسة السياقة لها تصادم فعلي وتدقيق بست نقاط")
+
+    var weapon_lane_indices := {}
+    var weapon_range_collision_valid := weapon_targets.size() == 3 and weapon_ranges.size() == 1
+    for target in weapon_targets:
+        var lane_index := int(target.get_meta("lane_index", -1))
+        var hit_shape := target.get_node_or_null("TargetHitShape") as CollisionShape3D
+        if lane_index < 0 or lane_index > 2 or weapon_lane_indices.has(lane_index):
+            weapon_range_collision_valid = false
+        else:
+            weapon_lane_indices[lane_index] = true
+        if hit_shape == null or hit_shape.shape == null or target.get_node_or_null("TargetBoard") == null:
+            weapon_range_collision_valid = false
+    if weapon_ranges.size() == 1:
+        var weapon_range := weapon_ranges[0] as Node3D
+        weapon_range_collision_valid = weapon_range_collision_valid and weapon_range.get_node_or_null("WeaponRangeBackstopCollision") != null
+            and weapon_range.get_node_or_null("WeaponRangeLeftSafetyWallCollision") != null
+            and weapon_range.get_node_or_null("WeaponRangeRightSafetyWallCollision") != null
+    _check(weapon_range_collision_valid and weapon_lane_indices.size() == 3,
+        "ميدان الرماية يعرض ثلاث حارات حقيقية بأهداف وتصادمات وحاجز أمان")
+
     var guard_hq_island_positioned := false
     for landmark in civic_landmarks:
         if str(landmark.get_meta("landmark_id", "")) == "republican_guard_hq":
