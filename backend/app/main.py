@@ -671,7 +671,8 @@ def make_user_token(user_id: int) -> str:
     sig = b64(hmac.new(JWT_SECRET.encode(), signing.encode(), hashlib.sha256).digest())
     return f"{signing}.{sig}"
 
-def current_user_account(authorization: Optional[str] = Header(default=None), db: Session = Depends(db_dep)) -> UserAccount:
+def _resolve_global_user_account(authorization: Optional[str], db: Session) -> UserAccount:
+    """Resolve a global identity using the caller's existing database session."""
     if not authorization or not authorization.startswith("Bearer "):
         raise HTTPException(401, "Global account authentication required")
     try:
@@ -688,6 +689,18 @@ def current_user_account(authorization: Optional[str] = Header(default=None), db
         raise
     except Exception:
         raise HTTPException(401, "Invalid or expired global account token")
+
+def current_user_account(authorization: Optional[str] = Header(default=None), db: Session = Depends(db_dep)) -> UserAccount:
+    return _resolve_global_user_account(authorization, db)
+
+def current_user_account_for_write(
+    authorization: Optional[str] = Header(default=None),
+    db: Session = Depends(serialized_write_db_dep),
+) -> UserAccount:
+    # Write endpoints must authenticate through the same session used for the
+    # transaction. A second read session can keep a SQLite reader lock alive
+    # while the writer tries to commit, leaving character creation hanging.
+    return _resolve_global_user_account(authorization, db)
 
 def make_hs256_jwt(claims: dict, secret: str) -> str:
     """Small dependency-free JWT signer used for LiveKit access tokens."""
@@ -1380,7 +1393,7 @@ def list_characters(user: UserAccount = Depends(current_user_account), db: Sessi
     ]}
 
 @app.post("/account/characters")
-def create_character(data: CharacterCreateIn, user: UserAccount = Depends(current_user_account), db: Session = Depends(serialized_write_db_dep)):
+def create_character(data: CharacterCreateIn, user: UserAccount = Depends(current_user_account_for_write), db: Session = Depends(serialized_write_db_dep)):
     server_id = _open_character_server(data.server_id)
     display_name = data.display_name.strip()
     db.scalar(select(UserAccount).where(UserAccount.id == user.id).with_for_update())
