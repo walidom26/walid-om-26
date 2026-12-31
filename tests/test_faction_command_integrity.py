@@ -9,7 +9,7 @@ MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 
 
 def test_claimed_faction_tasks_are_actionable_only_for_the_assignee():
-    compact_v27 = re.sub(r"\\s+", "", V27)
+    compact_v27 = re.sub(r"\s+", "", V27)
     assert 'assigned=bool(r["assigned_account_id"]==account.id)' in compact_v27
     assert '"assigned_to_me":assigned' in compact_v27
     assert '(assignedor(r["status"]=="open"andnot has_active_task))' in compact_v27
