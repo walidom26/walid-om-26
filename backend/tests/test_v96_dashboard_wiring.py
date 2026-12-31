@@ -50,12 +50,33 @@ def test_v96_event_circuit_is_registered_and_exposed_to_godot():
     assert "ActiveLiveEventWaypoint" in main_game
 
 
-def test_v96_diamond_roster_is_not_misrepresented_as_a_completed_heist():
+def test_v96_diamond_heist_is_playable_and_server_authoritative():
     module = read("backend/app/v96_live_events.py")
     dashboard = read("scripts/systems/v26_social_dashboard.gd")
     main_game = read("scripts/main.gd")
-    assert '"playable_objectives_enabled": False' in module
-    assert "أهداف الخزنة والاستخراج ليست مفعلة بعد" in dashboard
+    world_builder = read("scripts/systems/diamond_facility_world.gd")
+    assert '"playable_objectives_enabled": True' in module
+    assert "عملية الألماس قابلة للعب بعد التسجيل واكتمال الفريق" in dashboard
+    assert '@app.post("/v96/diamond/interact")' in module
+    assert "def diamond_live_position(" in module
+    assert 'action_text.begins_with("diamond_")' in main_game
+    assert 'ApiClient.interact_v96_diamond(interaction_key, "", diamond_event_date)' in main_game
+    assert "INTERACTION_ZONE_CATALOG.make_custom_zone" in world_builder
+    registration = module[module.index("def v96_register_event"):module.index("def v96_advance_event_objective")]
+    assert '"event_date": chosen_date' in registration
+    assert '"occurrence_key": event["occurrence_key"]' in registration
+    assert '"playable_objectives_enabled": True' in registration
+    world_entry = main_game[main_game.index("func _on_player_entered_world"):main_game.index("func _show_map_from_phone")]
+    history_restore = main_game[main_game.index('if operation == "v96_event_history"'):main_game.index('if operation == "v96_diamond_state"')]
+    assert 'ApiClient.fetch_v96_live_event_history()' in world_entry
+    assert 'str(payload.get("game_time", "")).substr(0, 10)' in history_restore
+    assert 'saved_event_date != server_game_date' in history_restore
+    assert '_start_diamond_state_poll(saved_event_date)' in history_restore
+    assert 'var diamond_event_date := ""' in main_game
+    assert '_start_diamond_state_poll(str(payload.get("event_date", "")))' in main_game
+    assert 'ApiClient.fetch_v96_diamond_state(diamond_event_date)' in main_game
+    assert 'diamond_error_text.contains("الفريق غير مكتمل")' in main_game
+    assert "سيُعاد التحقق تلقائياً" in main_game
     assert "reward_claimed" in module
     assert "DIAMOND_REQUIRED_ACTIVITIES" in module
     assert '"gang_supply_intercept"' in module
