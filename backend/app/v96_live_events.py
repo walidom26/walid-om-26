@@ -168,8 +168,9 @@ def _parse_hhmm(value: str) -> time:
 
 
 def micro_event_for_day(day: date) -> dict:
-    # Adjacent dates rotate through different templates; no random client choice.
-    index = (day.toordinal() + day.isocalendar().week) % len(MICRO_EVENTS)
+    # Every consecutive seven-day window uses each template exactly once.
+    # The sequence is deterministic across shards and requires no client randomness.
+    index = day.toordinal() % len(MICRO_EVENTS)
     return dict(MICRO_EVENTS[index])
 
 
