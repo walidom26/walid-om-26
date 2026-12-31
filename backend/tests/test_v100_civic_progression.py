@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from app.main import (
     app, SessionLocal, Account, Profile, PlayerState, OwnedVehicle, FactionMembership,
-    WalletTransaction, hash_password, make_token, _v100_civic,
+    WalletTransaction, hash_password, make_token, live_world, _v100_civic,
 )
 
 client = TestClient(app)
@@ -44,6 +44,36 @@ def issue_identity(account_id: int, headers: dict, signature: str):
     return client.post("/v100/civic/identity/issue", headers=headers, json={"signature": signature})
 
 
+class TrainingSocket:
+    async def send_text(self, message: str):
+        return None
+
+
+def set_live_pose(account_id: int, x: float, z: float, server_id: str = "main"):
+    room = f"{server_id}:v100-training-{account_id}"
+    websocket = TrainingSocket()
+    now = time.monotonic()
+    state = {"x": float(x), "y": 0.15, "z": float(z), "heading": 0.0}
+    entry = {
+        "ws": websocket, "state": state, "last_pose_at": now,
+        "last_seq": 1, "visible_players": set(),
+    }
+    live_world.rooms.setdefault(room, {})[account_id] = entry
+    live_world.by_account[account_id] = (room, websocket)
+    live_world.last_pose[account_id] = (state["x"], state["y"], state["z"], now, 1)
+    return room, websocket
+
+
+def clear_live_pose(account_id: int):
+    binding = live_world.by_account.pop(account_id, None)
+    if binding:
+        room, websocket = binding
+        live_world.rooms.get(room, {}).pop(account_id, None)
+        if not live_world.rooms.get(room):
+            live_world.rooms.pop(room, None)
+    live_world.last_pose.pop(account_id, None)
+
+
 def test_identity_card_is_level_five_permanent_and_one_time():
     low_id, low_headers = player("TooEarly", level=4)
     blocked = issue_identity(low_id, low_headers, "TooEarly")
@@ -69,6 +99,7 @@ def test_driving_school_issues_permanent_licence_only_after_six_server_checkpoin
     account_id, headers = player("Driver", level=5, position=(-750.0, 0.15, -800.0))
     issued = issue_identity(account_id, headers, "Driver")
     assert issued.status_code == 200, issued.text
+    set_live_pose(account_id, -750.0, -800.0)
 
     started = client.post("/v100/training/driving/start", headers=headers, json={})
     assert started.status_code == 200, started.text
@@ -105,12 +136,14 @@ def test_driving_school_issues_permanent_licence_only_after_six_server_checkpoin
     with SessionLocal() as db:
         assert db.get(OwnedVehicle, vehicle_id) is None
         assert db.get(TrainingVehicle, vehicle_id) is None
+    clear_live_pose(account_id)
 
 
 def test_weapon_range_uses_server_target_layout_and_awards_permanent_permit_at_eight_hits():
     account_id, headers = player("WeaponExam", level=8, position=(1750.0, 0.15, -800.0))
     identity = issue_identity(account_id, headers, "WeaponExam")
     assert identity.status_code == 200, identity.text
+    set_live_pose(account_id, 1750.0, -800.0)
 
     started = client.post("/v100/training/weapon/start", headers=headers, json={})
     assert started.status_code == 200, started.text
@@ -145,6 +178,33 @@ def test_weapon_range_uses_server_target_layout_and_awards_permanent_permit_at_e
     dashboard = client.get("/v100/civic/dashboard", headers=headers)
     assert dashboard.status_code == 200
     assert any(item["type"] == "weapon" and item["permanent"] for item in dashboard.json()["licenses"])
+    clear_live_pose(account_id)
+
+
+def test_training_requires_a_current_live_pose_at_the_selected_servers_real_facility():
+    account_id, headers = player("TrainingPresence", level=5, position=(-750.0, 0.15, -800.0))
+    issued = issue_identity(account_id, headers, "TrainingPresence")
+    assert issued.status_code == 200, issued.text
+
+    # A saved respawn position near the school is not proof of current presence.
+    offline = client.post("/v100/training/driving/start", headers=headers, json={})
+    assert offline.status_code == 409, offline.text
+
+    # A connected character on the wrong street must not start the lesson.
+    set_live_pose(account_id, -500.0, -500.0)
+    remote = client.post("/v100/training/driving/start", headers=headers, json={})
+    assert remote.status_code == 409, remote.text
+
+    # Only the currently connected, server-owned pose at the school entrance passes.
+    set_live_pose(account_id, -750.0, -800.0)
+    started = client.post("/v100/training/driving/start", headers=headers, json={})
+    assert started.status_code == 200, started.text
+    cancelled = client.post(
+        f"/v100/training/driving/{'cancel'}",
+        headers=headers, json={"session_id": int(started.json()["session_id"])},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    clear_live_pose(account_id)
 
 
 def test_daily_missions_are_server_claimed_once_and_pay_xp_cash():
