@@ -124,7 +124,7 @@ def _run_payload(run: ChallengeRun) -> dict:
     }
 
 
-def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_world=None, money_posting=None):
+def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_world=None, money_posting=None, award_xp=None):
     ChallengeRunBase.metadata.create_all(engine)
     Index("uq_v50_challenge_runs_one_active_per_account", ChallengeRun.account_id, unique=True,
           sqlite_where=(ChallengeRun.status == "running"),
@@ -247,7 +247,10 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
                             f"challenge:{run.event_id}:run:{run.id}", account.id,
                         )
                         xp_awarded = max(5, reward // 25)
-                        profile.xp += xp_awarded
+                        level_ups = award_xp(db, profile, xp_awarded, f"challenge:{run.event_id}:{run.id}") if award_xp else []
+                        if award_xp is None:
+                            profile.xp += xp_awarded
+                        run.level_ups = level_ups if hasattr(run, "level_ups") else None
                         prize_status = "paid"
             db.commit()
             result = _run_payload(run)
