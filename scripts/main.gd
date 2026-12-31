@@ -35,6 +35,7 @@ const FACTION_TEST_PANEL = preload("res://scripts/ui/faction_test_panel.gd")
 const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.gd")
 const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estate_dashboard.gd")
 const DOCUMENT_WALLET_DASHBOARD = preload("res://scripts/ui/document_wallet_dashboard.gd")
+const CIVIC_SERVICES_DASHBOARD = preload("res://scripts/ui/civic_services_dashboard.gd")
 const PROPERTY_FURNITURE_TOUCH_STUDIO = preload("res://scripts/ui/property_furniture_touch_studio.gd")
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
@@ -140,6 +141,10 @@ var vehicle_model_select: OptionButton
 var faction_model_select: OptionButton
 var active_server_vehicle_id := 0
 var active_vehicle_lease_token := ""
+var active_driving_course_session_id := 0
+var active_driving_course_step := 0
+var active_driving_course_checkpoint: Dictionary = {}
+var _v100_checkpoint_request_pending := false
 var active_faction_lease_token := ""
 var vehicle_state_elapsed := 0.0
 var world_sync_elapsed := 0.0
@@ -150,6 +155,7 @@ var world_weather := "clear"
 var world_audio: Node
 var world_traffic_level := 1
 var player_experience_ui: CanvasLayer
+var civic_services_dashboard: CanvasLayer
 var admin_dashboard: CanvasLayer
 var v26_social_dashboard: CanvasLayer
 var business_dashboard: CanvasLayer
@@ -347,6 +353,10 @@ func _ready() -> void:
     player_experience_ui.control_settings_requested.connect(_show_touch_settings)
     player_experience_ui.map_requested.connect(_show_map_from_phone)
     player_experience_ui.appearance_ready.connect(_apply_saved_appearance)
+    civic_services_dashboard = CIVIC_SERVICES_DASHBOARD.new()
+    civic_services_dashboard.name = "CivicServicesDashboard"
+    add_child(civic_services_dashboard)
+    civic_services_dashboard.configure(self)
     admin_dashboard = ADMIN_DASHBOARD.new()
     add_child(admin_dashboard)
     v26_social_dashboard = V26_SOCIAL_DASHBOARD.new()
@@ -471,6 +481,8 @@ func _create_city_entry_markers() -> void:
     var civic_entries: Array[Dictionary] = [
         {"id":"police_hq","name":"مركز الشرطة الرئيسي","role":"Police","position":Vector3(-2800,0,2808)},
         {"id":"city_hall","name":"مقر البلدية","role":"Government","position":Vector3(0,0,-104)},
+        {"id":"driving_school","name":"مدرسة تعليم السياقة","role":"Driving School","position":Vector3(-750,0,-780)},
+        {"id":"weapon_training","name":"مركز تدريب السلاح","role":"Weapon Training","position":Vector3(1750,0,-780)},
         {"id":"hospital","name":"المستشفى المركزي","role":"Hospital","position":Vector3(0,0,-1354)},
         {"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","position":Vector3(180,0,-1354)},
         {"id":"guard_hq","name":"مقر الحرس الجمهوري","role":"Republican Guard","position":Vector3(2750,0,-4067)},
@@ -479,8 +491,16 @@ func _create_city_entry_markers() -> void:
     ]
     for site in civic_entries:
         var pos: Vector3 = site["position"]
-        var civic_marker := _create_city_marker("CityEntry_" + str(site["id"]), "دخول • " + str(site["name"]),
-            "landmark_entry", pos, {"name":str(site["name"]),"role":str(site["role"]),"position":pos,"venue_id":str(site["id"])},
+        var action_key := "landmark_entry"
+        if str(site["id"]) == "city_hall":
+            action_key = "civic_identity"
+        elif str(site["id"]) == "driving_school":
+            action_key = "driving_school"
+        elif str(site["id"]) == "weapon_training":
+            action_key = "weapon_training"
+        var marker_title := "خدمات البلدية • " + str(site["name"]) if action_key == "civic_identity" else ("بدء التدريب • " + str(site["name"]) if action_key in ["driving_school", "weapon_training"] else "دخول • " + str(site["name"]))
+        var civic_marker := _create_city_marker("CityEntry_" + str(site["id"]), marker_title,
+            action_key, pos, {"name":str(site["name"]),"role":str(site["role"]),"position":pos,"venue_id":str(site["id"])},
             Color("#54D6A0"), "E", false, 4.8)
         if is_instance_valid(civic_marker):
             civic_marker.add_to_group("wise_city_entry_markers")
@@ -604,6 +624,24 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
             player_experience_ui.call("open_appearance_service_app", "barber")
         else:
             _set_status("واجهة الحلاق غير جاهزة حالياً.")
+        return
+    if action_key == &"civic_identity":
+        if is_instance_valid(civic_services_dashboard):
+            civic_services_dashboard.call("open_service", "identity")
+        else:
+            _set_status("واجهة البلدية غير جاهزة حالياً.")
+        return
+    if action_key == &"driving_school":
+        if is_instance_valid(civic_services_dashboard):
+            civic_services_dashboard.call("open_service", "driving")
+        else:
+            _set_status("واجهة مدرسة السياقة غير جاهزة حالياً.")
+        return
+    if action_key == &"weapon_training":
+        if is_instance_valid(civic_services_dashboard):
+            civic_services_dashboard.call("open_service", "weapon")
+        else:
+            _set_status("واجهة مركز تدريب السلاح غير جاهزة حالياً.")
         return
     if action_key == &"landmark_entry":
         var target_position: Vector3 = payload.get("position", Vector3.ZERO)
