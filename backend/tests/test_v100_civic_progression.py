@@ -200,7 +200,7 @@ def test_training_requires_a_current_live_pose_at_the_selected_servers_real_faci
     started = client.post("/v100/training/driving/start", headers=headers, json={})
     assert started.status_code == 200, started.text
     cancelled = client.post(
-        f"/v100/training/driving/{'cancel'}",
+        "/v100/training/driving/cancel",
         headers=headers, json={"session_id": int(started.json()["session_id"])},
     )
     assert cancelled.status_code == 200, cancelled.text
