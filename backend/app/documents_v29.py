@@ -54,6 +54,17 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
     class ResignIn(BaseModel):
         reason: str = Field(min_length=5, max_length=300)
 
+    # FastAPI resolves postponed route annotations in the module namespace.
+    # These Pydantic request models are defined inside this installer, so
+    # publish the exact model classes before registering endpoints; otherwise
+    # /openapi.json leaves PresentIn/RequestIn as unresolved ForwardRefs.
+    globals().update({
+        "RequestIn": RequestIn,
+        "DecisionIn": DecisionIn,
+        "PresentIn": PresentIn,
+        "ResignIn": ResignIn,
+    })
+
     def _profile(db, account_id):
         profile = db.get(Profile, account_id)
         if not profile:
