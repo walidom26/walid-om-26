@@ -4879,10 +4879,10 @@ def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Dep
 def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     _v293_require_live_station_session(account, data.station_id, "tuning")
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
-    active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open")) if row else None
-    if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before customization")
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
     if not row.stored: raise HTTPException(409,"Store the vehicle before customization")
+    active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
+    if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before customization")
     if not any([data.color,data.wheel_style,data.plate,data.extras is not None]): raise HTTPException(400,"No customization selected")
     extras_allowed={"spoiler","roof_rack","bullbar","lightbar","siren","taxi_sign","tow_hook"}
     if data.extras is not None and (len(data.extras)>7 or any(x not in extras_allowed for x in data.extras)): raise HTTPException(400,"Invalid exterior accessory")
