@@ -763,8 +763,14 @@ func save_onboarding_progress(step: int, completed: bool = false) -> Error:
         return ERR_INVALID_PARAMETER
     return _send("onboarding_save", "/onboarding/progress", HTTPClient.METHOD_PUT, {"step":step,"completed":completed}, true)
 
-func service_vehicle(vehicle_id: int, action: String) -> Error:
-    return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service", HTTPClient.METHOD_POST, {"action":action}, true)
+func service_vehicle(vehicle_id: int, action: String, station_id: String, lease_token: String) -> Error:
+    if vehicle_id <= 0 or action not in ["repair", "refuel"]:
+        return ERR_INVALID_PARAMETER
+    if station_id.length() < 8 or lease_token.length() < 32:
+        return ERR_INVALID_PARAMETER
+    return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service",
+        HTTPClient.METHOD_POST,
+        {"action":action,"station_id":station_id,"lease_token":lease_token}, true)
 func fetch_vehicle_catalog() -> Error:
     return _send("vehicle_catalog", "/vehicles/catalog", HTTPClient.METHOD_GET, {}, false)
 func fetch_my_vehicles() -> Error:
@@ -787,9 +793,13 @@ func store_owned_vehicle(vehicle_id: int, lease_token: String) -> Error:
 func customize_owned_vehicle(vehicle_id: int, options: Dictionary) -> Error:
     if vehicle_id <= 0 or options.is_empty(): return ERR_INVALID_PARAMETER
     return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, options, true)
-func upgrade_owned_vehicle(vehicle_id: int, upgrade: String) -> Error:
-    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, HTTPClient.METHOD_POST, {"upgrade":upgrade}, true)
+func upgrade_owned_vehicle(vehicle_id: int, upgrade: String, station_id: String) -> Error:
+    if vehicle_id <= 0 or upgrade not in ["engine", "brakes", "suspension", "performance"]:
+        return ERR_INVALID_PARAMETER
+    if station_id.length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, HTTPClient.METHOD_POST,
+        {"upgrade":upgrade,"station_id":station_id}, true)
 func insure_owned_vehicle(vehicle_id: int, action: String) -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
     return _send("vehicle_insurance", "/vehicles/%d/insurance" % vehicle_id, HTTPClient.METHOD_POST, {"action":action}, true)
