@@ -4,7 +4,7 @@ import time
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from app.main import app, SessionLocal, Account, OwnedVehicle
+from app.main import app, SessionLocal, Account, OwnedVehicle, _v100_civic
 
 client = TestClient(app)
 
