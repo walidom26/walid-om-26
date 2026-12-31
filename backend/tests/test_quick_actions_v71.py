@@ -108,6 +108,11 @@ def test_legacy_gang_invites_do_not_grant_member_rank_invite_authority():
     respond_route = BACKEND[respond_start:respond_end]
     assert 'str(inviter["rank"]) not in {"officer", "deputy", "leader"}' in respond_route
     assert 'str(inviter["rank"]) not in {"member", "officer", "deputy", "leader"}' not in respond_route
+    assert '_require_civic_eligibility(db, target.id, "gang")' in invite_route
+    assert '_require_civic_eligibility(db, account.id, "gang")' in respond_route
+    faction_respond_start = BACKEND.index("async def rp_faction_invite_respond")
+    faction_respond_end = BACKEND.index('@app.post("/rp/gang-invites")', faction_respond_start)
+    assert '_require_civic_eligibility(db, account.id, row.faction_id)' in BACKEND[faction_respond_start:faction_respond_end]
 
 
 def test_quick_actions_reject_cross_server_targets_even_when_room_ids_match():
