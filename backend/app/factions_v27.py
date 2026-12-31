@@ -129,7 +129,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     globals()["RoomAccessCheck"] = RoomAccessCheck
     def get_member(account,db): return db.get(FactionMembership,account.id)
     def require_vehicle_driving_license(db, account_id):
-      civic = globals().get("_v100_civic")
+      civic = ns.get("_v100_civic")
       if civic is not None:
         civic["require_license"](db, account_id, "driving")
     def task_actor(account,db):
