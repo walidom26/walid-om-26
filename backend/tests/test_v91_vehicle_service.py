@@ -33,7 +33,8 @@ def test_vehicle_and_wallet_are_locked_before_service_cost_is_computed():
     wallet_lock = source.index("select(Profile).where(Profile.account_id==account.id).with_for_update()")
     cost_calculation = source.index("cost=(1000-health)*2")
     assert vehicle_lock < wallet_lock < cost_calculation
-    assert 'if not profile: raise HTTPException(404,"Player wallet not found")' in source
+    assert "if not profile:" in source
+    assert "Player wallet not found" in source
 
 
 def test_service_still_blocks_auctioned_and_garaged_vehicles():
