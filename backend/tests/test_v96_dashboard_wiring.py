@@ -12,6 +12,7 @@ def test_v96_event_circuit_is_registered_and_exposed_to_godot():
     module = read("backend/app/v96_live_events.py")
     api = read("scripts/systems/api_client.gd")
     dashboard = read("scripts/systems/v26_social_dashboard.gd")
+    main_game = read("scripts/main.gd")
 
     assert "register_v96_live_events(" in backend
     assert "serialized_write_db_dep" in backend[backend.index("register_v96_live_events("):]
@@ -42,6 +43,11 @@ def test_v96_event_circuit_is_registered_and_exposed_to_godot():
     assert "_v96_advance_selected()" in dashboard
     assert "_v96_claim_selected()" in dashboard
     assert 'operation.begins_with("v96_")' in dashboard
+    assert "signal event_waypoint_requested" in dashboard
+    assert "event_waypoint_requested.emit(true" in dashboard
+    assert "event_waypoint_requested.connect(_on_live_event_waypoint_requested)" in main_game
+    assert "LiveEventGoldRing" in main_game
+    assert "ActiveLiveEventWaypoint" in main_game
 
 
 def test_v96_diamond_roster_is_not_misrepresented_as_a_completed_heist():
