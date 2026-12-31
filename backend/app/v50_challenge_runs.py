@@ -214,6 +214,7 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
             run.last_checkpoint_at = now
             reward = 0
             xp_awarded = 0
+            level_ups = []
             prize_status = "not_finished"
             if run.checkpoint_index >= rules["checkpoints"]:
                 elapsed = now - run.started_at
@@ -250,13 +251,13 @@ def register_v50_runs(app, engine, SessionLocal, current_account, Profile, live_
                         level_ups = award_xp(db, profile, xp_awarded, f"challenge:{run.event_id}:{run.id}") if award_xp else []
                         if award_xp is None:
                             profile.xp += xp_awarded
-                        run.level_ups = level_ups if hasattr(run, "level_ups") else None
                         prize_status = "paid"
             db.commit()
             result = _run_payload(run)
             result.update({
                 "reward": reward,
                 "xp_awarded": xp_awarded,
+                "level_ups": level_ups,
                 "prize_status": prize_status,
             })
             return result
