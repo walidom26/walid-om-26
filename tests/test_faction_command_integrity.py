@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 V27 = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
@@ -8,10 +9,11 @@ MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 
 
 def test_claimed_faction_tasks_are_actionable_only_for_the_assignee():
-    assert 'assigned=bool(r["assigned_account_id"]==account.id)' in V27
-    assert '"assigned_to_me":assigned' in V27
-    assert '(r["status"]=="open" or r["assigned_account_id"]==account.id)' in V27
-    assert 'row["assigned_account_id"]!=account.id' in V27
+    compact_v27 = re.sub(r"\\s+", "", V27)
+    assert 'assigned=bool(r["assigned_account_id"]==account.id)' in compact_v27
+    assert '"assigned_to_me":assigned' in compact_v27
+    assert '(assignedor(r["status"]=="open"andnot has_active_task))' in compact_v27
+    assert 'row["assigned_account_id"]!=account.id' in compact_v27
 
 
 def test_police_specialist_appointments_enforce_rank_bands():
