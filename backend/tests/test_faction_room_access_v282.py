@@ -5,7 +5,7 @@ os.environ['DATABASE_URL'] = 'sqlite:///' + str(Path(_tmp.name) / 'rooms.db')
 os.environ['JWT_SECRET'] = 'test-only-faction-rooms-secret-000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit
+from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, live_world
 client = TestClient(app)
 
 def make(email, name):
@@ -24,6 +24,15 @@ with SessionLocal() as db:
     db.add(FactionMembership(account_id=b.id, faction_id='police', rank=6, on_duty=True))
     db.add(FactionMemberUnit(account_id=b.id, unit_id='patrol'))
     db.commit()
+    police_anchor = (-2800.0, 2800.0)
+    for member_account in (a, b):
+        room = f"{member_account.server_id or 'main'}:legacy-room-test-{member_account.id}"
+        ws = object()
+        live_world.rooms.setdefault(room, {})[member_account.id] = {
+            "ws": ws,
+            "state": {"x": police_anchor[0], "y": 0.15, "z": police_anchor[1], "heading": 0.0},
+        }
+        live_world.by_account[member_account.id] = (room, ws)
 ha = {'Authorization': 'Bearer ' + member_token}
 hb = {'Authorization': 'Bearer ' + wrong_unit_token}
 hc = {'Authorization': 'Bearer ' + civilian_token}

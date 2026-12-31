@@ -8,7 +8,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v83_shared_dr
 os.environ["JWT_SECRET"] = "test-only-v83-shared-driving-secret"
 from fastapi.testclient import TestClient
 from sqlalchemy import text
-from app.main import app, SessionLocal, OwnedVehicle
+from app.main import app, SessionLocal, OwnedVehicle, Account, live_world
 import app.main as main_module
 main_module._AUTH_WINDOWS["/auth/register"] = (100, 3600)
 client = TestClient(app)
@@ -114,7 +114,7 @@ def test_non_owner_without_confirmed_booking_cannot_spawn_contributed_vehicle():
     assert denied.status_code==404
 
 def test_delegated_driver_can_lock_with_lease_but_cannot_use_owner_only_controls():
-    _,owner,_,driver,vehicle_id,_=setup()
+    _,owner,driver_id,driver,vehicle_id,_=setup()
     spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
     assert spawned.status_code==200,spawned.text
     token=spawned.json()["lease_token"]
@@ -123,8 +123,48 @@ def test_delegated_driver_can_lock_with_lease_but_cannot_use_owner_only_controls
     assert locked.status_code==200,locked.text
     denied=client.patch(f"/vehicles/{vehicle_id}/lock",headers=driver,json={"locked":False})
     assert denied.status_code==403
-    # Delegated authorization is not title or finance permission.
-    assert client.post(f"/vehicles/{vehicle_id}/service",headers=driver,json={"action":"repair"}).status_code in (403,404)
+
+    # Put the delegated driver and the leased vehicle at the real repair bay.
+    # The service request must pass location/session checks, then fail because
+    # a gang driver is not the legal owner and cannot spend the owner's cash.
+    repair_x, repair_y, repair_z = -2598.0, 0.55, -2645.0
+    with SessionLocal() as db:
+        driver_account = db.get(main_module.Account, driver_id)
+        vehicle_row = db.get(OwnedVehicle, vehicle_id)
+        assert driver_account is not None and vehicle_row is not None
+        server_id = str(driver_account.server_id or "main")
+        vehicle_row.world_x = repair_x
+        vehicle_row.world_y = repair_y
+        vehicle_row.world_z = repair_z
+        vehicle_row.last_state_at = int(time.time())
+        db.commit()
+    room = f"{server_id}:v83-delegated-service-{driver_id}"
+    ws = object()
+    live_entry = {
+        "ws": ws,
+        "state": {"x":repair_x,"y":0.15,"z":repair_z,"heading":0.0},
+        "interior_id": "",
+        "interior_floor": 0,
+        "avatar": {},
+        "visible_players": set(),
+    }
+    live_world.rooms.setdefault(room, {})[driver_id] = live_entry
+    live_world.by_account[driver_id] = (room, ws)
+    try:
+        denied_service = client.post(
+            f"/vehicles/{vehicle_id}/service",
+            headers=driver,
+            json={"action":"repair","station_id":"fuel_station_premium_01","lease_token":token},
+        )
+        assert denied_service.status_code == 409, denied_service.text
+        with SessionLocal() as db:
+            vehicle_row = db.get(OwnedVehicle, vehicle_id)
+            assert vehicle_row is not None and vehicle_row.health == 1000
+    finally:
+        live_world.rooms.get(room, {}).pop(driver_id, None)
+        live_world.by_account.pop(driver_id, None)
+        if not live_world.rooms.get(room):
+            live_world.rooms.pop(room, None)
 
 def test_v82_owner_key_revocation_ends_live_shared_driving_lease():
     _,owner,driver_id,driver,vehicle_id,_=setup()
