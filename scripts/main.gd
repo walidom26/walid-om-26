@@ -5974,16 +5974,12 @@ func _interact_hospital() -> void:
         return
     match str(hospital_points[nearest_hospital_point].action):
         "exit", "garage_exit": _exit_interior()
-        "ambulance_bay": _set_status("مرآب الإسعاف: منطقة تحميل ونزول سيارات الطوارئ. استخدم مدخل المركبات المخصص.")
-        "medical_store", "pharmacy":
-            if is_instance_valid(medical_stockroom_panel):
-                medical_stockroom_panel.call("open_stockroom")
-            else:
-                _set_status("مستودع هيئة الإسعاف غير جاهز حالياً.")
+        "ambulance_bay": _request_faction_room_access("ems", "ambulance_bay", "ambulance_bay", hospital_floor)
+        "medical_store": _request_faction_room_access("ems", "medical_store", "medical_supply_store", hospital_floor)
+        "pharmacy": _request_faction_room_access("ems", "pharmacy", "pharmacy", hospital_floor)
         "reception": ems_hospital.call("_toggle")
         "triage", "exam", "ward": ems_hospital.call("_examine")
         "surgery": _request_faction_room_access("ems", "surgery", "emergency", hospital_floor)
-        "pharmacy": _request_faction_room_access("ems", "pharmacy", "pharmacy", hospital_floor)
         "elevator": _use_hospital_elevator()
         "admin": _request_faction_room_access("ems", "admin", "medical_director", hospital_floor)
 
@@ -6099,30 +6095,26 @@ func _interact_police_hq() -> void:
         "investigations": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
         "swat": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
         "leadership": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
-        "armory", "police_armory":
+        "armory":
             if is_instance_valid(faction_armory_panel):
                 faction_armory_panel.call("open_for_faction", "police")
             else:
                 _set_status("مستودع الشرطة غير جاهز حالياً.")
         "weapon_shop":
             police_equipment_view = "shop"
-            if ApiClient.access_token.is_empty(): _set_status("متجر الأسلحة يتطلب تسجيل الدخول.")
-            else:
-                var equipment_error: Error = ApiClient.fetch_v23_police_equipment_catalog()
-                if equipment_error != OK: _set_status("تعذر تحميل متجر الشرطة: " + str(equipment_error))
-        "training": _show_police_training_courses()
+            var equipment_error: Error = ApiClient.fetch_v23_police_equipment_catalog()
+            if equipment_error != OK: _set_status("تعذر تحميل متجر الشرطة: " + str(equipment_error))
+        "training":
+            var training_error: Error = ApiClient.fetch_v23_training_exam("police_basic")
+            if training_error != OK: _set_status("تعذر تحميل اختبار الشرطة: " + str(training_error))
         "range": _show_police_range_training()
         "custody":
             police_custody_roster_view = false
-            if ApiClient.access_token.is_empty(): _set_status("خدمات التوقيف تتطلب تسجيل الدخول.")
-            else:
-                var custody_error: Error = ApiClient.fetch_v23_police_custody_self()
-                if custody_error != OK: _set_status("تعذر تحميل حالة التوقيف: " + str(custody_error))
+            var custody_error: Error = ApiClient.fetch_v23_police_custody_self()
+            if custody_error != OK: _set_status("تعذر تحميل حالة التوقيف: " + str(custody_error))
         "warrants":
-            if ApiClient.access_token.is_empty(): _set_status("نظام المطلوبين يتطلب تسجيل الدخول.")
-            else:
-                var warrants_error: Error = ApiClient.fetch_v23_police_warrants()
-                if warrants_error != OK: _set_status("تعذر تحميل قائمة المطلوبين: " + str(warrants_error))
+            var warrants_error: Error = ApiClient.fetch_v23_police_warrants()
+            if warrants_error != OK: _set_status("تعذر تحميل قائمة المطلوبين: " + str(warrants_error))
         _: _set_status("هذه النقطة موجودة، لكن لا توجد خدمة خادمية موصولة بها بعد.")
 
 func _show_police_hq_elevator() -> void:
@@ -6275,7 +6267,11 @@ func _handle_authorized_army_room(action: String, floor_index: int) -> void:
         "training": _show_army_training_window()
         "vehicle": _show_army_vehicle_window()
         "missions": _show_army_missions_window()
-        "armory": _show_army_armory_window()
+        "armory":
+            if is_instance_valid(faction_armory_panel):
+                faction_armory_panel.call("open_for_faction", "army")
+            else:
+                _show_army_armory_window()
         "records": _show_army_records_window()
         "leadership": _show_army_leadership_window()
         _: _set_status("تم اعتماد صلاحية غرفة الجيش.")
@@ -6291,6 +6287,11 @@ func _handle_authorized_guard_room(action: String, floor_index: int) -> void:
         "access": _show_guard_access_window()
         "duty_training": _show_guard_duty_training_window()
         "vehicles": _show_guard_vehicle_window()
+        "armory":
+            if is_instance_valid(faction_armory_panel):
+                faction_armory_panel.call("open_for_faction", "republican_guard")
+            else:
+                _set_status("مستودع الحرس الجمهوري غير جاهز حالياً.")
         "missions": _show_guard_missions_window()
         "permits": _show_guard_permits_window()
         "protect_person": _show_guard_protection_window()
@@ -6313,7 +6314,11 @@ func _handle_authorized_ems_room(action: String, floor_index: int) -> void:
         "medical_store": _issue_hospital_medical_supply()
         "ambulance_bay": ApiClient.fetch_v27_faction_fleet()
         "surgery": ems_hospital.call("_treat_hospital")
-        "pharmacy": _set_status("تم اعتماد دخول صيدلية الموظفين الطبية. صرف الدواء يجب أن يمر عبر سجل المستلزمات.")
+        "pharmacy":
+            if is_instance_valid(medical_stockroom_panel):
+                medical_stockroom_panel.call("open_stockroom")
+            else:
+                _set_status("مستودع هيئة الإسعاف غير جاهز حالياً.")
         "admin": ems_hospital.call("_open_server_roster")
         _: _set_status("تم اعتماد صلاحية الغرفة الطبية.")
 
@@ -7147,6 +7152,7 @@ func _job_waypoint_direction(actor: Node3D, target_position: Vector3, distance: 
 
 func _process(delta: float) -> void:
     combat_fire_cooldown = maxf(0.0, combat_fire_cooldown - delta)
+    _update_camera_presentation(delta)
     _update_job_waypoint_hud()
     _update_gps_waypoint_hud()
     if is_instance_valid(world_map_overlay) and is_instance_valid(player):
