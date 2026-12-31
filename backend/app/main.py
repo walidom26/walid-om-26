@@ -6735,6 +6735,7 @@ _v100_civic = register_v100_civic(app, {
     "Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
     "WalletTransaction": WalletTransaction, "OwnedVehicle": OwnedVehicle,
     "PlayerState": PlayerState, "VEHICLE_CATALOG": VEHICLE_CATALOG,
+    "live_world": live_world,
     "current_account": current_account, "db_dep": db_dep,
     "write_db_dep": serialized_write_db_dep,
 })
