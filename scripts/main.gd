@@ -2810,6 +2810,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             GameCore.profile["has_driving_license"] = has_driving
             GameCore.profile["has_weapon_license"] = has_weapon
             GameCore.profile["civic_eligibility"] = payload.get("eligibility", {}).duplicate(true)
+            GameCore.profile["level"] = int(payload.get("level", GameCore.profile.get("level", 1)))
+            GameCore.profile["xp"] = int(payload.get("xp", GameCore.profile.get("xp", 0)))
+            GameCore.profile["cash"] = int(payload.get("cash", GameCore.profile.get("cash", 0)))
+            GameCore.profile["level_rewards"] = payload.get("level_rewards", []).duplicate(true)
             var active_training: Array = payload.get("active_training", [])
             for training in active_training:
                 if not training is Dictionary or str(training.get("course", "")) != "driving":
