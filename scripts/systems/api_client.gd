@@ -1710,6 +1710,15 @@ func fetch_v96_diamond_state(event_date: String = "") -> Error:
         path += "?event_date=" + event_date.strip_edges().uri_encode()
     return _send("v96_diamond_state", path, HTTPClient.METHOD_GET, {}, true)
 
+func raise_v96_diamond_alert(reason_key: String, event_date: String = "") -> Error:
+    var reason := reason_key.strip_edges().to_lower()
+    if not ["guard_spotted", "camera_spotted", "gunfire"].has(reason):
+        return ERR_INVALID_PARAMETER
+    var path := "/v96/diamond/alert"
+    if not event_date.strip_edges().is_empty():
+        path += "?event_date=" + event_date.strip_edges().uri_encode()
+    return _send("v96_diamond_alert", path, HTTPClient.METHOD_POST, {"reason_key":reason}, true)
+
 func interact_v96_diamond(interaction_key: String, vault_code: String = "", event_date: String = "") -> Error:
     var allowed := [
         "front_gate", "security_terminal", "admin_console", "laser_panel",
