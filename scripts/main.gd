@@ -348,7 +348,7 @@ func _ready() -> void:
     add_child(admin_dashboard)
     v26_social_dashboard = V26_SOCIAL_DASHBOARD.new()
     add_child(v26_social_dashboard)
-    v26_social_dashboard.event_waypoint_requested.connect(_on_live_event_waypoint_requested)
+    v26_social_dashboard.connect("event_waypoint_requested", _on_live_event_waypoint_requested)
     business_dashboard = BUSINESS_DASHBOARD.new()
     business_dashboard.name = "BusinessDashboard"
     add_child(business_dashboard)
