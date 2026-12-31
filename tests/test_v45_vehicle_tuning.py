@@ -93,6 +93,12 @@ class V45VehicleTuningTests(unittest.TestCase):
         self.assertIn('class VehicleCustomizeIn(BaseModel)', self.backend)
         self.assertIn('station_id: str = Field(min_length=8, max_length=48)', self.backend)
 
+    def test_successful_station_service_updates_the_live_vehicle_and_hud_snapshot(self):
+        self.assertIn('"vehicle_service":', self.main)
+        self.assertIn('vehicle.set("fuel_percent"', self.main)
+        self.assertIn('vehicle.set("health_percent"', self.main)
+        self.assertIn('VitalsVehicleSystem.set_vehicle_snapshot(str(active_server_vehicle_id), service_snapshot)', self.main)
+
     def test_collision_damage_uses_velocity_into_surface(self):
         self.assertIn("var pre_collision_velocity := velocity", self.vehicle)
         self.assertIn("_check_collision_damage(pre_collision_velocity)", self.vehicle)
