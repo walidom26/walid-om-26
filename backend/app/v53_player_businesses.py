@@ -102,13 +102,35 @@ def _migrate_v53_business_schema(engine) -> None:
                         UNIQUE(server_id,location_key)
                     )
                 """)
-                cursor.execute("""
+                # Older V53 tables predate location_key and server_id. Assign their
+                # existing shops to the first real plot of that type on each server,
+                # preserving later plots for additional owners instead of leaving
+                # every storefront vacant or reading columns that do not exist yet.
+                location_expr = "b.location_key" if "location_key" in columns else "NULL"
+                server_expr = "COALESCE(b.server_id,a.server_id,'main')" if "server_id" in columns else "COALESCE(a.server_id,'main')"
+                cursor.execute(f"""
+                    WITH ranked_businesses AS (
+                        SELECT b.id,b.business_key,b.owner_account_id,b.name_ar,
+                               {location_expr} AS old_location_key,
+                               {server_expr} AS resolved_server_id,
+                               b.balance,b.created_at,
+                               ROW_NUMBER() OVER (
+                                   PARTITION BY {server_expr},b.business_key ORDER BY b.id
+                               ) AS business_slot
+                        FROM v53_player_businesses b
+                        LEFT JOIN accounts a ON a.id=b.owner_account_id
+                    )
                     INSERT INTO v53_player_businesses_new
                         (id,business_key,owner_account_id,name_ar,location_key,server_id,balance,created_at)
-                    SELECT b.id,b.business_key,b.owner_account_id,b.name_ar,b.location_key,
-                           COALESCE(a.server_id,'main'),b.balance,b.created_at
-                    FROM v53_player_businesses b
-                    LEFT JOIN accounts a ON a.id=b.owner_account_id
+                    SELECT id,business_key,owner_account_id,name_ar,
+                           COALESCE(old_location_key,
+                             CASE business_key
+                               WHEN 'corner_cafe' THEN CASE business_slot WHEN 1 THEN 'cafe_01' WHEN 2 THEN 'cafe_02' WHEN 3 THEN 'cafe_03' END
+                               WHEN 'auto_detail' THEN CASE business_slot WHEN 1 THEN 'detail_01' WHEN 2 THEN 'detail_02' WHEN 3 THEN 'detail_03' END
+                               WHEN 'market_store' THEN CASE business_slot WHEN 1 THEN 'market_01' WHEN 2 THEN 'market_02' WHEN 3 THEN 'market_03' END
+                             END),
+                           resolved_server_id,balance,created_at
+                    FROM ranked_businesses
                 """)
                 cursor.execute("DROP TABLE v53_player_businesses")
                 cursor.execute("ALTER TABLE v53_player_businesses_new RENAME TO v53_player_businesses")
