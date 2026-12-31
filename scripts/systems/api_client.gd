@@ -1947,6 +1947,14 @@ func reject_v79_treasury_request(request_id: int) -> Error:
         {"request_id":request_id}, true)
 
 # V80: audited membership, invitations, ranks, discipline and audit history.
+func fetch_v80_gang_warning_history(limit: int = 50, offset: int = 0) -> Error:
+    var safe_limit := clampi(limit, 1, 100)
+    var safe_offset := clampi(offset, 0, 100000)
+    return _send("v80_warning_history",
+        "/v80/gangs/warnings?limit=" + str(safe_limit) + "&offset=" + str(safe_offset),
+        HTTPClient.METHOD_GET, {}, true)
+
+
 func fetch_v80_gang_members() -> Error:
     return _send("v80_members", "/v80/gangs/members", HTTPClient.METHOD_GET, {}, true)
 
