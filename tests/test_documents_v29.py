@@ -106,7 +106,7 @@ assert 'snapshot = _requested_document(db, account.id, key, data.vehicle_id, acc
 assert 'item["document"] = _requested_document(' in backend
 assert 'result["document"] = _requested_document(' in backend
 assert 'SELECT id,status,issued_at,expires_at FROM v104_weapon_permits' in backend
-assert 'target_server != str(account.server_id)' in backend
+assert 'str(target_server) != str(account.server_id)' in backend
 assert 'account.server_id' in backend[backend.index('def v29_outgoing_requests'):backend.index('@app.post("/v29/documents/requests/{request_id}/decision")')]
 assert 'item["document"] = _wallet(' not in backend
 assert 'result["document"] = snapshot' not in backend
