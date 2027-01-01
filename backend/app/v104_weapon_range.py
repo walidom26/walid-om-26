@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 
 
-RANGE_CENTER = {"x": 920.0, "z": -1400.0, "radius": 95.0}
+RANGE_CENTER = {"x": 920.0, "z": -1370.0, "radius": 105.0}
 SHOT_COUNT = 8
 MIN_SHOT_INTERVAL = 1
 MIN_COURSE_SECONDS = 18
