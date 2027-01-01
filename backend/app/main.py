@@ -6552,8 +6552,8 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
     p.xp+=max(5,reward//10); run.status="completed"; run.completed_at=int(time.time()); run.reward=reward
     db.add(WalletTransaction(account_id=account.id,amount=reward,kind="job_reward",reason=f"v22:{run.job_id}:{run.id}"))
     fleet_returned_ids = _close_job_fleet_session(db, run.id, "completed", int(time.time()))
-    # Return any legacy job-only bus/truck rows as a defensive migration fallback.
-    fleet_returned_ids = []
+    # Return legacy fleet rows as a defensive migration fallback without
+    # discarding the exact-session return list or duplicating vehicle IDs.
     for fleet_vehicle in db.scalars(select(OwnedVehicle).where(
         OwnedVehicle.owner_account_id == account.id,
         OwnedVehicle.extras_json.like('%job_fleet%'),
@@ -6561,7 +6561,8 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
         fleet_vehicle.stored=True; fleet_vehicle.locked=True
         fleet_vehicle.lease_token=None; fleet_vehicle.lease_until=0
         fleet_vehicle.last_reported_speed=0.0
-        fleet_returned_ids.append(int(fleet_vehicle.id))
+        if int(fleet_vehicle.id) not in fleet_returned_ids:
+            fleet_returned_ids.append(int(fleet_vehicle.id))
     db.commit(); return {"success":True,"reward":reward,"cash":p.cash,"xp":p.xp,"rank":rank+1,
                          "fleet_vehicles_returned":fleet_returned_ids}
 @app.post("/v22/jobs/abandon/{run_id}")
@@ -6582,7 +6583,8 @@ def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Sessi
         fleet_vehicle.stored=True; fleet_vehicle.locked=True
         fleet_vehicle.lease_token=None; fleet_vehicle.lease_until=0
         fleet_vehicle.last_reported_speed=0.0
-        fleet_returned_ids.append(int(fleet_vehicle.id))
+        if int(fleet_vehicle.id) not in fleet_returned_ids:
+            fleet_returned_ids.append(int(fleet_vehicle.id))
     db.commit()
     return {"success":True,"run_id":run.id,"status":"cancelled",
             "fleet_vehicles_returned":fleet_returned_ids,
