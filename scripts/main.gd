@@ -6,6 +6,7 @@ const VEHICLE_SCRIPT = preload("res://scripts/vehicle.gd")
 const VEHICLE_VISUAL_FACTORY = preload("res://scripts/vehicle_visual_factory.gd")
 const CHARACTER_VISUAL_SCRIPT = preload("res://scripts/character_visual.gd")
 const PLAYER_EXPERIENCE_UI = preload("res://scripts/systems/player_experience_ui.gd")
+const MEDICAL_DOWN_OVERLAY = preload("res://scripts/systems/medical_down_overlay.gd")
 const ADMIN_DASHBOARD = preload("res://scripts/systems/admin_dashboard.gd")
 const V26_SOCIAL_DASHBOARD = preload("res://scripts/systems/v26_social_dashboard.gd")
 const BUSINESS_DASHBOARD = preload("res://scripts/systems/business_dashboard.gd")
@@ -235,6 +236,9 @@ func _ready() -> void:
     _build_city()
     _build_player()
     player.add_to_group("local_player")
+    var medical_overlay := MEDICAL_DOWN_OVERLAY.new()
+    medical_overlay.name = "MedicalDownOverlay"
+    add_child(medical_overlay)
     _setup_interaction_zones()
     weather_visuals = WEATHER_VISUALS.new()
     weather_visuals.name = "WorldWeatherVisuals"
