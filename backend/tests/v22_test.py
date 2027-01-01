@@ -112,7 +112,6 @@ with SessionLocal() as db:
 bus_spawn=c.post(f"/vehicles/{bus_id}/spawn",headers=h(a)); assert bus_spawn.status_code==200,bus_spawn.text
 bus_lease=bus_spawn.json()["lease_token"]
 assert c.post(f"/vehicles/{bus_id}/customize",headers=h(a),json={"color":"#FF0000"}).status_code==403
-bus_route=c.post("/v22/jobs/progress",headers=h(a),json={"run_id":bus_run,"stage":"1","idempotency_key":"v22-bus-stage-000001"})
 bus_first=c.get("/v22/jobs/me",headers=h(a)).json()["next_waypoint"]
 set_live_pose(aid,bus_first)
 bus_route=c.post("/v22/jobs/progress",headers=h(a),json={"run_id":bus_run,"stage":"1","idempotency_key":"v22-bus-stage-000001"})
