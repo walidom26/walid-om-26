@@ -2613,6 +2613,58 @@ def _ensure_not_job_vehicle(vehicle: OwnedVehicle) -> None:
         raise HTTPException(403, "مركبات الحافلات والشاحنات عهدة مهنية مؤقتة ولا تدخل ملكية المواطنين")
 
 
+V97_DRIVING_SCHOOL_POSITION = (-820.0, 0.0, 620.0)
+
+
+def _has_current_car_license(db: Session, account: Account, now: int) -> bool:
+    return db.execute(text("""SELECT id FROM v28_license_applications
+        WHERE account_id=:account AND server_id=:server AND license_type='car'
+          AND status='active' AND expires_at>:now
+        ORDER BY id DESC LIMIT 1"""),
+        {"account": account.id, "server": account.server_id, "now": now}).first() is not None
+
+
+def _has_active_driving_training(db: Session, account: Account, vehicle_id: int, now: int) -> bool:
+    return db.execute(text("""SELECT id FROM v97_training_sessions
+        WHERE account_id=:account AND server_id=:server AND course_id='driving'
+          AND vehicle_id=:vehicle AND status='active' AND expires_at>:now
+        ORDER BY id DESC LIMIT 1"""),
+        {"account": account.id, "server": account.server_id,
+         "vehicle": vehicle_id, "now": now}).first() is not None
+
+
+def _is_at_driving_school(account: Account) -> bool:
+    session = live_world.by_account.get(int(account.id))
+    pose = live_world.last_pose.get(int(account.id))
+    if not session or not pose or len(pose) < 4:
+        return False
+    room = str(session[0]) if isinstance(session, (tuple, list)) and session else ""
+    if not room.startswith(str(account.server_id) + ":"):
+        return False
+    if time.monotonic() - float(pose[3]) > 8.0:
+        return False
+    dx = float(pose[0]) - V97_DRIVING_SCHOOL_POSITION[0]
+    dz = float(pose[2]) - V97_DRIVING_SCHOOL_POSITION[2]
+    return math.hypot(dx, dz) <= 28.0
+
+
+def _require_vehicle_driving_authority(db: Session, row: OwnedVehicle, account: Account, now: int) -> None:
+    spec = VEHICLE_CATALOG.get(str(row.model_id), {})
+    if row.job_run_id is not None or spec.get("job_only", False):
+        if not _active_job_vehicle_run(db, row, account):
+            raise HTTPException(403, "انتهت عهدة مركبة العمل أو لا تطابق ورديتك النشطة")
+        return
+    if spec.get("faction"):
+        raise HTTPException(403, "مركبات الفصائل تُقاد بعهدة الفصيل فقط")
+    if spec.get("category") == "motorcycle":
+        return
+    if _has_current_car_license(db, account, now):
+        return
+    if _has_active_driving_training(db, account, int(row.id), now):
+        return
+    raise HTTPException(403, "رخصة سياقة السيارة مطلوبة؛ ابدأ من مدرسة السياقة بمركبتك المدنية")
+
+
 def vehicle_payload(v: OwnedVehicle) -> dict:
     return {"id":v.id,"owner_account_id":v.owner_account_id,"model_id":v.model_id,"display_name":v.display_name,"plate":v.plate,"color":v.color,"health":v.health,"fuel":round(v.fuel,2),"odometer":round(v.odometer,2),"stored":v.stored,"locked":v.locked,"wheel_style":v.wheel_style,"engine_level":v.engine_level,"brakes_level":v.brakes_level,"suspension_level":v.suspension_level,"performance_level":v.performance_level,"extras":json.loads(v.extras_json or "[]"),"insurance_until":v.insurance_until,"job_vehicle":v.job_run_id is not None or str(v.model_id) in JOB_ONLY_VEHICLES,"position":{"x":v.world_x,"y":v.world_y,"z":v.world_z,"heading":v.world_heading}}
 PROPERTY_CATALOG = {
