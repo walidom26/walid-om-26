@@ -2723,7 +2723,7 @@ def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account)
 
 @app.get("/vehicles/catalog")
 def vehicle_catalog():
-    return [{"id":key,**value,"available_to_players":value["price"] > 0} for key,value in VEHICLE_CATALOG.items()]
+    return [{"id":key,**value,"available_to_players":value["price"] > 0 and key not in {"city_bus", "cargo_truck"} and value.get("category") not in {"bus", "truck"}} for key,value in VEHICLE_CATALOG.items()]
 
 @app.get("/vehicles/showrooms")
 def vehicle_showrooms():
@@ -2732,6 +2732,7 @@ def vehicle_showrooms():
         {"id": key, **value}
         for key, value in VEHICLE_CATALOG.items()
         if value.get("price", 0) > 0 and not value.get("faction")
+        and key not in {"city_bus", "cargo_truck"} and value.get("category") not in {"bus", "truck"}
     ]
     # Keep each advertised dealership separate. In particular, sports and
     # legendary vehicles must never silently fall into the standard showroom.
@@ -2753,6 +2754,8 @@ def buy_vehicle(data: PurchaseIn, account: Account = Depends(current_account), d
     if data.item_id not in VEHICLE_CATALOG: raise HTTPException(404, "Vehicle not found")
     item = VEHICLE_CATALOG[data.item_id]
     name, price = item["name"], item["price"]
+    if data.item_id in {"city_bus", "cargo_truck"} or item.get("category") in {"bus", "truck"}:
+        raise HTTPException(403, "Buses and cargo trucks are reserved for active job dispatch; civilian ownership is disabled")
     if price <= 0: raise HTTPException(403, "Faction vehicle is not sold to civilians")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
