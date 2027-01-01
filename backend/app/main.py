@@ -4634,6 +4634,34 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             WHERE vehicle_id=:vehicle AND status='active_driving' AND expires_at<=:now"""),
             {"vehicle":vehicle_id,"now":now})
     saved_position=db.get(PlayerState,account.id)
+    learner_dispatch = (
+        not job_only
+        and vehicle_spec.get("category") != "motorcycle"
+        and not _has_current_car_license(db, account, now)
+        and not _has_active_driving_training(db, account, int(row.id), now)
+        and _is_at_driving_school(account)
+    )
+    if learner_dispatch:
+        live_session = live_world.by_account.get(int(account.id))
+        if live_session:
+            room, live_socket = live_session
+            live_entry = live_world.rooms.get(room, {}).get(int(account.id))
+            live_state = live_entry.get("state") if live_entry and live_entry.get("ws") is live_socket else None
+            if live_state:
+                if saved_position is None:
+                    saved_position = PlayerState(
+                        account_id=account.id,
+                        x=float(live_state.get("x", 0.0)),
+                        y=float(live_state.get("y", 0.15)),
+                        z=float(live_state.get("z", 0.0)),
+                        heading=float(live_state.get("heading", 0.0)),
+                    )
+                    db.add(saved_position)
+                else:
+                    saved_position.x = float(live_state.get("x", saved_position.x))
+                    saved_position.y = float(live_state.get("y", saved_position.y))
+                    saved_position.z = float(live_state.get("z", saved_position.z))
+                    saved_position.heading = float(live_state.get("heading", saved_position.heading))
     requested_coordinates = (data.x, data.y, data.z) if data is not None else (None, None, None)
     if any(value is not None for value in requested_coordinates):
         if any(value is None for value in requested_coordinates) or not saved_position:
