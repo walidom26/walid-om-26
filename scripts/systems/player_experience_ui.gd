@@ -804,6 +804,14 @@ func open_driving_school_terminal() -> void:
     _root.visible = true
     _open_phone_app("civic")
 
+func open_weapon_training_terminal() -> void:
+    if not _is_entered:
+        return
+    _show_phone()
+    _root.visible = true
+    _open_phone_app("civic")
+    ApiClient.fetch_weapon_range_state()
+
 func _phone_panel_style(accent: Color = Color("#45d6bd")) -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
     style.bg_color = Color("#17252d")
@@ -1179,6 +1187,38 @@ func _open_phone_app(app: String) -> void:
             _button("إلغاء الحصة العملية", func():
                 var e := ApiClient.cancel_driving_school()
                 _message("تعذر إلغاء الحصة: " + str(e) if e != OK else "أُرسل طلب إلغاء الحصة.")
+            )
+            _message("مركز تدريب الرماية المدنية: 8 محاولات على أهداف متتابعة. تحتاج إلى 6 إصابات و30 نقطة على الأقل لإصدار تصريح حمل السلاح لمدة سنة.")
+            _button("عرض تصريح السلاح وحالة التدريب", func():
+                var e := ApiClient.fetch_weapon_range_state()
+                if e != OK: _message("تعذر تحميل حالة تصريح السلاح: " + str(e))
+            )
+            _button("التسجيل في دورة الرماية — 500$ من البنك", func():
+                var e := ApiClient.enroll_weapon_range()
+                _message("تعذر التسجيل: " + str(e) if e != OK else "أُرسل طلب التسجيل إلى مركز تدريب الرماية.")
+            , true)
+            _button("بدء / استئناف دورة الرماية", func():
+                var e := ApiClient.start_weapon_range()
+                _message("تعذر بدء الدورة: " + str(e) if e != OK else "تم تجهيز ميدان الأهداف. اتبع رقم الهدف التالي.")
+            , true)
+            _button("إطلاق محاولة تدريبية على الهدف التالي", func():
+                var world := get_tree().get_first_node_in_group("world_expansion")
+                if not is_instance_valid(world) or not world.has_method("fire_weapon_range_training_shot"):
+                    _message("ميدان الرماية غير متاح حالياً.")
+                    return
+                world.call("set_weapon_range_training_active", true)
+                var shot: Dictionary = world.call("fire_weapon_range_training_shot")
+                if not bool(shot.get("ok", false)):
+                    _message(str(shot.get("reason", "تعذر تنفيذ المحاولة.")))
+                    return
+                var target_index := int(shot.get("target_index", 0))
+                var zone := str(shot.get("zone", "miss"))
+                var e := ApiClient.submit_weapon_range_shot(target_index, zone)
+                if e != OK: _message("تعذر تسجيل المحاولة: " + str(e))
+            , true)
+            _button("إلغاء دورة الرماية الحالية", func():
+                var e := ApiClient.cancel_weapon_range()
+                _message("تعذر إلغاء الدورة: " + str(e) if e != OK else "أُرسل طلب إلغاء الدورة.")
             )
             var vehicle_id := _field("رقم مركبتك المسجلة في المرآب")
             vehicle_id.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
