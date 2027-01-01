@@ -15,6 +15,20 @@ on:
       - "backend/tests/test_v89_needs_decay.py"
       - "backend/tests/test_v96_gameplay_transactions.py"
       - "backend/tests/test_v98_wardrobe_security.py"
+      - "backend/tests/v19_test.py"
+      - "backend/tests/v22_test.py"
+      - "backend/tests/test_vehicle_state_v69.py"
+      - "backend/tests/test_v83_gang_vehicle_driving.py"
+      - "backend/tests/test_v52_racing.py"
+      - "backend/tests/test_vehicle_showrooms.py"
+      - "backend/app/v28_civic.py"
+      - "backend/app/v52_racing.py"
+      - "backend/app/v73_gang_headquarters.py"
+      - "scripts/main.gd"
+      - "data/vehicles_catalog.json"
+      - "data/city_venues_catalog.json"
+      - "tests/test_project_integrity.py"
+      - "tests/test_city_venues.py"
       - "scripts/systems/inventory_dashboard.gd"
       - "tests/test_inventory_dashboard.py"
       - ".github/workflows/consolidated-gameplay-contracts.yml"
@@ -42,3 +56,15 @@ jobs:
           python -m pytest -q tests/test_v84_gang_facilities.py tests/test_v85_gang_hq_sessions.py tests/test_v92_shop_purchases.py tests/test_v89_needs_decay.py tests/test_v96_gameplay_transactions.py tests/test_v98_wardrobe_security.py
       - name: Run inventory dashboard wiring contract
         run: python -m pytest -q tests/test_inventory_dashboard.py
+
+      - name: Run vehicle, license and professional fleet integration contracts
+        run: |
+          export PYTHONPATH=backend
+          python -m pytest -q backend/tests/test_vehicle_state_v69.py
+          python -m pytest -q backend/tests/test_v83_gang_vehicle_driving.py
+          python -m pytest -q backend/tests/test_v52_racing.py
+          python -m pytest -q backend/tests/test_vehicle_showrooms.py
+          python -m pytest -q tests/test_city_venues.py
+          python backend/tests/v19_test.py
+          python backend/tests/v22_test.py
+          python tests/test_project_integrity.py
