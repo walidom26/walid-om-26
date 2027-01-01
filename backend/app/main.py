@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from typing import Optional
 from fastapi import FastAPI, Depends, HTTPException, Header, WebSocket, WebSocketDisconnect, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, String, Integer, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, or_, update, text, func, inspect, event
+from sqlalchemy import create_engine, String, Integer, BigInteger, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, or_, update, text, func, inspect, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session, with_loader_criteria
 from sqlalchemy.exc import IntegrityError
 from .server_directory import public_directory
