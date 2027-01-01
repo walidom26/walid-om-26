@@ -11,15 +11,24 @@ def register(email,name):
  return r.json()['access_token'],r.json()['account_id']
 def h(token): return {'Authorization':'Bearer '+token}
 _live_sessions = {}
-def set_live_pose(account_id, waypoint):
+def set_live_pose(account_id, waypoint, vehicle_id=0):
     room = f"main:v22-test-{account_id}"
     ws = _live_sessions.setdefault(account_id, object())
     x, z = float(waypoint["x"]), float(waypoint["z"])
-    live_world.by_account[account_id] = (room, ws)
-    live_world.rooms.setdefault(room, {})[account_id] = {
+    entry = live_world.rooms.setdefault(room, {}).setdefault(account_id, {
         "ws": ws,
         "state": {"x": x, "y": 0.0, "z": z},
-    }
+    })
+    entry["ws"] = ws
+    entry["state"] = {"x": x, "y": 0.0, "z": z, "heading": 0.0}
+    entry["vehicle_mode_active"] = vehicle_id > 0
+    if vehicle_id > 0:
+        entry["vehicle_pose_kind"] = "vehicle_pose"
+        entry["vehicle_pose_vehicle_id"] = int(vehicle_id)
+    else:
+        entry.pop("vehicle_pose_kind", None)
+        entry.pop("vehicle_pose_vehicle_id", None)
+    live_world.by_account[account_id] = (room, ws)
     live_world.last_pose[account_id] = (x, 0.0, z, time.monotonic(), 1)
 a,aid=register('v22a@example.com','V22Alpha'); b,bid=register('v22b@example.com','V22Bravo')
 with SessionLocal() as db:
@@ -118,7 +127,7 @@ bus_spawn=c.post(f"/vehicles/{bus_id}/spawn",headers=h(a)); assert bus_spawn.sta
 bus_lease=bus_spawn.json()["lease_token"]
 assert c.post(f"/vehicles/{bus_id}/customize",headers=h(a),json={"color":"#FF0000"}).status_code==403
 bus_first=c.get("/v22/jobs/me",headers=h(a)).json()["next_waypoint"]
-set_live_pose(aid,bus_first)
+set_live_pose(aid,bus_first,bus_id)
 with SessionLocal() as db:
     bus_row=db.get(OwnedVehicle,bus_id)
     bus_row.world_x=float(bus_first["x"]); bus_row.world_z=float(bus_first["z"])
@@ -127,7 +136,7 @@ with SessionLocal() as db:
 bus_route=c.post("/v22/jobs/progress",headers=h(a),json={"run_id":bus_run,"stage":"1","idempotency_key":"v22-bus-stage-000001"})
 assert bus_route.status_code==200,bus_route.text
 bus_final=bus_route.json()["next_waypoint"]
-set_live_pose(aid,bus_final)
+set_live_pose(aid,bus_final,bus_id)
 with SessionLocal() as db:
     bus_row=db.get(OwnedVehicle,bus_id)
     bus_row.world_x=float(bus_final["x"]); bus_row.world_z=float(bus_final["z"])
@@ -164,7 +173,7 @@ truck_id=int(truck_asset["vehicle_id"])
 truck_spawn=c.post(f"/vehicles/{truck_id}/spawn",headers=h(a)); assert truck_spawn.status_code==200,truck_spawn.text
 truck_lease=truck_spawn.json()["lease_token"]
 truck_final={"x":-4050.0,"z":600.0}
-set_live_pose(aid,truck_final)
+set_live_pose(aid,truck_final,truck_id)
 with SessionLocal() as db:
     truck_row=db.get(OwnedVehicle,truck_id)
     truck_row.world_x=truck_final["x"]; truck_row.world_z=truck_final["z"]
