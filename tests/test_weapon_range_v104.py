@@ -1,0 +1,67 @@
+"""V104 public weapon-range target course and civilian permit contracts."""
+from pathlib import Path
+import json
+
+ROOT = Path(__file__).resolve().parents[1]
+backend = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+service = (ROOT / "backend/app/v104_weapon_range.py").read_text(encoding="utf-8")
+world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+ui = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+venues = json.loads((ROOT / "data/city_venues_catalog.json").read_text(encoding="utf-8"))
+
+for route in (
+    "/rp/weapon-range/state",
+    "/rp/weapon-range/enroll",
+    "/rp/weapon-range/start",
+    "/rp/weapon-range/shot",
+    "/rp/weapon-range/cancel",
+):
+    assert route in service, route
+
+assert "SHOT_COUNT = 8" in service
+assert "PASS_HITS = 6" in service
+assert "PASS_SCORE = 30" in service
+assert '"center": 10' in service and '"inner": 5' in service and '"outer": 2' in service
+assert "MIN_SHOT_INTERVAL = 1" in service
+assert "MIN_COURSE_SECONDS = 18" in service
+assert "secrets.compare_digest" in service
+assert "data.shot_index != stage" in service
+assert "data.target_index == expected_target" in service
+assert "require_range_presence(db, account, max_distance=105.0)" in service
+assert "365 * 86400" in service
+assert "'weapon_range_pass'" in service
+assert "PlayerLicense" in service
+
+assert "from app.v104_weapon_range import register_v104" in backend
+assert "register_v104(app, engine" in backend
+assert "تصريح حمل السلاح يصدر بعد اجتياز دورة مركز تدريب الرماية فقط" in backend
+assert "يجب اجتياز دورة مركز تدريب الرماية قبل اعتماد تصريح حمل السلاح" in backend
+
+for action in (
+    "fetch_weapon_range_state", "enroll_weapon_range", "start_weapon_range",
+    "submit_weapon_range_shot", "cancel_weapon_range",
+):
+    assert f"func {action}" in api, action
+assert "weapon_range_session_token" in api
+assert "weapon_range_next_target_index" in api
+
+assert "func _create_weapon_training_range()" in world
+assert "weapon_range_training_target" in world
+assert "weapon_range_training_target_hitbox" in world
+assert "func fire_weapon_range_training_shot() -> Dictionary:" in world
+assert "func set_weapon_range_training_active(enabled: bool)" in world
+assert "Non-lethal target scoring only" in world
+assert "func open_weapon_training_terminal()" in ui
+assert "v104_weapon_range_shot" in ui
+assert "الهدف التالي" in ui
+assert 'if role == "Weapon Training Range":' in main
+assert "open_weapon_training_terminal" in main
+
+range_venue = next(v for v in venues["venues"] if v["id"] == "weapon_training_range")
+assert range_venue["role"] == "Weapon Training Range"
+assert range_venue["category"] == "weapon_training_range"
+assert range_venue["building_position"] == [920, 0, -1320]
+assert range_venue["entry_position"] == [920, 0, -1340]
+print("PASS: V104 public target range, timed course, permit issuance and legacy approval guard")
