@@ -4570,6 +4570,7 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         if not is_owner:
             raise HTTPException(403, "مركبات الوظائف الحكومية لا تُعَار ولا تُنقل بين اللاعبين")
         fleet_session = _active_job_fleet_session(db, row, account, now)
+        expected_job = "bus_driver" if row.model_id == "city_bus" else "trucker"
         player_state = db.get(PlayerState, account.id)
         if not player_state:
             raise HTTPException(409, "اتصل بعالم المدينة قبل استلام مركبة النقل")
