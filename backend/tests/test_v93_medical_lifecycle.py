@@ -22,17 +22,29 @@ def test_medical_status_is_read_only_and_defaults_to_healthy():
 def test_damage_serializes_medical_state_creation_and_updates():
     source = source_for("medical_damage")
     assert "Depends(serialized_write_db_dep)" in source
-    assert "class MedicalDownTimer(Base):" in source
     assert "death_at=now_ts + 40" in source
-    assert '"/medical/call-ems"' in source
-    assert '"/medical/choose-death"' in source
-    assert 'timer.state = "dead"' in source
-    assert "RpEmergencyIncident(" in source
-    assert 'timer.state = "revived"' in source
+    assert "row.is_down = row.health == 0" in source
+    assert "row.health = max(0, row.health - amount)" in source
     assert "select(Account).where(Account.id == account.id).with_for_update()" in source
     assert "select(MedicalState).where(MedicalState.account_id == account.id).with_for_update()" in source
     assert "row.health = max(0, row.health - amount)" in source
     assert "row.is_down = row.health == 0" in source
+
+
+def test_down_state_has_server_timed_ems_rescue_and_death_choice():
+    assert "class MedicalDownTimer(Base):" in TEXT
+    assert 'def medical_call_ems(' in TEXT
+    assert 'def medical_choose_death(' in TEXT
+    assert "death_at=now_ts + 40" in TEXT
+    assert "RpEmergencyIncident(" in TEXT
+    assert 'timer.state = "dead"' in TEXT
+    assert 'timer.state = "revived"' in TEXT
+    assert '"/medical/call-ems"' in (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+    assert '"/medical/choose-death"' in (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+    overlay = (ROOT / "scripts" / "systems" / "medical_down_overlay.gd").read_text(encoding="utf-8")
+    assert "40 ثانية حتى الوفاة" in overlay
+    assert "اتصال بالإسعاف" in overlay
+    assert "اختيار الموت" in overlay
 
 
 def test_hospital_treatment_locks_wallet_and_health_and_prevents_repeat_charge():
