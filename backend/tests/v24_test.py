@@ -66,7 +66,8 @@ wallet=c.get('/v29/documents/me',headers=member)
 assert wallet.status_code==200 and wallet.json()['documents']['weapon_permit']['active'] is True,wallet.text
 present=c.post('/v29/documents/present',headers=member,json={'document_type':'weapon_permit'})
 assert present.status_code==200 and present.json()['document']['weapon_permit']['active'] is True,present.text
-assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
+loadout_response = c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10})
+assert loadout_response.status_code==200 and loadout_response.json()['ammo']==12 and loadout_response.json()['reserve_ammo']==48,loadout_response.text
 # Aim and firing both require an actual authorized loadout and fresh same-room positions.
 assert c.post('/v24/combat/aim',headers=h(target['access_token']),
     json={'target_id':b['account_id'],'action':'fire'}).status_code==409
@@ -80,6 +81,9 @@ live_world.last_pose[target['account_id']] = (10.0,0.15,0.0,time.monotonic(),3)
 fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100})
 assert fire.status_code==200 and fire.json()['damage']==20 and fire.json()['ammo']==1 and fire.json()['target_health']==80 and fire.json()['target_is_down'] is False and fire.json()['clamped'] is True,fire.text
 assert c.get('/medical/status',headers=h(target['access_token'])).json()=={'health':80,'is_down':False}
+# A repeated loadout request cannot overwrite the server-owned remaining ammunition.
+refill_attempt = c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':12,'reserve_ammo':48})
+assert refill_attempt.status_code==200 and refill_attempt.json()['ammo']==1 and refill_attempt.json()['reserve_ammo']==48
 assert c.post('/v24/combat/reload',headers=member).status_code==200
 # The server stops reloads after the permit expires; non-lethal tools remain available.
 with SessionLocal() as db:
