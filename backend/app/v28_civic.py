@@ -99,7 +99,7 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
 
     @app.post("/rp/civic/licenses/{application_id}/written-exam")
     def civic_license_exam(application_id: int, data: LicenseExamIn, account=Depends(current_account), db=Depends(db_dep)):
-        row = db.execute(text("SELECT * FROM v28_license_applications WHERE id=:i AND server_id=:s AND account_id=:a AND server_id=:s"), {"i": application_id, "a": account.id, "s": account.server_id}).mappings().first()
+        row = db.execute(text("SELECT * FROM v28_license_applications WHERE id=:i AND account_id=:a AND server_id=:s"), {"i": application_id, "a": account.id, "s": account.server_id}).mappings().first()
         if not row: raise HTTPException(404, "License application not found")
         if row["status"] not in ("applied", "written_failed") or row["exam_attempts"] >= 3:
             raise HTTPException(409, "Written exam is not available")
@@ -115,7 +115,7 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
     @app.post("/rp/civic/licenses/{application_id}/decision")
     def civic_license_decision(application_id: int, data: LicenseDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
         gov_officer(db, account)
-        row = db.execute(text("SELECT * FROM v28_license_applications WHERE id=:i"), {"i": application_id, "s": account.server_id}).mappings().first()
+        row = db.execute(text("SELECT * FROM v28_license_applications WHERE id=:i AND server_id=:s"), {"i": application_id, "s": account.server_id}).mappings().first()
         if not row: raise HTTPException(404, "License application not found")
         if row["status"] != "written_passed": raise HTTPException(409, "Applicant must pass the written exam first")
         now = int(time.time())
