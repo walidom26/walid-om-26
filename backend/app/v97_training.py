@@ -202,9 +202,20 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
         weapon_payload = dict(weapon) if weapon else None
         if weapon_payload and int(weapon_payload.get("expires_at") or 0) <= now:
             weapon_payload["status"] = "expired"
+        session_payloads = []
+        for session in sessions:
+            item = dict(session)
+            step = int(item.get("step_index", 0))
+            if item.get("course_id") == "driving" and item.get("status") == "active" and 0 <= step < len(DRIVING_CHECKPOINTS):
+                item["next_checkpoint"] = {
+                    "index": step,
+                    "position": DRIVING_CHECKPOINTS[step],
+                    "title_ar": DRIVING_CHECKPOINT_TITLES[step],
+                }
+            session_payloads.append(item)
         return {
             "success": True,
-            "sessions": [dict(row) for row in sessions],
+            "sessions": session_payloads,
             "driving_license": car_payload,
             "weapon_permit": weapon_payload,
         }
@@ -269,8 +280,11 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
         pose = _live_pose(live_world, account)
         if _distance(pose, DRIVING_CHECKPOINTS[data.checkpoint_index]) > 12.0:
             raise HTTPException(403, "لم تصل إلى نقطة التدريب المحددة بعد")
-        if now - int(row["started_at"]) < 8 + data.checkpoint_index * 5:
-            raise HTTPException(429, "حافظ على مسار التدريب؛ لم يحن وقت تسجيل هذه النقطة")
+        previous_checkpoint = DRIVING_SCHOOL if data.checkpoint_index == 0 else DRIVING_CHECKPOINTS[data.checkpoint_index - 1]
+        expected_leg_seconds = max(8, int(_distance(previous_checkpoint, DRIVING_CHECKPOINTS[data.checkpoint_index]) / 24.0))
+        leg_started_at = int(row["started_at"]) if data.checkpoint_index == 0 else int(row["last_action_at"])
+        if now - leg_started_at < expected_leg_seconds:
+            raise HTTPException(429, "لم تقطع مسافة هذا الجزء من الجولة بالوقت الكافي؛ تابع القيادة بشكل طبيعي")
         if int(row["last_action_at"]) and now - int(row["last_action_at"]) < 4:
             raise HTTPException(429, "تم تسجيل نقطة قبل لحظات؛ تابع القيادة")
         vehicle = db.get(OwnedVehicle, int(row["vehicle_id"] or 0))
