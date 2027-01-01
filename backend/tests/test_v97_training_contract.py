@@ -54,6 +54,26 @@ def test_v97_driving_license_is_server_scoped_in_civic_wallet_and_racing():
     assert "server_id=:s AND license_type='car'" in racing
 
 
+def test_v97_dashboard_serializes_user_submissions_until_server_reply():
+    dashboard = read("scripts/systems/v97_training_dashboard.gd")
+    start = dashboard.split("func _on_primary_action", 1)[1].split(
+        "func advance_checkpoint", 1
+    )[0]
+    checkpoint = dashboard.split("func advance_checkpoint", 1)[1].split(
+        "func record_target_hit", 1
+    )[0]
+    target = dashboard.split("func record_target_hit", 1)[1].split(
+        "func has_active_weapon_course", 1
+    )[0]
+    assert start.count("_action.disabled = true") >= 1
+    assert "if err != OK:" in start and "_action.disabled = false" in start
+    assert "_action.disabled = true" in checkpoint
+    assert "_action.disabled = true" in target
+    assert "operation == \"v97_training_start\"" in dashboard
+    assert "operation == \"v97_training_checkpoint\"" in dashboard
+    assert "operation == \"v97_training_target_hit\"" in dashboard
+
+
 def test_v97_start_preserves_any_active_course_instead_of_cancelling_progress():
     training = read("backend/app/v97_training.py")
     dashboard = read("scripts/systems/v97_training_dashboard.gd")
