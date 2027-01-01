@@ -3227,9 +3227,13 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v103_job_fleet_dispatch":
             var fleet_vehicle_id := int(payload.get("vehicle_id", 0))
             if fleet_vehicle_id > 0:
-                _set_status("تم تسليم مركبة الوردية الحكومية. لا تنتقل ملكيتها إليك.")
-                var fleet_spawn_error := ApiClient.spawn_owned_vehicle(fleet_vehicle_id)
-                if fleet_spawn_error != OK: _set_status("تعذر إخراج مركبة المهمة: " + str(fleet_spawn_error))
+                if bool(payload.get("vehicle_is_out", false)):
+                    _set_status("مركبة الوردية الحكومية مستلمة بالفعل وما زالت خارج المستودع.")
+                else:
+                    _set_status("تم تخصيص مركبة الوردية الحكومية. جارٍ إخراجها من المستودع.")
+                    var fleet_spawn_error := ApiClient.spawn_owned_vehicle(fleet_vehicle_id)
+                    if fleet_spawn_error != OK:
+                        _set_status("تعذر إخراج مركبة المهمة: " + str(fleet_spawn_error))
         "v103_driving_school_checkpoint":
             if bool(payload.get("completed", false)):
                 _store_local_vehicle_after_server_return()
