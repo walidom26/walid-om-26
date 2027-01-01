@@ -35,6 +35,7 @@ const FACTION_TEST_PANEL = preload("res://scripts/ui/faction_test_panel.gd")
 const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.gd")
 const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estate_dashboard.gd")
 const DOCUMENT_WALLET_DASHBOARD = preload("res://scripts/ui/document_wallet_dashboard.gd")
+const V97_TRAINING_DASHBOARD = preload("res://scripts/systems/v97_training_dashboard.gd")
 const PROPERTY_FURNITURE_TOUCH_STUDIO = preload("res://scripts/ui/property_furniture_touch_studio.gd")
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
@@ -221,6 +222,7 @@ var gang_hq_dashboard: CanvasLayer
 var gang_invite_inbox: CanvasLayer
 var luxury_real_estate_dashboard: CanvasLayer
 var document_wallet_dashboard: CanvasLayer
+var v97_training_dashboard: CanvasLayer
 var property_furniture_touch_studio: CanvasLayer
 var active_property_id := ""
 
@@ -363,6 +365,10 @@ func _ready() -> void:
     document_wallet_dashboard = DOCUMENT_WALLET_DASHBOARD.new()
     document_wallet_dashboard.name = "LuxuryDocumentWallet"
     add_child(document_wallet_dashboard)
+    v97_training_dashboard = V97_TRAINING_DASHBOARD.new()
+    v97_training_dashboard.name = "V97TrainingDashboard"
+    add_child(v97_training_dashboard)
+    v97_training_dashboard.configure(self)
     law_enforcement_dashboard = LAW_ENFORCEMENT_DASHBOARD.new()
     law_enforcement_dashboard.name = "LawEnforcementDashboard"
     add_child(law_enforcement_dashboard)
@@ -387,7 +393,26 @@ func _setup_interaction_zones() -> void:
     _create_city_entry_markers()
     _create_city_parking_markers()
     _create_vehicle_market_markers()
+    _create_v97_training_markers()
     _build_gang_territory_zones()
+
+func _create_v97_training_markers() -> void:
+    _create_city_marker("V97DrivingSchoolGate", "مدرسة تعليم السياقة", "v97_driving_school",
+        Vector3(-820.0, 0.05, 620.0), {}, Color("#D4AF37"), "D", false, 5.2)
+    _create_city_marker("V97CivilianRangeGate", "ميدان الرماية المدني", "v97_weapon_range",
+        Vector3(3450.0, 0.05, 2980.0), {}, Color("#D4AF37"), "R", false, 5.2)
+    var checkpoints: Array[Vector3] = [
+        Vector3(-700.0, 0.05, 620.0),
+        Vector3(-610.0, 0.05, 710.0),
+        Vector3(-610.0, 0.05, 820.0),
+        Vector3(-730.0, 0.05, 900.0),
+        Vector3(-860.0, 0.05, 820.0)
+    ]
+    for index in range(checkpoints.size()):
+        _create_city_marker("V97DrivingCheckpoint_%02d" % (index + 1),
+            "نقطة القيادة %d / 5" % (index + 1), "v97_driving_checkpoint",
+            checkpoints[index], {"checkpoint_index":index}, Color("#D4AF37"),
+            str(index + 1), false, 5.4)
 
 func _create_city_marker(zone_id: String, title: String, action: String, position: Vector3,
         payload: Dictionary = {}, marker_color: Color = Color("#F2C94C"), icon: String = "E",
@@ -574,8 +599,56 @@ func _build_gang_territory_zones() -> void:
             zone.set("detection_radius", 4.0)
             zone.set("zone_id", StringName("gang_turf_" + key))
 
+func fire_v97_training_shot() -> void:
+    if not is_instance_valid(v97_training_dashboard) or not bool(v97_training_dashboard.call("has_active_weapon_course")):
+        _set_status("ابدأ اختبار الرماية من الميدان أولاً.")
+        return
+    if not is_instance_valid(camera):
+        _set_status("كاميرا التصويب غير جاهزة.")
+        return
+    var origin := camera.global_position
+    var direction := -camera.global_transform.basis.z.normalized()
+    var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * 100.0, 1, [])
+    query.collide_with_areas = false
+    query.collide_with_bodies = true
+    var hit := get_world_3d().direct_space_state.intersect_ray(query)
+    if hit.is_empty():
+        _set_status("لم تصب هدفاً؛ وجّه الكاميرا إلى لوحة الهدف وحاول مجدداً.")
+        return
+    var hit_node := hit.get("collider") as Node
+    while is_instance_valid(hit_node) and not hit_node.is_in_group("wise_city_civilian_range_targets"):
+        hit_node = hit_node.get_parent()
+    if not is_instance_valid(hit_node):
+        _set_status("الإصابة خارج أهداف التدريب المعتمدة.")
+        return
+    var target_index := int(hit_node.get_meta("target_index", -1))
+    var shot_error: Error = v97_training_dashboard.call("record_target_hit", target_index)
+    if shot_error != OK:
+        _set_status("تعذر تسجيل الإصابة: " + error_string(shot_error))
+
 func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName, payload: Dictionary) -> void:
     var action_text := str(action_key)
+    if action_key == &"v97_driving_school":
+        if is_instance_valid(v97_training_dashboard):
+            v97_training_dashboard.call("open_course", "driving")
+        else:
+            _set_status("واجهة مدرسة تعليم السياقة غير جاهزة.")
+        return
+    if action_key == &"v97_weapon_range":
+        if is_instance_valid(v97_training_dashboard):
+            v97_training_dashboard.call("open_course", "weapon")
+        else:
+            _set_status("واجهة ميدان الرماية غير جاهزة.")
+        return
+    if action_key == &"v97_driving_checkpoint":
+        if not is_instance_valid(v97_training_dashboard):
+            _set_status("واجهة التدريب غير جاهزة.")
+            return
+        var checkpoint_error: Error = v97_training_dashboard.call("advance_checkpoint",
+            int(payload.get("checkpoint_index", -1)))
+        if checkpoint_error != OK:
+            _set_status("لم يتم تسجيل نقطة القيادة: " + error_string(checkpoint_error))
+        return
     if action_text.begins_with("diamond_"):
         var interaction_key := action_text.trim_prefix("diamond_")
         if ApiClient.access_token.is_empty():
