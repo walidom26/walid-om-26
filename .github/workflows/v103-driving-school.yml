@@ -6,6 +6,7 @@ on:
       - "backend/app/main.py"
       - "backend/app/v28_civic.py"
       - "backend/app/v103_driving_school.py"
+      - "backend/app/v104_weapon_range.py"
       - "scripts/main.gd"
       - "scripts/world_expansion.gd"
       - "scripts/systems/api_client.gd"
@@ -15,6 +16,7 @@ on:
       - "data/world_catalog.json"
       - "data/city_venues_catalog.json"
       - "tests/test_driving_school_v103.py"
+      - "tests/test_weapon_range_v104.py"
       - "tests/test_project_integrity.py"
       - "tests/test_city_venues.py"
       - ".github/workflows/v103-driving-school.yml"
@@ -58,5 +60,6 @@ jobs:
         run: |
           python -m pytest -q \
             tests/test_driving_school_v103.py \
+            tests/test_weapon_range_v104.py \
             tests/test_city_venues.py \
             tests/test_road_network_gps.py
