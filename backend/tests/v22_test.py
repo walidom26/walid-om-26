@@ -97,6 +97,11 @@ assert c.post("/vehicles/buy",headers=h(a),json={"item_id":"cargo_truck"}).statu
 
 # Bus driver: start only at the bus depot and receive a temporary, shift-bound vehicle.
 assert c.post("/v22/jobs/accept",headers=h(a),json={"job_id":"bus_driver"}).status_code==200
+set_live_pose(aid,{"x":0.0,"z":0.0})
+bad_bus_depot=c.post("/v22/jobs/start",headers=h(a))
+assert bad_bus_depot.status_code==403,bad_bus_depot.text
+with SessionLocal() as db:
+    assert db.query(JobRun).filter(JobRun.account_id==aid,JobRun.job_id=="bus_driver",JobRun.status=="active").count()==0
 set_live_pose(aid,{"x":-132.0,"z":-18.0})
 bus_start=c.post("/v22/jobs/start",headers=h(a)); assert bus_start.status_code==200,bus_start.text
 bus_run=int(bus_start.json()["run_id"])
