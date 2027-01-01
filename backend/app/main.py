@@ -2454,10 +2454,11 @@ async def world_socket(websocket: WebSocket, room: str):
                     })
                     continue
                 prior = live_world.last_pose.get(account_id)
-                dt = max(0.02, now_mono - float(current.get("last_vehicle_pose_at", current.get("last_pose_at", now_mono))))
+                first_vehicle_pose = not current.get("vehicle_pose_seen", False)
+                dt = max(0.02, min(1.0, now_mono - float(current.get("last_vehicle_pose_at", now_mono))))
                 if prior:
                     distance = math.sqrt(sum((xyz[i] - prior[i]) ** 2 for i in range(3)))
-                    movement_limit = max_speed * 1.35 * dt + (12.0 if not current.get("vehicle_pose_seen", False) else 2.5)
+                    movement_limit = 12.0 if first_vehicle_pose else max_speed * 1.35 * dt + 2.5
                     if distance > min(650.0, movement_limit):
                         live_world.metrics["rejected"] += 1
                         await live_world.send(websocket, {
