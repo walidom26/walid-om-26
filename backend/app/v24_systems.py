@@ -317,6 +317,19 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         target_medical.health = max(0, int(target_medical.health) - amount)
         target_medical.is_down = target_medical.health == 0
         target_medical.updated_at = datetime.now(timezone.utc)
+        if target_medical.is_down:
+            main_module = __import__('app.main', fromlist=['MedicalDownTimer'])
+            timer_model = main_module.MedicalDownTimer
+            now_ts = int(time.time())
+            timer = db.get(timer_model, data.target_id)
+            if timer is None:
+                db.add(timer_model(account_id=data.target_id, downed_at=now_ts,
+                    death_at=now_ts + 40, state="waiting"))
+            else:
+                timer.downed_at = now_ts
+                timer.death_at = now_ts + 40
+                timer.ems_called_at = None
+                timer.state = "waiting"
         db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_weapon_cap',:x)"),
             {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()})
         audit(db,account.id,"combat.fire",data.target_id,data.weapon_id)
