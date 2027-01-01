@@ -140,6 +140,15 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
         reference: Mapped[str] = mapped_column(String(100), unique=True)
         created_at: Mapped[int] = mapped_column(Integer)
 
+    class ChampionshipGoldLedger(Base):
+        __tablename__ = "v57_championship_gold_ledger"
+        id: Mapped[int] = mapped_column(Integer, primary_key=True)
+        championship_id: Mapped[int] = mapped_column(ForeignKey("v57_championships.id"), index=True)
+        account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+        amount: Mapped[int] = mapped_column(Integer)
+        reference: Mapped[str] = mapped_column(String(120), unique=True)
+        created_at: Mapped[int] = mapped_column(Integer)
+
     class ChampionshipPrize(Base):
         __tablename__ = "v57_championship_prizes"
         __table_args__ = (
@@ -157,6 +166,7 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
         Championship.__table__, ChampionshipEntry.__table__,
         ChampionshipRound.__table__, ChampionshipRoundEntry.__table__,
         ChampionshipRefund.__table__, ChampionshipPrize.__table__,
+        ChampionshipGoldLedger.__table__,
     ])
 
     class JoinInput(BaseModel):
@@ -677,18 +687,25 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
             ))
             gold_amount = int(prize["gold"])
             if gold_amount:
-                from app.v57_economy_and_race_prizes import GoldWallet, EconomyLedger
+                from app.v57_economy_and_race_prizes import GoldWallet
+                wallet_columns = set(GoldWallet.__table__.columns.keys())
+                balance_column = next((name for name in (
+                    "gold", "balance", "gold_balance", "amount",
+                ) if name in wallet_columns), None)
+                if balance_column is None:
+                    raise HTTPException(500, "Gold wallet schema has no supported balance column")
                 wallet = db.scalar(select(GoldWallet).where(
                     GoldWallet.account_id == account_id,
                 ).with_for_update())
                 if wallet is None:
-                    wallet = GoldWallet(account_id=account_id, gold=0)
+                    wallet = GoldWallet(**{"account_id": account_id, balance_column: 0})
                     db.add(wallet)
                     db.flush()
-                wallet.gold = int(wallet.gold) + gold_amount
-                db.add(EconomyLedger(
-                    account_id=account_id, currency="GOLD", amount=gold_amount,
-                    reason=f"v57_championship_place_{place}",
+                setattr(wallet, balance_column, int(getattr(wallet, balance_column)) + gold_amount)
+                db.add(ChampionshipGoldLedger(
+                    championship_id=championship.id,
+                    account_id=account_id,
+                    amount=gold_amount,
                     reference=f"v57:championship:{championship.id}:account:{account_id}:gold",
                     created_at=_epoch(),
                 ))
