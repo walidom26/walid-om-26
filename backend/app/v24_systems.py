@@ -61,7 +61,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if weapon_id == "nonlethal":
             return
         membership = one(db, "SELECT faction_id,on_duty FROM faction_memberships WHERE account_id=:a", a=account.id)
-        if membership and membership["faction_id"] in ("police", "army", "republican_guard", "ems") and bool(membership["on_duty"]):
+        if membership and membership["faction_id"] in ("police", "army", "republican_guard") and bool(membership["on_duty"]):
             return
         permit = one(db, """SELECT id FROM v97_weapon_permits
             WHERE account_id=:a AND server_id=:s AND status='active' AND expires_at>:n
