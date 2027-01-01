@@ -15,6 +15,10 @@ signal phone_call_invite_received(call_id: int, caller_account_id: int, expires_
 signal phone_call_status_received(call_id: int, status: String, actor_account_id: int)
 signal multiplayer_servers_received(servers: Array)
 signal faction_payroll_received(amount: int, xp_amount: int)
+signal driving_school_waypoint_changed(active: bool, position: Vector3, label: String)
+var driving_school_session_id := 0
+var driving_school_session_token := ""
+var active_driving_school_vehicle_id := 0
 const CONFIG_PATH := "user://wise_city_connection.cfg"
 var api_base_url := ""
 var access_token := ""
@@ -1150,6 +1154,28 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         active_gang_hq_session_token = str(payload.get("session_token", ""))
     if success and _pending_operation == "v85_gang_hq_exit":
         active_gang_hq_session_token = ""
+    if success and _pending_operation in ["v103_driving_school_state", "v103_driving_school_start", "v103_driving_school_checkpoint"]:
+        var school_session: Dictionary = payload.get("session", payload) if payload.get("session", payload) is Dictionary else {}
+        var school_status := str(school_session.get("status", ""))
+        driving_school_session_id = int(school_session.get("session_id", driving_school_session_id))
+        driving_school_session_token = str(school_session.get("session_token", driving_school_session_token))
+        active_driving_school_vehicle_id = int(school_session.get("training_vehicle_id", active_driving_school_vehicle_id))
+        if bool(payload.get("completed", false)) or school_status in ["completed", "cancelled", "expired"]:
+            driving_school_session_id = 0
+            driving_school_session_token = ""
+            active_driving_school_vehicle_id = 0
+        var next_checkpoint: Dictionary = payload.get("next_checkpoint", school_session.get("next_checkpoint", {}))
+        if next_checkpoint is Dictionary and not next_checkpoint.is_empty():
+            driving_school_waypoint_changed.emit(true,
+                Vector3(float(next_checkpoint.get("x", 0.0)), 0.0, float(next_checkpoint.get("z", 0.0))),
+                str(next_checkpoint.get("name", "نقطة مدرسة القيادة")))
+        elif _pending_operation != "v103_driving_school_state" or school_status != "active":
+            driving_school_waypoint_changed.emit(false, Vector3.ZERO, "")
+    if success and _pending_operation == "v103_driving_school_cancel":
+        driving_school_session_id = 0
+        driving_school_session_token = ""
+        active_driving_school_vehicle_id = 0
+        driving_school_waypoint_changed.emit(false, Vector3.ZERO, "")
     if not success and _pending_operation == "v85_gang_hq_heartbeat":
         active_gang_hq_session_token = ""
     if success and _pending_operation == "multiplayer_servers":
@@ -1463,6 +1489,31 @@ func fetch_v28_road_check(vehicle_id: int) -> Error:
 
 func fetch_v28_license_questions() -> Error:
     return _send("v28_license_questions", "/rp/civic/licenses/exam/questions", HTTPClient.METHOD_GET, {}, true)
+
+# V103: practical driving-school course; motorcycles remain exempt from a car licence.
+func fetch_driving_school_state() -> Error:
+    return _send("v103_driving_school_state", "/rp/driving-school/state", HTTPClient.METHOD_GET, {}, true)
+
+func enroll_driving_school() -> Error:
+    return _send("v103_driving_school_enroll", "/rp/driving-school/enroll", HTTPClient.METHOD_POST, {}, true)
+
+func start_driving_school() -> Error:
+    return _send("v103_driving_school_start", "/rp/driving-school/start", HTTPClient.METHOD_POST, {}, true)
+
+func complete_driving_school_checkpoint() -> Error:
+    if driving_school_session_id <= 0 or driving_school_session_token.length() < 32:
+        return ERR_INVALID_PARAMETER
+    return _send("v103_driving_school_checkpoint", "/rp/driving-school/checkpoint", HTTPClient.METHOD_POST,
+        {"session_id":driving_school_session_id,"session_token":driving_school_session_token}, true)
+
+func cancel_driving_school() -> Error:
+    if driving_school_session_id <= 0 or driving_school_session_token.length() < 32:
+        return ERR_INVALID_PARAMETER
+    return _send("v103_driving_school_cancel", "/rp/driving-school/cancel", HTTPClient.METHOD_POST,
+        {"session_id":driving_school_session_id,"session_token":driving_school_session_token}, true)
+
+func dispatch_job_fleet_vehicle() -> Error:
+    return _send("v103_job_fleet_dispatch", "/rp/job-fleet/dispatch", HTTPClient.METHOD_POST, {}, true)
 
 # V39 mechanic and taxi service APIs.
 func v39_mechanic_create_order(x: float, z: float, vehicle_id: int = 0, kind: String = "repair", repair_type: String = "body") -> Error:
