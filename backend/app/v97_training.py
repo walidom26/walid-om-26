@@ -57,7 +57,7 @@ def _live_pose(live_world, account):
     return (float(pose[0]), float(pose[1]), float(pose[2]))
 
 
-def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, live_world, authorize_vehicle_lease):
+def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, live_world, authorize_vehicle_lease, vehicle_catalog):
     serial = "SERIAL" if engine.dialect.name == "postgresql" else "INTEGER"
     ddl = [
         f"""CREATE TABLE IF NOT EXISTS v97_training_sessions (
@@ -115,6 +115,10 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
         ).order_by(OwnedVehicle.last_state_at.desc()).first()
         if not vehicle:
             raise HTTPException(409, "استدعِ مركبتك أولاً وانتظر مزامنة حالتها مع الخادم")
+        model = vehicle_catalog.get(str(vehicle.model_id), {})
+        allowed_categories = {"economy", "family", "sports", "luxury", "suv", "offroad", "pickup", "electric", "legendary"}
+        if model.get("faction") or int(model.get("price", 0)) <= 0 or model.get("category") not in allowed_categories:
+            raise HTTPException(403, "اختبار مدرسة السياقة يتطلب سيارة مدنية عادية؛ الدراجات والمركبات المهنية تحتاج مسارات ترخيص منفصلة")
         authority = authorize_vehicle_lease(db, vehicle, account.id, str(vehicle.lease_token), now, account.server_id)
         if authority != "owner":
             raise HTTPException(403, "عهدة هذه المركبة غير صالحة لاختبار القيادة")
