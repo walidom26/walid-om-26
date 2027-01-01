@@ -1243,6 +1243,37 @@
         -1370
       ],
       "asset": "external/cc0_buildings/modern_school_building.glb"
+    },
+    {
+      "id": "weapon_training_range",
+      "name_ar": "مركز وايز للتدريب على الرماية",
+      "role": "Weapon Training Range",
+      "district": "الحي الطبي",
+      "position": [
+        920,
+        0,
+        -1320
+      ],
+      "building_position": [
+        920,
+        0,
+        -1320
+      ],
+      "entry_position": [
+        920,
+        0,
+        -1340
+      ],
+      "category": "weapon_training_range",
+      "models": [],
+      "asset": "external/cc0_buildings/industrial_metal_warehouse.glb",
+      "features": [
+        "التسجيل في دورة الرماية المدنية",
+        "ثماني محاولات تصويب على أهداف متتابعة",
+        "تقييم الإصابة والدقة",
+        "إعادة التدريب عند عدم اجتياز الحد المطلوب",
+        "إصدار تصريح حمل السلاح لمدة سنة عند النجاح"
+      ]
     }
   ]
 }
