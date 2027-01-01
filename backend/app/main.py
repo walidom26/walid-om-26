@@ -2727,7 +2727,9 @@ def complete_job(data: JobCompleteIn, account: Account = Depends(current_account
     if elapsed < 30: raise HTTPException(400, "Job must run for at least 30 seconds")
     deadline = JOB_DEADLINES_SECONDS.get(run.job_id)
     if deadline is not None and elapsed >= deadline:
-        run.status, run.completed_at = "expired", int(time.time())
+        expired_at = int(time.time())
+        run.status, run.completed_at = "expired", expired_at
+        _close_job_fleet_session(db, run.id, "expired", expired_at)
         db.commit()
         raise HTTPException(409, "Quick contract deadline has expired")
     destination = JOB_DESTINATIONS.get(run.job_id)
@@ -2753,9 +2755,11 @@ def complete_job(data: JobCompleteIn, account: Account = Depends(current_account
     run.status, run.completed_at, run.reward = "completed", int(time.time()), reward
     db.add(WalletTransaction(account_id=account.id, amount=reward, kind="job_reward", reason=run.job_id))
     progression_result = _v64_progression["record_contract_completion"](db, account.id, run.id)
+    fleet_returned_ids = _close_job_fleet_session(db, run.id, "completed", int(time.time()))
     db.commit()
     return {"success":True,"reward":reward,"xp_reward":xp_reward,
-            "cash":profile.cash,"xp":profile.xp,"progression":progression_result}
+            "cash":profile.cash,"xp":profile.xp,"progression":progression_result,
+            "fleet_vehicles_returned":fleet_returned_ids}
 
 @app.post("/jobs/abandon")
 def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
@@ -2765,10 +2769,13 @@ def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account)
         raise HTTPException(404, "Job run not found")
     if run.status != "active":
         raise HTTPException(409, "Job run is not active")
+    cancelled_at = int(time.time())
     run.status = "cancelled"
-    run.completed_at = int(time.time())
+    run.completed_at = cancelled_at
+    fleet_returned_ids = _close_job_fleet_session(db, run.id, "cancelled", cancelled_at)
     db.commit()
-    return {"success":True,"run_id":run.id,"status":run.status}
+    return {"success":True,"run_id":run.id,"status":run.status,
+            "fleet_vehicles_returned":fleet_returned_ids}
 
 @app.get("/vehicles/catalog")
 def vehicle_catalog():
@@ -6494,7 +6501,8 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
     _v22_money(db,p,"cash",reward,"job_salary",f"{run.job_id} run:{run.id}",account.id)
     p.xp+=max(5,reward//10); run.status="completed"; run.completed_at=int(time.time()); run.reward=reward
     db.add(WalletTransaction(account_id=account.id,amount=reward,kind="job_reward",reason=f"v22:{run.job_id}:{run.id}"))
-    # Return job-only buses and trucks to the depot as soon as the shift is settled.
+    fleet_returned_ids = _close_job_fleet_session(db, run.id, "completed", int(time.time()))
+    # Return any legacy job-only bus/truck rows as a defensive migration fallback.
     fleet_returned_ids = []
     for fleet_vehicle in db.scalars(select(OwnedVehicle).where(
         OwnedVehicle.owner_account_id == account.id,
@@ -6513,9 +6521,10 @@ def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Sessi
         raise HTTPException(404,"Job run not found")
     if run.status!="active":
         raise HTTPException(409,"Only an active shift can be abandoned")
+    cancelled_at = int(time.time())
     run.status="cancelled"
-    run.completed_at=int(time.time())
-    fleet_returned_ids = []
+    run.completed_at=cancelled_at
+    fleet_returned_ids = _close_job_fleet_session(db, run.id, "cancelled", cancelled_at)
     for fleet_vehicle in db.scalars(select(OwnedVehicle).where(
         OwnedVehicle.owner_account_id == account.id,
         OwnedVehicle.extras_json.like('%job_fleet%'),
