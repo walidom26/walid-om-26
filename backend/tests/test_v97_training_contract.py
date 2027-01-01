@@ -88,6 +88,7 @@ def test_weapon_permit_is_enforced_by_the_real_combat_loadout_route():
 
 
 def test_v97_world_sites_match_server_course_markers_and_targets():
+    training = read("backend/app/v97_training.py")
     world = read("scripts/world_expansion.gd")
     main = read("scripts/main.gd")
     assert "V97DrivingPracticeAsphalt" in world
