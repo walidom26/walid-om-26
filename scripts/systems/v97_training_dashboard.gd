@@ -208,6 +208,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 _progress.text = "جلسة قائمة — إصابات مؤكدة: %d من 5\nرخصة السياقة: %s" % [_hit_count, car_status]
             else:
                 _progress.text = "جلسة قائمة — نقاط القيادة: %d من 5\nرخصة السلاح: %s" % [_step_index, weapon_status]
+                _set_route_waypoint(active_session.get("next_checkpoint", {}))
             _set_status("استعدنا جلستك النشطة من الخادم؛ أكمل من حيث توقفت.")
             _action.disabled = false
         else:
