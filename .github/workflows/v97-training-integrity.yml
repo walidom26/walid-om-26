@@ -5,9 +5,11 @@ on:
     branches: [main]
     paths:
       - "backend/app/v97_training.py"
+      - "backend/app/v24_systems.py"
       - "backend/app/main.py"
       - "backend/app/documents_v29.py"
       - "backend/tests/test_v97_training_contract.py"
+      - "backend/tests/v24_test.py"
       - "scripts/main.gd"
       - "scripts/world_expansion.gd"
       - "scripts/systems/v97_training_dashboard.gd"
@@ -19,9 +21,11 @@ on:
     branches: [main]
     paths:
       - "backend/app/v97_training.py"
+      - "backend/app/v24_systems.py"
       - "backend/app/main.py"
       - "backend/app/documents_v29.py"
       - "backend/tests/test_v97_training_contract.py"
+      - "backend/tests/v24_test.py"
       - "scripts/main.gd"
       - "scripts/world_expansion.gd"
       - "scripts/systems/v97_training_dashboard.gd"
