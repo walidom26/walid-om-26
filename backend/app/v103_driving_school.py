@@ -92,6 +92,28 @@ def register_v103(
             CREATE INDEX IF NOT EXISTS ix_v103_driving_school_owner
             ON v103_driving_school_sessions(account_id, server_id, id)
         """))
+        conn.execute(text(f"""
+            CREATE TABLE IF NOT EXISTS v103_job_fleet_sessions (
+                id {serial} PRIMARY KEY,
+                account_id INTEGER NOT NULL REFERENCES accounts(id),
+                server_id VARCHAR(40) NOT NULL,
+                job_run_id INTEGER NOT NULL REFERENCES job_runs(id),
+                job_id VARCHAR(32) NOT NULL,
+                vehicle_id INTEGER NOT NULL UNIQUE REFERENCES owned_vehicles(id),
+                status VARCHAR(16) NOT NULL DEFAULT 'active',
+                issued_at INTEGER NOT NULL,
+                expires_at INTEGER NOT NULL,
+                returned_at INTEGER NOT NULL DEFAULT 0
+            )
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS ix_v103_job_fleet_owner_status
+            ON v103_job_fleet_sessions(account_id, server_id, status, id)
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS ix_v103_job_fleet_run
+            ON v103_job_fleet_sessions(job_run_id, status)
+        """))
 
     class DrivingSchoolSessionIn(BaseModel):
         session_id: int = Field(gt=0)
@@ -433,14 +455,31 @@ def register_v103(
                 "required_radius_m": 45.0,
             })
         model_id = "city_bus" if job_id == "bus_driver" else "cargo_truck"
+        now = int(time.time())
+        existing_session = db.execute(text("""
+            SELECT * FROM v103_job_fleet_sessions
+            WHERE account_id=:account AND server_id=:server AND status='active'
+            ORDER BY id DESC LIMIT 1
+        """), {"account": account.id, "server": account.server_id}).mappings().first()
+        if existing_session and int(existing_session["expires_at"]) > now:
+            if int(existing_session["job_run_id"]) == int(run.id) and str(existing_session["job_id"]) == job_id:
+                return {"success": True, "session_id": int(existing_session["id"]),
+                        "vehicle_id": int(existing_session["vehicle_id"]), "job_id": job_id,
+                        "already_dispatched": True,
+                        "message": "مركبة الوردية مخصصة بالفعل؛ استلمها من مستودع الوظيفة."}
+            raise HTTPException(409, "أعد مركبة الوردية السابقة أو أنهِها قبل استلام مركبة أخرى.")
+        if existing_session:
+            db.execute(text("""
+                UPDATE v103_job_fleet_sessions SET status='expired',returned_at=:now
+                WHERE id=:id AND status='active'
+            """), {"now": now, "id": int(existing_session["id"])})
         vehicle = db.scalars(select(OwnedVehicle).where(
             OwnedVehicle.owner_account_id == account.id,
             OwnedVehicle.model_id == model_id,
             OwnedVehicle.extras_json.like('%job_fleet%'),
         ).order_by(OwnedVehicle.id.desc())).first()
-        if vehicle and not vehicle.stored and int(vehicle.lease_until) > int(time.time()):
+        if vehicle and not vehicle.stored and int(vehicle.lease_until) > now:
             raise HTTPException(409, "Your transport vehicle is already active")
-        now = int(time.time())
         if vehicle is None:
             label = "حافلة مهام المدينة" if model_id == "city_bus" else "شاحنة مهام البضائع"
             plate = ("WCB" if model_id == "city_bus" else "WCT") + secrets.token_hex(3).upper()
@@ -462,7 +501,17 @@ def register_v103(
             vehicle.world_x = 0.0
             vehicle.world_y = 0.55
             vehicle.world_z = -104.0
+        expires = now + 4 * 60 * 60
+        fleet_session = db.execute(text("""
+            INSERT INTO v103_job_fleet_sessions
+                (account_id,server_id,job_run_id,job_id,vehicle_id,status,issued_at,expires_at)
+            VALUES(:account,:server,:run,:job,:vehicle,'active',:now,:expires)
+            RETURNING id
+        """), {"account": account.id, "server": account.server_id, "run": run.id,
+               "job": job_id, "vehicle": vehicle.id, "now": now, "expires": expires}).first()
         db.commit()
-        return {"success": True, "vehicle_id": int(vehicle.id), "model_id": model_id,
+        return {"success": True, "session_id": int(fleet_session[0]),
+                "vehicle_id": int(vehicle.id), "model_id": model_id,
                 "plate": vehicle.plate, "job_id": job_id,
-                "message": "مركبة حكومية مخصصة للوردية؛ لا تُضاف إلى ملكيتك ولا يمكن بيعها."}
+                "expires_at": expires, "already_dispatched": False,
+                "message": "مركبة حكومية بعهدة هذه الوردية فقط؛ لا تُضاف إلى ملكيتك ولا يمكن بيعها."}
