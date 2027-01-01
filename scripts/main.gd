@@ -3147,6 +3147,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             var supplies_collected: Array = payload.get("granted_supplies", []) if payload.get("granted_supplies", []) is Array else []
             _online_feedback("تم تحديث عهدتك: %d سلاحًا و%d نوعًا من الإمدادات. راجع المخزون والمهل لكل نوع." % [weapons_collected.size(), supplies_collected.size()])
             _show_v68_faction_armory(payload.get("inventory", {}) if payload.get("inventory", {}) is Dictionary else {})
+        "v24_loadout":
+            _online_feedback("تم تجهيز %s | الذخيرة: %s | الاحتياطي: %s" % [str(payload.get("weapon_id", "")), str(payload.get("ammo", 0)), str(payload.get("reserve_ammo", 0))])
+        "v24_reload":
+            _online_feedback("تم التلقيم | المخزن: %s | الاحتياطي: %s" % [str(payload.get("ammo", 0)), str(payload.get("reserve_ammo", 0))])
         "v23_faction_records": _show_army_records(payload)
         "v41_faction_service_points_ledger": _show_army_service_points(payload)
         "v23_police_equipment_catalog": _show_police_equipment(payload)
@@ -7594,10 +7598,35 @@ func _show_v68_faction_armory(payload: Dictionary) -> void:
     column.add_child(collect)
     _army_label(column, "الأسلحة المفتوحة حسب الرتبة")
     var unlocks: Array = payload.get("weapon_unlocks", []) if payload.get("weapon_unlocks", []) is Array else []
+    var weapon_map := {
+        "taser": "nonlethal",
+        "pistol_standard": "sidearm",
+        "smg_advanced": "smg",
+        "m4": "m4",
+        "akm": "akm",
+    }
     for item in unlocks:
         if item is Dictionary:
+            var armory_weapon_id := str(item.get("item_id", ""))
             var status := "مفتوح ومستلم" if bool(item.get("owned", false)) else ("مفتوح — اضغط جمع الكل" if bool(item.get("unlocked", false)) else "مقفل حتى الرتبة المطلوبة")
-            _army_label(column, "%s — %s" % [str(item.get("item_id", "—")), status])
+            _army_label(column, "%s — %s" % [armory_weapon_id, status])
+            var client_weapon_id := str(weapon_map.get(armory_weapon_id, ""))
+            if bool(item.get("unlocked", false)) and bool(item.get("owned", false)) and not client_weapon_id.is_empty():
+                var equip_button := Button.new()
+                equip_button.text = "تجهيز " + armory_weapon_id
+                var selected_weapon_id := client_weapon_id
+                equip_button.pressed.connect(func():
+                    var equip_error: Error = ApiClient.equip_v24_weapon(selected_weapon_id)
+                    if equip_error != OK: _set_status("تعذر تجهيز السلاح: " + str(equip_error))
+                )
+                column.add_child(equip_button)
+    var reload_button := Button.new()
+    reload_button.text = "إعادة تلقيم السلاح الحالي من الاحتياطي/مخزون الفصيل"
+    reload_button.pressed.connect(func():
+        var reload_error: Error = ApiClient.reload_v24_weapon()
+        if reload_error != OK: _set_status("تعذر إعادة التلقيم: " + str(reload_error))
+    )
+    column.add_child(reload_button)
     _army_label(column, "المخزون الفعلي")
     var assets: Array = payload.get("assets", []) if payload.get("assets", []) is Array else []
     for asset in assets:
