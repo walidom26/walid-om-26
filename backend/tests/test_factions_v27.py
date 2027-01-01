@@ -1,12 +1,12 @@
 """V27 faction facility and fleet authorization integration checks."""
-import os, tempfile
+import os, tempfile, time
 from pathlib import Path
 _tmp=tempfile.TemporaryDirectory()
 os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'factions.db')
 os.environ['JWT_SECRET']='test-only-faction-secret-000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining
+from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining, FactionPayrollProgress
 
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'faction@test.invalid','password':'FactionPass!123','display_name':'FactionTest'})
@@ -52,7 +52,7 @@ assert client.post('/v27/factions/vehicles/checkout',headers=h,json={'model_id':
 # A faction commander can manage only lower-ranked members while on duty.
 target_response=client.post('/auth/register',json={'email':'junior@test.invalid','password':'JuniorPass!123','display_name':'Junior'})
 assert target_response.status_code==200
-target_account_id=target_response.json()['account']['id'] if 'account' in target_response.json() else 2
+target_account_id=int(target_response.json()['account_id'])
 with SessionLocal() as db:
     leader=db.get(FactionMembership,account.id); leader.rank=11; leader.on_duty=True
     db.add(FactionMembership(account_id=target_account_id,faction_id='police',rank=1,on_duty=False))
@@ -62,11 +62,20 @@ with SessionLocal() as db:
 assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==410
 with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=12
+    # The promoted member must meet the server's XP and distinct rank-stage task gates.
+    db.add(FactionPayrollProgress(account_id=target_account_id,faction_id='police',xp=6000,updated_at=int(time.time())))
+    now=int(time.time())
+    for task_id,source in ((91001,'V103:دورية ميدانية'),(91002,'V103:تنظيم المرور'),(91003,'V103:دورية ميدانية')):
+        db.execute(text("""INSERT INTO v41_faction_service_point_ledger
+            (task_id,account_id,faction_id,points,source,created_at,rank_number)
+            VALUES(:task,:account,'police',20,:source,:now,0)"""),
+            {'task':task_id,'account':target_account_id,'source':source,'now':now})
     db.commit()
 assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==410
-assert client.post('/v42/factions/members/promote',headers=h,json={
-    'target_account_id':target_account_id,'reason':'Promotion after documented review'
-}).status_code==200
+promoted=client.post('/v42/factions/members/promote',headers=h,json={
+    'target_account_id':target_account_id,'reason':'Promotion after required XP and ordered task milestones'
+})
+assert promoted.status_code==200,promoted.text
 # Regression: a deputy cannot use the legacy endpoint to push rank 10 to 11.
 with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=13
