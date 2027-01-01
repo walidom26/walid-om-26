@@ -3,7 +3,7 @@ extends Node
 signal request_finished(operation: String, success: bool, payload: Dictionary)
 signal request_started(operation: String)
 signal live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String)
-signal live_player_vehicle_update(account_id: int, in_vehicle: bool, vehicle_id: int, model_id: String, color: String, position: Vector3, heading: float)
+signal live_player_vehicle_update(account_id: int, in_vehicle: bool, vehicle_id: int, model_id: String, color: String, position: Vector3, heading: float, speed_mps: float)
 signal live_player_avatar(account_id: int, avatar: Dictionary)
 signal world_connection_changed(connected: bool)
 signal admin_notification(action: String, reason: String, duration_seconds: int)
@@ -995,7 +995,8 @@ func _process(_delta: float) -> void:
                 str(parsed.get("vehicle_model_id", "")),
                 str(parsed.get("vehicle_color", "#20252b")),
                 world_position,
-                world_heading
+                world_heading,
+                float(parsed.get("vehicle_speed", 0.0))
             )
             if parsed.get("avatar", {}) is Dictionary:
                 live_player_avatar.emit(account_id, parsed.get("avatar", {}))
