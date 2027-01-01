@@ -1678,7 +1678,11 @@ def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends
 def my_vehicles(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     rows = db.scalars(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == account.id)).all()
     # School cars and transport-job fleet are temporary server equipment, never citizen inventory.
-    civilian_rows = [v for v in rows if not any(tag in (v.extras_json or "") for tag in ('"driving_school"', '"job_fleet"'))]
+    civilian_rows = [
+        v for v in rows
+        if v.model_id not in {"city_bus", "cargo_truck"}
+        and not any(tag in (v.extras_json or "") for tag in ('"driving_school"', '"job_fleet"'))
+    ]
     result = [vehicle_payload(v) for v in civilian_rows]
     owned_ids = {int(v.id) for v in rows}
     now = int(time.time())
