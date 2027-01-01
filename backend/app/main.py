@@ -3528,6 +3528,8 @@ def _auction_escrow_integrity_error(row: AuctionListing) -> Optional[str]:
 def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     if data.item_type=="vehicle":
         item=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.item_id).with_for_update())
+        if item:
+            _ensure_not_job_vehicle(item)
         if not item or item.owner_account_id!=account.id or not item.stored: raise HTTPException(404,"Stored owned vehicle not found")
         now=int(time.time()); ref=str(item.id)
         active=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==ref,AuctionListing.status=="open"))
@@ -3621,6 +3623,8 @@ def auction_buy_now(listing_id:int,account:Account=Depends(current_account),db:S
     auction_vehicle=None
     if row.item_type=="vehicle":
         auction_vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
+        if auction_vehicle:
+            _ensure_not_job_vehicle(auction_vehicle)
         if not auction_vehicle or auction_vehicle.owner_account_id!=row.seller_id or auction_vehicle.stored or auction_vehicle.lease_token or auction_vehicle.lease_until>now:
             raise HTTPException(409,"Auction vehicle is no longer safely listed by its seller")
     else:
@@ -4206,6 +4210,8 @@ def cancel_auction(listing_id:int,account:Account=Depends(current_account),db:Se
         db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Cancelled auction #{row.id}"))
     if row.item_type=="vehicle":
         vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
+        if vehicle:
+            _ensure_not_job_vehicle(vehicle)
         if vehicle and vehicle.owner_account_id==row.seller_id:
             vehicle.stored=True
             vehicle.locked=True
@@ -4488,6 +4494,7 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
     # Serialize service requests and lock both owned vehicle and wallet before calculating charges.
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before service")
     if row.stored: raise HTTPException(400,"Take the vehicle out of the garage first")
@@ -4673,6 +4680,7 @@ def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends
 def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     if int(row.owner_account_id) != int(account.id):
         if not data.lease_token or not authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()),account.server_id):
             raise HTTPException(403,"Only the legal owner or current delegated driver can change the vehicle lock")
@@ -4682,6 +4690,7 @@ def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Dep
 def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     if not row.stored: raise HTTPException(409,"Store the vehicle before customization")
     if not any([data.color,data.wheel_style,data.plate,data.extras is not None]): raise HTTPException(400,"No customization selected")
     extras_allowed={"spoiler","roof_rack","bullbar","lightbar","siren","taxi_sign","tow_hook"}
@@ -4704,6 +4713,7 @@ def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Accou
 def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     if not row.stored: raise HTTPException(409,"Store the vehicle before upgrading")
     fields={"engine":"engine_level","brakes":"brakes_level","suspension":"suspension_level","performance":"performance_level"}
     field=fields[data.upgrade]; level=int(getattr(row,field))
@@ -4719,6 +4729,7 @@ def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=D
 def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before insurance service")
     profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update()); now=int(time.time())
@@ -4742,6 +4753,7 @@ def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depend
     now=int(time.time())
     vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.vehicle_id).with_for_update())
     if not vehicle or vehicle.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(vehicle)
     if not vehicle.stored: raise HTTPException(409,"Store the vehicle before listing it")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
     auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(vehicle.id),AuctionListing.status=="open"))
@@ -4771,6 +4783,8 @@ def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_acco
     if not listing or listing.status!="open" or listing.expires_at<=now: raise HTTPException(404,"Used vehicle listing is no longer available")
     if listing.seller_id==account.id: raise HTTPException(400,"Cannot buy your own listing")
     vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==listing.vehicle_id).with_for_update())
+    if vehicle:
+        _ensure_not_job_vehicle(vehicle)
     seller_account=db.get(Account,listing.seller_id)
     if not seller_account or seller_account.server_id!=account.server_id: raise HTTPException(409,"Used-car listings are limited to the same server")
     seller=db.scalar(select(Profile).where(Profile.account_id==listing.seller_id).with_for_update())
@@ -4797,6 +4811,7 @@ def cancel_used_vehicle_listing(listing_id:int,account:Account=Depends(current_a
 def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     buyer_account=db.get(Account,data.buyer_account_id)
     if data.buyer_account_id==account.id or not buyer_account or buyer_account.server_id!=account.server_id: raise HTTPException(400,"Buyer must be a different account on the same server")
     if not row.stored: raise HTTPException(409,"Store the vehicle before sale")
@@ -4828,6 +4843,8 @@ def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_acco
         raise HTTPException(409,"Sale offer participants must belong to the same server")
     if offer.seller_confirmed and offer.buyer_confirmed:
         vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==offer.vehicle_id).with_for_update())
+        if vehicle:
+            _ensure_not_job_vehicle(vehicle)
         seller=db.scalar(select(Profile).where(Profile.account_id==offer.seller_id).with_for_update())
         buyer=db.scalar(select(Profile).where(Profile.account_id==offer.buyer_id).with_for_update())
         if not vehicle or vehicle.owner_account_id!=offer.seller_id or not vehicle.stored: raise HTTPException(409,"Vehicle ownership or storage changed")
