@@ -66,6 +66,7 @@ def register_v103(
     Profile,
     WalletTransaction,
     OwnedVehicle,
+    PlayerState,
     JobRun,
     vehicle_catalog,
 ):
@@ -98,7 +99,7 @@ def register_v103(
 
     def session_payload(row):
         stage = int(row["stage"])
-        next_checkpoint = DRIVING_ROUTE[stage] if stage < len(DRIVING_ROUTE) else None
+        next_checkpoint = DRIVING_ROUTE[stage] if row["status"] == "active" and stage < len(DRIVING_ROUTE) else None
         return {
             "session_id": int(row["id"]),
             "session_token": str(row["session_token"]),
@@ -219,7 +220,19 @@ def register_v103(
             raise HTTPException(409, "Your car driving licence is already active")
         current = latest_session(db, account)
         if current and current["status"] == "active" and int(current["expires_at"]) > now:
-            return {"success": True, **session_payload(current), "resumed": True}
+            current_vehicle = db.get(OwnedVehicle, int(current["vehicle_id"]))
+            vehicle_is_out = bool(current_vehicle and not current_vehicle.stored and int(current_vehicle.lease_until) > now)
+            return {"success": True, **session_payload(current), "resumed": True, "vehicle_is_out": vehicle_is_out}
+        player_state = db.get(PlayerState, account.id)
+        if not player_state:
+            raise HTTPException(409, "اتصل بعالم المدينة أولاً ثم توجه إلى مدرسة تعليم السياقة")
+        school_distance = ((float(player_state.x) - 320.0) ** 2 + (float(player_state.z) + 1350.0) ** 2) ** 0.5
+        if school_distance > 55.0:
+            raise HTTPException(409, detail={
+                "message": "توجه إلى مدخل مدرسة تعليم السياقة لبدء الحصة العملية.",
+                "school_position": {"x": 320.0, "z": -1350.0},
+                "distance_m": round(school_distance, 1),
+            })
         application = db.execute(text("""
             SELECT * FROM v28_license_applications
             WHERE account_id=:account AND license_type='car'
@@ -280,7 +293,8 @@ def register_v103(
             SELECT * FROM v103_driving_school_sessions WHERE id=:id
         """), {"id": int(result[0])}).mappings().first()
         return {"success": True, **session_payload(session), "resumed": False,
-                "vehicle_plate": vehicle.plate, "spawn_position": {"x": 320.0, "y": 0.55, "z": -1350.0}}
+                "vehicle_is_out": False, "vehicle_plate": vehicle.plate,
+                "spawn_position": {"x": 320.0, "y": 0.55, "z": -1350.0}}
 
     @app.post("/rp/driving-school/checkpoint")
     def driving_school_checkpoint(data: DrivingSchoolSessionIn, account=Depends(current_account), db=Depends(serialized_write_db_dep)):
