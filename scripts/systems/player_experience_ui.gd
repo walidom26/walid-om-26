@@ -1149,6 +1149,10 @@ func _open_phone_app(app: String) -> void:
         "civic":
             _message("السجل المدني ومدرسة القيادة: السيارات تتطلب رخصة سارية تُكتسب بعد جولة عملية ونقاط قيادة. الدراجات النارية لا تتطلب رخصة سيارة. الحافلات والشاحنات مخصصة لورديات النقل ولا تُباع للمواطنين.")
             _button("عرض بطاقة المواطن والرخص والتسجيلات", func(): ApiClient.fetch_v28_civic_identity(), true)
+            _button("فتح اختبار قواعد المرور — مراجعة اختيارية", func():
+                var exam_error := ApiClient.fetch_v28_license_questions()
+                if exam_error != OK: _message("تعذر تحميل أسئلة المراجعة: " + str(exam_error))
+            )
             _button("التسجيل في مدرسة تعليم السياقة — 500$ من البنك", func():
                 var e := ApiClient.enroll_driving_school()
                 _message("تعذر التسجيل: " + str(e) if e != OK else "أُرسل طلب التسجيل إلى مدرسة القيادة.")
