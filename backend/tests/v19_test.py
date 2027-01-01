@@ -40,6 +40,17 @@ bought=client.post('/vehicles/buy',headers=headers(seller_token),json={"item_id"
 assert bought.status_code==200,bought.text
 vehicle_id=bought.json()["vehicle_id"]
 assert len(client.get('/vehicles/mine',headers=headers(seller_token)).json())==1
+
+# Motorcycle dispatch is legal without a car-driving license.
+bike_purchase=client.post('/vehicles/buy',headers=headers(buyer_token),json={"item_id":"scooter_motorcycle"})
+assert bike_purchase.status_code==200,bike_purchase.text
+bike_id=bike_purchase.json()["vehicle_id"]
+bike_spawn=client.post(f'/vehicles/{bike_id}/spawn',headers=headers(buyer_token))
+assert bike_spawn.status_code==200,bike_spawn.text
+assert bike_spawn.json()["vehicle"]["model_id"]=="scooter_motorcycle"
+bike_store=client.post(f'/vehicles/{bike_id}/store',headers=headers(buyer_token),json={"lease_token":bike_spawn.json()["lease_token"]})
+assert bike_store.status_code==200,bike_store.text
+
 assert client.patch(f'/vehicles/{vehicle_id}/garage?stored=false',headers=headers(seller_token)).status_code==409
 assert client.patch(f'/vehicles/{vehicle_id}/garage?stored=true',headers=headers(seller_token)).status_code==409
 assert client.post(f'/vehicles/{vehicle_id}/spawn',headers=headers(outsider_token)).status_code==404
