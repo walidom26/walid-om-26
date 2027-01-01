@@ -58,6 +58,30 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if not g: raise HTTPException(403, "Gang membership required")
         if ranks and g["rank"] not in ranks: raise HTTPException(403, "Gang rank required")
         return g
+    def require_combat_range(account, target_id, weapon_id):
+        main_module = __import__('app.main', fromlist=['live_world', '_v22_current_world_position'])
+        world = main_module.live_world
+        actor_session = world.by_account.get(account.id)
+        target_session = world.by_account.get(int(target_id))
+        if not actor_session or not target_session or actor_session[0] != target_session[0]:
+            raise HTTPException(409, "يجب أن يكون اللاعبان متصلين بالعالم نفسه قبل القتال")
+        actor_position = main_module._v22_current_world_position(account.id)
+        target_position = main_module._v22_current_world_position(int(target_id))
+        if not actor_position or not target_position:
+            raise HTTPException(409, "موقع قتالي حديث من خادم العالم مطلوب")
+        distance = math.hypot(
+            float(actor_position["x"]) - float(target_position["x"]),
+            float(actor_position["z"]) - float(target_position["z"]),
+        )
+        max_range = {"sidearm": 45.0, "smg": 60.0, "nonlethal": 18.0}[weapon_id]
+        if distance > max_range:
+            raise HTTPException(409, detail={
+                "message": "الهدف خارج مدى السلاح الفعلي.",
+                "distance_m": round(distance, 1),
+                "max_range_m": max_range,
+            })
+        return distance
+
     def require_weapon_authority(db, account, weapon_id):
         # Non-lethal training equipment is available without a civilian permit.
         if weapon_id == "nonlethal":
@@ -176,13 +200,14 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if not loadout_row:
             raise HTTPException(409, "No authorized weapon loadout")
         require_weapon_authority(db, account, str(loadout_row["weapon_id"]))
+        combat_distance = require_combat_range(account, data.target_id, str(loadout_row["weapon_id"]))
         medical_model = __import__('app.main',fromlist=['MedicalState']).MedicalState
         actor_medical = db.get(medical_model, account.id)
         if actor_medical and actor_medical.is_down:
             raise HTTPException(409, "لا يمكنك التصويب أثناء حالة السقوط الطبي")
         db.add(__import__('app.main',fromlist=['ZoneSecurityLog']).ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_id,action="v24_"+data.action,decision="logged",reason="server combat intent"))
         db.commit()
-        return {"authorized":True,"action":data.action,"weapon_id":str(loadout_row["weapon_id"]),"anti_cheat":"server_logged"}
+        return {"authorized":True,"action":data.action,"weapon_id":str(loadout_row["weapon_id"]),"distance_m":round(combat_distance,1),"anti_cheat":"server_logged"}
     @router.post("/combat/fire")
     def fire(data:DamageIn,account=Depends(current_account),db=Depends(db_dep)):
         require_weapon_authority(db, account, data.weapon_id)
@@ -194,6 +219,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         loadout_row=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
         if not loadout_row or loadout_row["weapon_id"]!=data.weapon_id or int(loadout_row["ammo"])<1:
             raise HTTPException(409,"No authorized ammo or loadout")
+        combat_distance = require_combat_range(account, data.target_id, data.weapon_id)
         medical_model = __import__('app.main',fromlist=['MedicalState']).MedicalState
         actor_medical = db.get(medical_model, account.id)
         if actor_medical and actor_medical.is_down:
@@ -225,7 +251,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         db.commit()
         return {"damage":amount,"ammo":int(consumed[0]),"target_id":data.target_id,
                 "target_health":int(target_medical.health),"target_is_down":bool(target_medical.is_down),
-                "clamped":amount!=data.amount}
+                "distance_m":round(combat_distance,1),"clamped":amount!=data.amount}
     @router.post("/combat/reload")
     def reload(account=Depends(current_account),db=Depends(db_dep)):
         loadout_row=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
