@@ -6255,7 +6255,13 @@ func _process(delta: float) -> void:
             var local_animation_state := "cuffed" if is_handcuffed else (active_emote_state if active_emote_remaining > 0.0 else locomotion_state)
             ApiClient.send_world_input(Vector2.ZERO if is_handcuffed else move_input, false if is_handcuffed else run_held, local_animation_state)
         else:
-            ApiClient.send_world_position(sync_target.global_position, sync_target.rotation.y)
+            var vehicle_speed_mps := absf(float(vehicle.get("speed")))
+            if active_server_vehicle_id > 0 and not active_vehicle_lease_token.is_empty():
+                ApiClient.send_world_position(sync_target.global_position, sync_target.rotation.y,
+                    active_server_vehicle_id, active_vehicle_lease_token, "", vehicle_speed_mps)
+            elif not active_faction_lease_token.is_empty():
+                ApiClient.send_world_position(sync_target.global_position, sync_target.rotation.y,
+                    0, "", active_faction_lease_token, vehicle_speed_mps)
     _update_remote_players(delta)
     var character_visual := player.get_node_or_null("CharacterVisual")
     if character_visual and character_visual.has_method("set_motion"):
