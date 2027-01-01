@@ -546,6 +546,15 @@ class MedicalState(Base):
     is_down: Mapped[bool] = mapped_column(default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+class MedicalDownTimer(Base):
+    """Server-owned 40-second rescue window for a downed player."""
+    __tablename__ = "medical_down_timers"
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    downed_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    death_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    ems_called_at: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    state: Mapped[str] = mapped_column(String(16), default="waiting")
+
 class TrafficFine(Base):
     __tablename__ = "traffic_fines"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -5225,15 +5234,28 @@ class HealIn(BaseModel):
 
 @app.get("/medical/status")
 def medical_status(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    # Status is a read-only endpoint; absent rows represent a healthy player.
     row = db.get(MedicalState, account.id)
     if not row:
-        return {"health": 100, "is_down": False}
-    return {"health": row.health, "is_down": row.is_down}
+        return {"health": 100, "is_down": False, "is_dead": False,
+                "remaining_seconds": 0, "ems_called": False}
+    timer = db.get(MedicalDownTimer, account.id)
+    now_ts = int(time.time())
+    if row.is_down and timer and timer.state == "waiting" and now_ts >= timer.death_at:
+        timer.state = "dead"
+        row.is_down = False
+        row.health = 0
+        row.updated_at = datetime.now(timezone.utc)
+        db.commit()
+    dead = bool(timer and timer.state == "dead")
+    remaining = max(0, timer.death_at - now_ts) if row.is_down and timer and timer.state == "waiting" else 0
+    return {"health": row.health, "is_down": row.is_down, "is_dead": dead,
+            "remaining_seconds": remaining,
+            "death_at": timer.death_at if timer else None,
+            "ems_called": bool(timer and timer.ems_called_at),
+            "state": timer.state if timer else "stable"}
 
 @app.post("/medical/damage")
 def medical_damage(amount: int = 10, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    # Serialize first-time row creation and simultaneous damage updates.
     if amount < 1 or amount > 50:
         raise HTTPException(400, "Damage must be between 1 and 50")
     db.scalar(select(Account).where(Account.id == account.id).with_for_update())
@@ -5246,8 +5268,55 @@ def medical_damage(amount: int = 10, account: Account = Depends(current_account)
     row.health = max(0, row.health - amount)
     row.is_down = row.health == 0
     row.updated_at = datetime.now(timezone.utc)
+    if row.is_down:
+        now_ts = int(time.time())
+        timer = db.get(MedicalDownTimer, account.id)
+        if timer is None:
+            timer = MedicalDownTimer(account_id=account.id, downed_at=now_ts,
+                                     death_at=now_ts + 40, state="waiting")
+            db.add(timer)
+        else:
+            timer.downed_at = now_ts
+            timer.death_at = now_ts + 40
+            timer.ems_called_at = None
+            timer.state = "waiting"
     db.commit()
-    return {"health": row.health, "is_down": row.is_down}
+    return {"health": row.health, "is_down": row.is_down,
+            "remaining_seconds": 40 if row.is_down else 0}
+
+@app.post("/medical/call-ems")
+def medical_call_ems(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    row = db.get(MedicalState, account.id)
+    timer = db.get(MedicalDownTimer, account.id)
+    now_ts = int(time.time())
+    if not row or not row.is_down or not timer or timer.state != "waiting" or now_ts >= timer.death_at:
+        raise HTTPException(409, "لا يوجد نداء إسعاف نشط لهذه الحالة")
+    if timer.ems_called_at:
+        return {"success": True, "already_called": True, "remaining_seconds": max(0, timer.death_at-now_ts)}
+    timer.ems_called_at = now_ts
+    db.commit()
+    # The existing emergency incident inbox is used by on-duty EMS units.
+    incident = create_rp_emergency_incident_for_account(
+        db, account, "ems", "medical",
+        "لاعب ساقط — يحتاج إنعاشًا عاجلًا. الحساب #%s" % account.id
+    )
+    return {"success": True, "already_called": False, "incident_id": incident["id"],
+            "remaining_seconds": max(0, timer.death_at-now_ts)}
+
+@app.post("/medical/choose-death")
+def medical_choose_death(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    row = db.get(MedicalState, account.id)
+    timer = db.get(MedicalDownTimer, account.id)
+    if not row or not row.is_down or not timer or timer.state != "waiting":
+        raise HTTPException(409, "لا يمكنك اختيار الموت خارج حالة السقوط")
+    timer.state = "dead"
+    row.is_down = False
+    row.health = 0
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"success": True, "is_dead": True, "respawn_required": True}
 
 @app.post("/medical/hospital")
 def hospital_treatment(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
@@ -5283,9 +5352,14 @@ def revive_player(data: HealIn, actor: Account = Depends(current_account), db: S
     row = db.scalar(select(MedicalState).where(MedicalState.account_id == target.id).with_for_update())
     if not row or not row.is_down:
         raise HTTPException(409, "Player is not down and does not need revival")
+    timer = db.get(MedicalDownTimer, target.id)
+    if timer and timer.state != "waiting":
+        raise HTTPException(409, "انتهت مهلة إنقاذ اللاعب")
     row.health = 50
     row.is_down = False
     row.updated_at = datetime.now(timezone.utc)
+    if timer:
+        timer.state = "revived"
     db.add(AdminAudit(actor_account_id=actor.id, target_account_id=target.id, action="medical_revive", reason="EMS revive"))
     db.commit()
     return {"success": True, "target_account_id": target.id, "health": 50}
