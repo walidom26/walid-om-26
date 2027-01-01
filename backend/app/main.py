@@ -4499,6 +4499,13 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     if not row: raise HTTPException(404,"Owned vehicle not found")
     now=int(time.time())
     is_owner = int(row.owner_account_id) == int(account.id)
+    booking = None
+    if not is_owner:
+        booking = find_handover_booking(db, vehicle_id, account.id, row.owner_account_id, now, account.server_id)
+        if not booking:
+            raise HTTPException(404,"Vehicle owner-confirmed gang dispatch authorization not found")
+        if not row.stored:
+            raise HTTPException(409,"Vehicle is already outside its garage")
     extras = row.extras_json or "[]"
     is_training_vehicle = '"driving_school"' in extras
     is_job_fleet_vehicle = '"job_fleet"' in extras
@@ -4539,13 +4546,6 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         """), {"account": account.id, "now": now}).first()
         if not licence:
             raise HTTPException(403, "يلزم الحصول على رخصة قيادة سيارة من مدرسة السياقة أولاً")
-    booking = None
-    if not is_owner:
-        booking = find_handover_booking(db, vehicle_id, account.id, row.owner_account_id, now, account.server_id)
-        if not booking:
-            raise HTTPException(404,"Vehicle owner-confirmed gang dispatch authorization not found")
-        if not row.stored:
-            raise HTTPException(409,"Vehicle is already outside its garage")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
     active_market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
