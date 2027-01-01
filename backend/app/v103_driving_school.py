@@ -403,7 +403,7 @@ def register_v103(
         """), {"now": now, "id": data.session_id})
         store_training_vehicle(db, int(session["vehicle_id"]), account.id)
         db.commit()
-        return {"success": True, "status": "cancelled", "next_checkpoint": None}
+        return {"success": True, "status": "cancelled", "vehicle_id": int(session["vehicle_id"]), "next_checkpoint": None}
 
     @app.post("/rp/job-fleet/dispatch")
     def dispatch_job_fleet(account=Depends(current_account), db=Depends(serialized_write_db_dep)):
