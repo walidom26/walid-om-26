@@ -425,7 +425,7 @@ assert not ({"police_sedan", "army_transport", "guard_suv", "ems_van", "mechanic
 print("PASS: dealership inventories contain no duplicates or faction fleet vehicles")
 job_only_vehicle_rows = {
     match.group(1): (int(match.group(2)), match.group(3))
-    for match in re.finditer(r'(?m)^\\s*"([^"]+)":\\s*\\{"name":.*?"price":(\\d+)([^}]*)\\}', vehicle_catalog_block)
+    for match in re.finditer(r'(?m)^\s*"([^"]+)":\s*\{"name":.*?"price":(\d+)([^}]*)\}', vehicle_catalog_block)
 }
 for model_id in ("city_bus", "cargo_truck"):
     assert job_only_vehicle_rows[model_id][0] == 0, f"{model_id} must not be sold to civilians"
