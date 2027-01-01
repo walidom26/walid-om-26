@@ -273,8 +273,8 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         license_records = [{"id": x.id, "type": x.license_type, "status": x.status,
                             "issued_at": int(x.created_at.timestamp()) if x.created_at else 0,
                             "expires_at": 0} for x in licenses]
-        v28_rows = db.execute(text("SELECT id,license_type,status,applied_at,expires_at FROM v28_license_applications WHERE account_id=:a ORDER BY id DESC"),
-                              {"a": account_id}).mappings().all()
+        v28_rows = db.execute(text("SELECT id,license_type,status,applied_at,expires_at FROM v28_license_applications WHERE account_id=:a AND server_id=:s ORDER BY id DESC"),
+                              {"a": account_id, "s": str(server_id or "")}).mappings().all()
         license_records.extend([{"id": row["id"], "type": row["license_type"],
                                  "status": "expired" if int(row["expires_at"] or 0) > 0 and int(row["expires_at"] or 0) <= now else row["status"],
                                  "issued_at": row["applied_at"], "expires_at": row["expires_at"]}
