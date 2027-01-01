@@ -509,6 +509,14 @@ func fetch_v68_faction_armory() -> Error:
 func collect_all_v68_faction_armory() -> Error:
     return _send("v68_faction_armory_collect_all", "/factions/armory/collect-all", HTTPClient.METHOD_POST, {}, true)
 
+func equip_v24_weapon(weapon_id: String) -> Error:
+    if not weapon_id in ["sidearm", "smg", "nonlethal", "m4", "akm"]:
+        return ERR_INVALID_PARAMETER
+    return _send("v24_loadout", "/v24/combat/loadout", HTTPClient.METHOD_PUT, {"weapon_id": weapon_id}, true)
+
+func reload_v24_weapon() -> Error:
+    return _send("v24_reload", "/v24/combat/reload", HTTPClient.METHOD_POST, {}, true)
+
 func fetch_v23_guard_headquarters() -> Error:
     return _send("v23_guard_hq", "/v23/guard/headquarters", HTTPClient.METHOD_GET, {}, true)
 
