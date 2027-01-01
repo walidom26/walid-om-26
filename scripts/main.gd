@@ -460,13 +460,15 @@ func _create_city_entry_markers() -> void:
             color = Color("#54D6A0")
         if category == "driving_school":
             color = Color("#20C7B5")
+        elif category == "weapon_training_range":
+            color = Color("#D4AF37")
         elif category == "beauty_clinic":
             color = Color("#B89CFF")
         elif category == "barber_shop":
             color = Color("#E4B59B")
         var venue_action := "wardrobe_store" if category == "clothing_shop" else ("appearance_clinic" if category == "beauty_clinic" else ("barber_shop" if category == "barber_shop" else "landmark_entry"))
-        var marker_prefix := "تعليم • " if category == "driving_school" else ("تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • ")))
-        var marker_icon := "D" if category == "driving_school" else ("W" if category == "clothing_shop" else ("C" if category == "beauty_clinic" else ("B" if category == "barber_shop" else "E")))
+        var marker_prefix := "تدريب • " if category == "weapon_training_range" else ("تعليم • " if category == "driving_school" else ("تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • "))))
+        var marker_icon := "S" if category == "weapon_training_range" else ("D" if category == "driving_school" else ("W" if category == "clothing_shop" else ("C" if category == "beauty_clinic" else ("B" if category == "barber_shop" else "E"))))
         var marker := _create_city_marker("CityEntry_" + venue_id, marker_prefix + title,
             venue_action, entry, {"name":title,"role":role,"position":entry,"venue_id":venue_id,"category":category},
             color, marker_icon, false, 4.8)
