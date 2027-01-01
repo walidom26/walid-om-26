@@ -81,7 +81,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     class ConfiscateIn(BaseModel): target_id:int=Field(gt=0); item_id:str=Field(min_length=2,max_length=48); quantity:int=Field(gt=0,le=1000); reason:str=Field(min_length=5,max_length=240)
     class LoadoutIn(BaseModel): weapon_id:str=Field(pattern="^(sidearm|smg|nonlethal)$"); ammo:int=Field(default=12,ge=0,le=30); reserve_ammo:int=Field(default=48,ge=0,le=120)
     class AimIn(BaseModel): target_id:int=Field(gt=0); action:str=Field(pattern="^(aim|fire)$")
-    class DamageIn(BaseModel): target_id:int=Field(gt=0); amount:int=Field(gt=0,le=200); weapon_id:str=Field(default="sidearm",max_length=40)
+    class DamageIn(BaseModel): target_id:int=Field(gt=0); amount:int=Field(gt=0,le=200); weapon_id:str=Field(default="sidearm",pattern="^(sidearm|smg|nonlethal)$")
     class ReviveIn(BaseModel): target_id:int=Field(gt=0)
     class RoleIn(BaseModel): account_id:int=Field(gt=0); role:str=Field(pattern="^(judge|lawyer)$"); license_no:str=Field(min_length=3,max_length=48)
     class CourtFileIn(BaseModel): defendant_id:int=Field(gt=0); charge:str=Field(min_length=3,max_length=160); details:str=Field(min_length=5,max_length=2000)
