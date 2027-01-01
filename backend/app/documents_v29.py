@@ -41,14 +41,14 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
 
     class RequestIn(BaseModel):
         target_account_id: int = Field(gt=0)
-        document_type: str = Field(pattern="^(identity|driving_license|vehicle_specs|work_record|property_ownership)$")
+        document_type: str = Field(pattern="^(identity|driving_license|weapon_permit|vehicle_specs|work_record|property_ownership)$")
         vehicle_id: int | None = Field(default=None, gt=0)
 
     class DecisionIn(BaseModel):
         decision: str = Field(pattern="^(approve|reject)$")
 
     class PresentIn(BaseModel):
-        document_type: str = Field(pattern="^(identity|driving_license|vehicle_specs|work_record|property_ownership)$")
+        document_type: str = Field(pattern="^(identity|driving_license|weapon_permit|vehicle_specs|work_record|property_ownership)$")
         vehicle_id: int | None = Field(default=None, gt=0)
 
     class ResignIn(BaseModel):
@@ -277,6 +277,8 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         license_records.extend([{"id": row["id"], "type": row["license_type"], "status": row["status"],
                                  "issued_at": row["applied_at"], "expires_at": row["expires_at"]}
                                 for row in v28_rows])
+        weapon_row = db.execute(text("""SELECT id,status,issued_at,expires_at FROM v97_weapon_permits
+            WHERE account_id=:a ORDER BY id DESC LIMIT 1"""), {"a": account_id}).mappings().first()
         documents = {
             "identity": {"full_name": profile.display_name, "age": None,
                          "identity_number": f"ID-{account_id:08d}", "player_id": account_id,
@@ -284,6 +286,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                          "faction_id": member.faction_id if member else None,
                          "gang_id": None, "violations": {"misdemeanors": None, "violations": None, "felonies": None}},
             "driving_license": license_records,
+            "weapon_permit": dict(weapon_row) if weapon_row else {"status": "missing", "expires_at": 0},
             "permissions": {"can_request_documents": bool(member and member.faction_id in FACTIONS and member.on_duty and member.rank >= 1)},
             "ownership": _ownership(db, account_id)
         }
@@ -303,6 +306,8 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             return {"identity": wallet["identity"]}
         if document_type == "driving_license":
             return {"driving_license": wallet["driving_license"]}
+        if document_type == "weapon_permit":
+            return {"weapon_permit": wallet["weapon_permit"]}
         if document_type == "work_record":
             if "work_record" not in wallet:
                 raise HTTPException(404, "لا يوجد سجل خدمة فصائل لهذا اللاعب")
