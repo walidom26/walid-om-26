@@ -32,6 +32,12 @@ assert "data.target_index == expected_target" in service
 assert "require_range_presence(db, account, max_distance=105.0)" in service
 assert "365 * 86400" in service
 assert "'weapon_range_pass'" in service
+combat = (ROOT / "backend/app/v24_systems.py").read_text(encoding="utf-8")
+assert "def require_weapon_authority(db, account, weapon_id):" in combat
+assert "SELECT id FROM v104_weapon_permits" in combat
+assert "require_weapon_authority(db, account, data.weapon_id)" in combat
+assert '"sidearm": 20, "smg": 12, "nonlethal": 5' in combat
+assert "Target not found on this server" in combat
 assert "PlayerLicense" in service
 
 assert "from app.v104_weapon_range import register_v104" in backend
