@@ -6332,7 +6332,7 @@ func _on_live_player_update(account_id: int, position: Vector3, heading: float, 
             remote.set_meta("remote_animation_state", animation_state)
 
 func _on_live_player_vehicle_update(account_id: int, in_vehicle: bool, vehicle_id: int,
-        model_id: String, color: String, position: Vector3, heading: float) -> void:
+        model_id: String, color: String, position: Vector3, heading: float, speed_mps: float) -> void:
     if account_id <= 0 or account_id == ApiClient.current_account_id:
         return
     _on_live_player_update(account_id, position, heading, "")
@@ -6372,6 +6372,7 @@ func _on_live_player_vehicle_update(account_id: int, in_vehicle: bool, vehicle_i
     remote_vehicle.set_meta("remote_target_position", position)
     remote_vehicle.set_meta("remote_target_heading", heading)
     remote_vehicle.set_meta("remote_vehicle_id", vehicle_id)
+    remote_vehicle.set_meta("remote_target_speed", speed_mps)
     remote_vehicle.set_meta("remote_last_update", Time.get_ticks_msec() / 1000.0)
 
 
@@ -6452,6 +6453,9 @@ func _update_remote_players(delta: float) -> void:
             )
         remote_vehicle.rotation.y = lerp_angle(
             remote_vehicle.rotation.y, vehicle_heading, 1.0 - exp(-delta / 0.085)
+        )
+        VEHICLE_VISUAL_FACTORY.update_wheel_motion(
+            remote_vehicle, float(remote_vehicle.get_meta("remote_target_speed", 0.0)), 0.0, delta
         )
     for account_id in remote_players.keys():
         var remote: Node3D = remote_players[account_id]
