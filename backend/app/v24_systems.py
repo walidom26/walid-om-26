@@ -185,10 +185,28 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         magazine_capacity = {"sidearm": 12, "smg": 30, "nonlethal": 6}[data.weapon_id]
         if data.ammo > magazine_capacity or data.reserve_ammo > magazine_capacity * 4:
             raise HTTPException(422, "كمية الذخيرة تتجاوز سعة مخزن السلاح")
-        db.execute(text("INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at) VALUES(:a,:w,:m,:r,:t) ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"), {'a': account.id, 'w': data.weapon_id, 'm': data.ammo, 'r': data.reserve_ammo, 't': now()})
+        existing = one(db, "SELECT * FROM v24_loadouts WHERE account_id=:a", a=account.id)
+        if existing:
+            if str(existing["weapon_id"]) != data.weapon_id:
+                raise HTTPException(409, "أفرغ السلاح الحالي وأعده إلى المستودع قبل اختيار سلاح آخر")
+            # Repeated loadout requests never refill ammunition; only the first
+            # server-issued starter loadout receives a fixed, bounded reserve.
+            db.execute(text("UPDATE v24_loadouts SET updated_at=:t WHERE account_id=:a"),
+                {"t": now(), "a": account.id})
+            ammo = int(existing["ammo"])
+            reserve_ammo = int(existing["reserve_ammo"])
+        else:
+            ammo = min(12, magazine_capacity)
+            reserve_ammo = min(48, magazine_capacity * 4)
+            db.execute(text("""INSERT INTO v24_loadouts
+                (account_id,weapon_id,ammo,reserve_ammo,updated_at)
+                VALUES(:a,:w,:m,:r,:t)"""),
+                {"a": account.id, "w": data.weapon_id, "m": ammo,
+                 "r": reserve_ammo, "t": now()})
         audit(db,account.id,"combat.loadout",None,data.weapon_id)
         db.commit()
-        return {"weapon_id":data.weapon_id,"ammo":data.ammo,"reserve_ammo":data.reserve_ammo}
+        return {"weapon_id":data.weapon_id,"ammo":ammo,"reserve_ammo":reserve_ammo,
+                "ammunition_source":"server_issued_initial_loadout"}
     @router.post("/combat/aim")
     def aim(data:AimIn,account=Depends(current_account),db=Depends(db_dep)):
         if data.target_id == account.id:
@@ -260,13 +278,23 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         weapon_id = str(loadout_row["weapon_id"])
         require_weapon_authority(db, account, weapon_id)
         capacity = {"sidearm": 12, "smg": 30, "nonlethal": 6}[weapon_id]
-        need = max(0, capacity-int(loadout_row["ammo"]))
-        moved = min(need, int(loadout_row["reserve_ammo"]))
-        db.execute(text("UPDATE v24_loadouts SET ammo=ammo+:m,reserve_ammo=reserve_ammo-:m,updated_at=:t WHERE account_id=:a"),
-            {'m': moved, 't': now(), 'a': account.id})
-        audit(db,account.id,"combat.reload")
+        moved_expr = """CASE
+            WHEN ammo >= :capacity OR reserve_ammo <= 0 THEN 0
+            WHEN reserve_ammo < (:capacity - ammo) THEN reserve_ammo
+            ELSE (:capacity - ammo) END"""
+        result = db.execute(text(f"""UPDATE v24_loadouts
+            SET ammo=ammo+({moved_expr}),
+                reserve_ammo=reserve_ammo-({moved_expr}),
+                updated_at=:t
+            WHERE account_id=:a AND weapon_id=:w
+            RETURNING ammo,reserve_ammo"""),
+            {"capacity": capacity, "t": now(), "a": account.id, "w": weapon_id}).first()
+        if not result:
+            db.rollback()
+            raise HTTPException(409, "Loadout changed; retry the reload")
+        audit(db,account.id,"combat.reload",None,weapon_id)
         db.commit()
-        return {"ammo":int(loadout_row["ammo"])+moved,"reserve_ammo":int(loadout_row["reserve_ammo"])-moved}
+        return {"ammo":int(result[0]),"reserve_ammo":int(result[1])}
     @router.post("/combat/revive")
     def revive(data:ReviveIn,account=Depends(current_account),db=Depends(db_dep)):
         if not is_staff(db,account.id,"judge") and not gang_for(db,account.id): raise HTTPException(403,"EMS or authorized staff required")
