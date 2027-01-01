@@ -282,7 +282,10 @@
       "price": 90000,
       "seats": 28,
       "max_speed_mps": 28,
-      "faction": null
+      "faction": null,
+      "job_only": true,
+      "required_job": "bus_driver",
+      "available_to_players": false
     },
     {
       "id": "cargo_truck",
@@ -291,7 +294,10 @@
       "price": 110000,
       "seats": 3,
       "max_speed_mps": 32,
-      "faction": null
+      "faction": null,
+      "job_only": true,
+      "required_job": "trucker",
+      "available_to_players": false
     },
     {
       "id": "police_sedan",
