@@ -7045,6 +7045,22 @@ register_v56_weekly_race(app)
 from app.v57_economy_and_race_prizes import register_v57_economy
 register_v57_economy(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)
 
+# V57 Championship: persistent twice-weekly elimination rounds and server-observed finish order.
+from app.v57_championship_service import register_v57_championship
+register_v57_championship(app, {
+    "Base": Base,
+    "engine": engine,
+    "Account": Account,
+    "Profile": Profile,
+    "WalletTransaction": WalletTransaction,
+    "OwnedVehicle": OwnedVehicle,
+    "current_account": current_account,
+    "admin_account": admin_account,
+    "db_dep": db_dep,
+    "serialized_write_db_dep": serialized_write_db_dep,
+    "server_position": _v22_current_world_position,
+})
+
 
 # Ported V51/V52 and V54-V57 server-authoritative systems from the legacy foundation PR.
 from app.v51_activity_board import register_v51_activity_board
