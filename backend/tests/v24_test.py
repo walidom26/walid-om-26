@@ -58,8 +58,12 @@ assert wallet.status_code==200 and wallet.json()['documents']['weapon_permit']['
 present=c.post('/v29/documents/present',headers=member,json={'document_type':'weapon_permit'})
 assert present.status_code==200 and present.json()['document']['weapon_permit']['active'] is True,present.text
 assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
+# Aim and firing both require an actual authorized loadout.
+assert c.post('/v24/combat/aim',headers=h(target['access_token']),
+    json={'target_id':b['account_id'],'action':'fire'}).status_code==409
 fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100})
-assert fire.status_code==200 and fire.json()['damage']==20 and fire.json()['clamped'] is True,fire.text
+assert fire.status_code==200 and fire.json()['damage']==20 and fire.json()['target_health']==80 and fire.json()['target_is_down'] is False and fire.json()['clamped'] is True,fire.text
+assert c.get('/medical/status',headers=h(target['access_token'])).json()=={'health':80,'is_down':False}
 assert c.post('/v24/combat/reload',headers=member).status_code==200
 # The server stops reloads after the permit expires; non-lethal tools remain available.
 with SessionLocal() as db:
@@ -72,7 +76,25 @@ assert expired_wallet.status_code==200 and expired_wallet.json()['documents']['w
 assert expired_wallet.json()['documents']['weapon_permit']['status']=='expired'
 assert c.put('/v24/combat/loadout',headers=h(target['access_token']),json={'weapon_id':'nonlethal','ammo':6,'reserve_ammo':24}).status_code==200
 nonlethal=c.post('/v24/combat/fire',headers=h(target['access_token']),json={'target_id':b['account_id'],'weapon_id':'nonlethal','amount':100})
-assert nonlethal.status_code==200 and nonlethal.json()['damage']==5 and nonlethal.json()['clamped'] is True,nonlethal.text
+assert nonlethal.status_code==200 and nonlethal.json()['damage']==5 and nonlethal.json()['target_health']==95 and nonlethal.json()['clamped'] is True,nonlethal.text
+# A non-lethal weapon still uses the same medical state, but a downed actor
+# cannot continue fighting and a downed target cannot be damaged again.
+with SessionLocal() as db:
+    db.execute(text('UPDATE v104_weapon_permits SET expires_at=:future WHERE account_id=:a'),
+        {'future':int(time.time())+365*86400,'a':b['account_id']})
+    db.commit()
+downing_results=[]
+for index in range(4):
+    hit=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100})
+    assert hit.status_code==200,hit.text
+    downing_results.append(hit.json())
+assert downing_results[-1]['target_health']==0 and downing_results[-1]['target_is_down'] is True
+assert c.get('/medical/status',headers=h(target['access_token'])).json()=={'health':0,'is_down':True}
+assert c.post('/v24/combat/aim',headers=h(target['access_token']),
+    json={'target_id':b['account_id'],'action':'aim'}).status_code==409
+downed_target_fire=c.post('/v24/combat/fire',headers=h(target['access_token']),
+    json={'target_id':b['account_id'],'weapon_id':'nonlethal','amount':5})
+assert downed_target_fire.status_code==409,downed_target_fire.text
 assert c.post('/v24/court/roles',headers=ah,json={'account_id':judge['account_id'],'role':'judge','license_no':'J-V24-1'}).status_code==200
 case=c.post('/v24/court/cases',headers=leader,json={'defendant_id':target['account_id'],'charge':'V24 RP charge','details':'قضية اختبار'}); assert case.status_code==200,case.text
 cid=case.json()['case_id']
