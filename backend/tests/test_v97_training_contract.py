@@ -55,6 +55,7 @@ def test_v97_training_progress_updates_are_compare_and_set_protected():
     assert "AND step_index=:previous" in training
     assert "AND hit_targets=:previous_hits" in training
     assert "if changed.rowcount != 1:" in training
+    assert "expected_leg_seconds = max(8, int(_distance(previous_checkpoint, DRIVING_CHECKPOINTS[data.checkpoint_index]) / 24.0))" in training
 
 
 def test_weapon_permit_is_part_of_official_v29_document_wallet():
@@ -88,4 +89,6 @@ def test_v97_world_sites_match_server_course_markers_and_targets():
     dashboard = read("scripts/systems/v97_training_dashboard.gd")
     assert "signal route_waypoint_requested" in dashboard
     assert "_set_route_waypoint(payload.get(\"next_checkpoint\", {}))" in dashboard
+    assert '_set_route_waypoint(active_session.get("next_checkpoint", {}))' in dashboard
+    assert 'item["next_checkpoint"]' in training
     assert 'connect("route_waypoint_requested", _on_live_event_waypoint_requested)' in main
