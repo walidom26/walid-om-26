@@ -3,7 +3,7 @@ fd, dbpath = tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL'] = 'sqlite:///' + dbpath
 os.environ['JWT_SECRET'] = 'test-secret-v22-only'
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal, Account, Profile, JobRun, V22EconomyAudit, live_world
+from app.main import app, SessionLocal, Account, Profile, JobRun, PlayerState, OwnedVehicle, V22EconomyAudit, live_world
 c=TestClient(app)
 def register(email,name):
  r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text
@@ -120,6 +120,64 @@ with SessionLocal() as db:
 assert c.get('/v22/properties/commercial/catalog',headers=h(b)).json()[0]['available'] is True
 commercial=c.post('/v22/properties/commercial/buy',headers=h(b),json={'site_key':'market_stall','idempotency_key':'v22-commercial-buy-0001'}); assert commercial.status_code==200,commercial.text
 assert c.post('/v22/properties/commercial/buy',headers=h(a),json={'site_key':'market_stall','idempotency_key':'v22-commercial-buy-0002'}).status_code==409
+# Government buses and trucks are temporary custody, never personal ownership.
+fleet_token, fleet_account_id = register('v22-fleet-driver@example.com','FleetDriver')
+fleet_headers = h(fleet_token)
+with SessionLocal() as db:
+    fleet_profile = db.get(Profile, fleet_account_id)
+    fleet_profile.job = 'bus_driver'
+    fleet_state = db.get(PlayerState, fleet_account_id)
+    if fleet_state is None:
+        fleet_state = PlayerState(account_id=fleet_account_id, x=-82.0, y=0.15, z=-18.0)
+        db.add(fleet_state)
+    else:
+        fleet_state.x, fleet_state.y, fleet_state.z = -82.0, 0.15, -18.0
+    db.commit()
+fleet_run = c.post('/v22/jobs/start', headers=fleet_headers)
+assert fleet_run.status_code == 200, fleet_run.text
+fleet_run_id = int(fleet_run.json()['run_id'])
+dispatch = c.post('/rp/job-fleet/dispatch', headers=fleet_headers)
+assert dispatch.status_code == 200, dispatch.text
+fleet_vehicle_id = int(dispatch.json()['vehicle_id'])
+fleet_session_id = int(dispatch.json()['session_id'])
+assert dispatch.json()['job_id'] == 'bus_driver'
+assert c.post('/rp/job-fleet/dispatch', headers=fleet_headers).json()['already_dispatched'] is True
+with SessionLocal() as db:
+    fleet_session = db.execute(text('SELECT * FROM v103_job_fleet_sessions WHERE id=:id'), {'id':fleet_session_id}).mappings().one()
+    assert int(fleet_session['job_run_id']) == fleet_run_id
+    assert int(fleet_session['vehicle_id']) == fleet_vehicle_id
+    fleet_vehicle = db.get(OwnedVehicle, fleet_vehicle_id)
+    assert fleet_vehicle and fleet_vehicle.model_id == 'city_bus'
+    assert '"job_fleet"' in fleet_vehicle.extras_json
+# Temporary fleet is excluded from citizen garage, ownership records and all sale channels.
+assert all(int(row['id']) != fleet_vehicle_id for row in c.get('/vehicles/mine', headers=fleet_headers).json())
+fleet_wallet = c.get('/v29/documents/me', headers=fleet_headers)
+assert fleet_wallet.status_code == 200, fleet_wallet.text
+assert all(int(row['id']) != fleet_vehicle_id for row in fleet_wallet.json()['documents']['ownership']['vehicles'])
+assert c.post(f'/vehicles/{fleet_vehicle_id}/sale-offers', headers=fleet_headers,
+              json={'buyer_account_id':bid,'price':1000}).status_code == 403
+assert c.post('/vehicles/market-listings', headers=fleet_headers,
+              json={'vehicle_id':fleet_vehicle_id,'price':1000,'duration_hours':24}).status_code == 403
+spawned_fleet = c.post(f'/vehicles/{fleet_vehicle_id}/spawn', headers=fleet_headers)
+assert spawned_fleet.status_code == 200, spawned_fleet.text
+fleet_lease_token = spawned_fleet.json()['lease_token']
+assert len(fleet_lease_token) >= 32
+# Abandoning the exact shift immediately stores the government vehicle and invalidates its lease.
+abandon_fleet = c.post(f'/v22/jobs/abandon/{fleet_run_id}', headers=fleet_headers)
+assert abandon_fleet.status_code == 200, abandon_fleet.text
+assert fleet_vehicle_id in abandon_fleet.json()['fleet_vehicles_returned']
+with SessionLocal() as db:
+    fleet_session = db.execute(text('SELECT status,returned_at FROM v103_job_fleet_sessions WHERE id=:id'), {'id':fleet_session_id}).mappings().one()
+    fleet_vehicle = db.get(OwnedVehicle, fleet_vehicle_id)
+    assert fleet_session['status'] == 'cancelled' and int(fleet_session['returned_at']) > 0
+    assert fleet_vehicle.stored is True and fleet_vehicle.locked is True
+    assert fleet_vehicle.lease_token is None and int(fleet_vehicle.lease_until) == 0
+invalidated = c.post(f'/vehicles/{fleet_vehicle_id}/state', headers=fleet_headers,
+    json={'lease_token':fleet_lease_token,'x':-79.0,'y':0.15,'z':-18.0,'heading':0.0,'speed':1.0})
+assert invalidated.status_code == 409, invalidated.text
+assert c.post(f'/vehicles/{fleet_vehicle_id}/spawn', headers=fleet_headers).status_code == 403
+# Direct purchase of a government transport model is prohibited.
+assert c.post('/vehicles/buy', headers=fleet_headers, json={'item_id':'city_bus'}).status_code == 403
 # Global guard logs legacy endpoints that directly change Profile balances.
 with SessionLocal() as db:
  rows=db.query(V22EconomyAudit).filter(V22EconomyAudit.account_id==aid).all()
