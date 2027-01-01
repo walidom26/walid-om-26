@@ -6704,7 +6704,7 @@ register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, F
 # V103: practical driving-school sessions and shift-locked bus/truck fleet.
 from app.v103_driving_school import register_v103
 register_v103(app, engine, current_account, db_dep, serialized_write_db_dep,
-              Profile, WalletTransaction, OwnedVehicle, JobRun, VEHICLE_CATALOG)
+              Profile, WalletTransaction, OwnedVehicle, PlayerState, JobRun, VEHICLE_CATALOG)
 
 # V23 official faction catalog must populate the shared namespace before V29/V40.
 from . import factions_v23 as _factions_v23
