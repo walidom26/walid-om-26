@@ -468,8 +468,11 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
             ChampionshipEntry.account_id == account.id,
         ))
         if existing:
-            db.commit()
-            return {"joined": True, "entry_id": existing.id, "already_registered": True}
+            if existing.status == "registered":
+                db.commit()
+                return {"joined": True, "entry_id": existing.id,
+                        "already_registered": True, "status": existing.status}
+            raise HTTPException(409, "سبق أن شاركت في هذا الحدث أو انسحبت منه؛ لا يمكن إنشاء تسجيل ثانٍ للحساب نفسه")
         registered = db.scalars(select(ChampionshipEntry.id).where(
             ChampionshipEntry.championship_id == championship.id,
             ChampionshipEntry.status == "registered",
@@ -523,6 +526,57 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
         return {"joined": True, "entry_id": entry.id,
                 "registered_players": len(registered) + 1,
                 "capacity": championship.capacity, "paid_cash": championship.entry_fee}
+
+    @app.post("/v57/championships/{championship_id}/leave")
+    def v57_championship_leave(championship_id: int, account=Depends(current_account),
+                               db: Session = Depends(write_db_dep)):
+        championship = db.scalar(select(Championship).where(
+            Championship.id == championship_id,
+            Championship.server_id == account.server_id,
+        ).with_for_update())
+        if not championship:
+            raise HTTPException(404, "البطولة غير موجودة على هذا الخادم")
+        now = _epoch()
+        _advance(db, championship, now)
+        db.commit()
+        if championship.status != "registration" or now >= int(championship.scheduled_start_at):
+            raise HTTPException(409, "انتهت فترة الانسحاب من البطولة")
+        entry = db.scalar(select(ChampionshipEntry).where(
+            ChampionshipEntry.championship_id == championship.id,
+            ChampionshipEntry.account_id == account.id,
+        ).with_for_update())
+        if not entry:
+            raise HTTPException(404, "لا يوجد تسجيل باسمك في هذه البطولة")
+        if entry.status == "refunded":
+            db.commit()
+            return {"left": True, "already_refunded": True, "refund": int(entry.paid_cash)}
+        if entry.status != "registered":
+            raise HTTPException(409, "لا يمكن الانسحاب بعد بدء الجولات أو التأهل")
+        existing_refund = db.scalar(select(ChampionshipRefund.id).where(
+            ChampionshipRefund.entry_id == entry.id,
+        ))
+        if existing_refund:
+            entry.status = "refunded"
+            db.commit()
+            return {"left": True, "already_refunded": True, "refund": int(entry.paid_cash)}
+        profile = db.scalar(select(Profile).where(
+            Profile.account_id == account.id,
+        ).with_for_update())
+        if profile is None:
+            raise HTTPException(404, "ملف اللاعب غير موجود")
+        profile.cash = int(profile.cash) + int(entry.paid_cash)
+        reference = f"v57:championship:{championship.id}:entry:{entry.id}:refund"
+        db.add(ChampionshipRefund(
+            entry_id=entry.id, account_id=account.id,
+            amount=entry.paid_cash, reference=reference, created_at=now,
+        ))
+        db.add(WalletTransaction(
+            account_id=account.id, amount=entry.paid_cash,
+            kind="championship_refund", reason=reference,
+        ))
+        entry.status = "refunded"
+        db.commit()
+        return {"left": True, "already_refunded": False, "refund": int(entry.paid_cash)}
 
     @app.post("/v57/championships/{championship_id}/checkpoint")
     def v57_championship_checkpoint(championship_id: int, data: CheckpointInput,
