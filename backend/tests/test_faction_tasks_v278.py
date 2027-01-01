@@ -1,11 +1,11 @@
-import os,tempfile
+import os,tempfile,time
 from pathlib import Path
 _tmp=tempfile.TemporaryDirectory()
 os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'tasks.db')
 os.environ['JWT_SECRET']='test-only-task-secret-000000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit,FactionActionLog
+from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit,FactionActionLog,live_world
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'task@test.invalid','password':'TaskPass!123','display_name':'TaskTester'})
 assert r.status_code==200,r.text
@@ -95,11 +95,25 @@ assert traffic['available'] is True and traffic['sequence_required'] is True
 assert investigation['available'] is False and investigation['sequence_required'] is False
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':investigation['id']}).status_code==409
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':traffic['id']}).status_code==200
+# Create a second authenticated player in the same live room, then perform a
+# real server-authorized traffic stop; a manually inserted checkpoint is not
+# evidence for the traffic-control task.
+target_response=client.post('/auth/register',json={'email':'traffic-target@test.invalid','password':'TrafficTarget!123','display_name':'TrafficTarget'})
+assert target_response.status_code==200,target_response.text
+target_id=int(target_response.json()['account_id'])
 with SessionLocal() as db:
  member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
- db.add(FactionActionLog(account_id=member.id,faction_id='police',action_key='police.checkpoint',details='نقطة تفتيش مرورية موثقة'))
- db.commit()
-traffic_done=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':traffic['id'],'report':'تم تنظيم المرور وتوثيق المخالفات.'})
+ room='main:faction-task-traffic'
+ live_world.by_account[member.id]=(room,object())
+ live_world.by_account[target_id]=(room,object())
+ pose_time=time.monotonic()
+ live_world.last_pose[member.id]=(0.0,0.0,0.0,pose_time,1)
+ live_world.last_pose[target_id]=(2.0,0.0,0.0,pose_time,1)
+traffic_action=client.post('/v23/police/actions',headers=h,json={
+    'action':'traffic_control','target_account_id':target_id,
+    'details':'إيقاف مروري بعد حجز المهمة وبالتحقق من قرب اللاعب.'})
+assert traffic_action.status_code==200,traffic_action.text
+traffic_done=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':traffic['id'],'report':'تم تنظيم المرور وتوثيق المخالفة عبر النظام.'})
 assert traffic_done.status_code==200 and traffic_done.json()['status']=='pending_review',traffic_done.text
 rejected=client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':traffic['id'],'decision':'reject','reason':'التقرير لا يحتوي على تفاصيل كافية.'})
 assert rejected.status_code==200 and rejected.json()['status']=='open',rejected.text
