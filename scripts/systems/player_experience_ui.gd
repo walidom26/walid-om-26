@@ -2167,8 +2167,18 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         "v103_driving_school_state":
             var license_data: Dictionary = payload.get("license", {}) if payload.get("license", {}) is Dictionary else {}
             var session_data: Dictionary = payload.get("session", {}) if payload.get("session", {}) is Dictionary else {}
-            var licence_line := "رخصة السيارة: %s" % str(license_data.get("status", "غير مسجلة"))
-            if bool(license_data.get("active", false)): licence_line = "رخصة السيارة: سارية حتى %s" % Time.get_datetime_string_from_unix_time(int(license_data.get("expires_at", 0)), true)
+            var licence_status := str(license_data.get("status", ""))
+            var licence_expiry := int(license_data.get("expires_at", 0))
+            var licence_label := "لا توجد رخصة"
+            match licence_status:
+                "applied": licence_label = "طلب المدرسة قيد المعالجة"
+                "written_passed": licence_label = "اجتاز النظري — بانتظار التدريب العملي"
+                "active": licence_label = "سارية" if licence_expiry > int(Time.get_unix_time_from_system()) else "منتهية"
+                "rejected": licence_label = "مرفوضة"
+                "expired": licence_label = "منتهية"
+            var licence_line := "رخصة السيارة: " + licence_label
+            if bool(license_data.get("active", false)):
+                licence_line = "رخصة السيارة: سارية حتى %s" % Time.get_datetime_string_from_unix_time(licence_expiry, true)
             var course_line := "لا توجد حصة عملية نشطة."
             if str(session_data.get("status", "")) == "active":
                 course_line = "الحصة العملية: %d من %d نقاط • سيارة التدريب #%d" % [
