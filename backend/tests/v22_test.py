@@ -167,6 +167,22 @@ spawned_fleet = c.post(f'/vehicles/{fleet_vehicle_id}/spawn', headers=fleet_head
 assert spawned_fleet.status_code == 200, spawned_fleet.text
 fleet_lease_token = spawned_fleet.json()['lease_token']
 assert len(fleet_lease_token) >= 32
+# Temporary assets cannot be converted into personal, upgraded, registered or insured assets.
+assert c.post(f'/vehicles/{fleet_vehicle_id}/service', headers=fleet_headers,
+              json={'action':'repair'}).status_code == 403
+assert c.patch(f'/vehicles/{fleet_vehicle_id}/customize', headers=fleet_headers,
+               json={'color':'#FFFFFF'}).status_code == 403
+assert c.post(f'/vehicles/{fleet_vehicle_id}/upgrade', headers=fleet_headers,
+              json={'upgrade':'engine'}).status_code == 403
+assert c.post(f'/vehicles/{fleet_vehicle_id}/insurance', headers=fleet_headers,
+              json={'action':'renew'}).status_code == 403
+assert c.post(f'/rp/civic/vehicles/{fleet_vehicle_id}/register', headers=fleet_headers).status_code == 403
+# Repeating dispatch while the vehicle is already spawned must report it as outside,
+# not trigger a second spawn attempt from the client.
+repeat_dispatch = c.post('/rp/job-fleet/dispatch', headers=fleet_headers)
+assert repeat_dispatch.status_code == 200, repeat_dispatch.text
+assert repeat_dispatch.json()['already_dispatched'] is True
+assert repeat_dispatch.json()['vehicle_is_out'] is True
 # Abandoning the exact shift immediately stores the government vehicle and invalidates its lease.
 abandon_fleet = c.post(f'/v22/jobs/abandon/{fleet_run_id}', headers=fleet_headers)
 assert abandon_fleet.status_code == 200, abandon_fleet.text
