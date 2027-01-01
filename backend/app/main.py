@@ -2477,6 +2477,8 @@ async def world_socket(websocket: WebSocket, room: str):
                 current["last_vehicle_pose_at"] = now_mono
                 current["vehicle_mode_active"] = True
                 current["vehicle_pose_seen"] = True
+                current["vehicle_pose_kind"] = kind
+                current["vehicle_pose_vehicle_id"] = vehicle_id
                 state = {
                     "x": round(xyz[0], 3), "y": round(xyz[1], 3),
                     "z": round(xyz[2], 3), "heading": round(heading % 360.0, 2),
@@ -2504,6 +2506,8 @@ async def world_socket(websocket: WebSocket, room: str):
                 current["vehicle_mode_active"] = False
                 current.pop("vehicle_auth_cache", None)
                 current["vehicle_pose_seen"] = False
+                current.pop("vehicle_pose_kind", None)
+                current.pop("vehicle_pose_vehicle_id", None)
                 jailed_until=refresh_socket_custody(account_id,current)
                 if jailed_until>int(time.time()):
                     cell=pin_socket_to_custody(safe_room,account_id,current)
@@ -4926,11 +4930,27 @@ def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends
         current_position = _v22_current_world_position(account.id)
         if not route or current_position is None:
             raise HTTPException(409, "اتصل بعالم اللعب وأعد المركبة إلى نقطة تسليم الوظيفة")
-        final_point = route[-1]
-        player_distance = math.hypot(current_position["x"] - float(final_point["x"]), current_position["z"] - float(final_point["z"]))
-        vehicle_distance = math.hypot(float(row.world_x) - float(final_point["x"]), float(row.world_z) - float(final_point["z"]))
-        if player_distance > 28.0 or vehicle_distance > 32.0:
-            raise HTTPException(403, "أعد الحافلة أو الشاحنة إلى ساحة التسليم المحددة قبل إنهاء الوردية")
+        live_session = live_world.by_account.get(int(account.id))
+        if not live_session:
+            raise HTTPException(409, "اتصل بعالم اللعب وأعد مركبة الوردية إلى ساحة التسليم")
+        live_room, live_socket = live_session
+        live_entry = live_world.rooms.get(live_room, {}).get(int(account.id))
+        if (not live_entry or live_entry.get("ws") is not live_socket
+                or not live_entry.get("vehicle_mode_active")
+                or live_entry.get("vehicle_pose_kind") != "vehicle_pose"
+                or int(live_entry.get("vehicle_pose_vehicle_id", 0)) != int(row.id)):
+            raise HTTPException(403, "يجب أن تكون داخل الحافلة أو الشاحنة المصروفة عند تسليمها")
+        vehicle_distance = math.hypot(
+            current_position["x"] - float(final_point["x"]),
+            current_position["z"] - float(final_point["z"]),
+        )
+        if vehicle_distance > 32.0:
+            raise HTTPException(403, "أعد الحافلة أو الشاحنة نفسها إلى ساحة التسليم المحددة")
+        # Persist the last authenticated vehicle pose before releasing its lease.
+        row.world_x = float(current_position["x"])
+        row.world_y = float(current_position.get("y", row.world_y))
+        row.world_z = float(current_position["z"])
+        row.world_heading = float(current_position.get("heading", row.world_heading))
     elif row.job_run_id is not None:
         raise HTTPException(403, "عهدة المركبة المهنية غير صالحة")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,store_now,account.server_id)
@@ -6807,15 +6827,21 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
         )
         if authority != "owner":
             raise HTTPException(403, "عهدة الحافلة أو الشاحنة المهنية غير صالحة لهذه الوردية")
-        player_vehicle_distance = math.hypot(
-            current_position["x"] - float(job_vehicle.world_x),
-            current_position["z"] - float(job_vehicle.world_z),
-        )
-        if player_vehicle_distance > 14.0:
-            raise HTTPException(403, "يجب قيادة مركبة الوردية بنفسك؛ موقع اللاعب منفصلاً عن المركبة")
+        live_session = live_world.by_account.get(int(account.id))
+        if not live_session:
+            raise HTTPException(409, "يجب أن تبقى متصلاً بعالم اللعب داخل مركبة الوردية")
+        live_room, live_socket = live_session
+        live_entry = live_world.rooms.get(live_room, {}).get(int(account.id))
+        if (not live_entry or live_entry.get("ws") is not live_socket
+                or not live_entry.get("vehicle_mode_active")
+                or live_entry.get("vehicle_pose_kind") != "vehicle_pose"
+                or int(live_entry.get("vehicle_pose_vehicle_id", 0)) != int(job_vehicle.id)):
+            raise HTTPException(403, "حرّك الحافلة أو الشاحنة المصروفة نفسها؛ لا تُحتسب الحركة سيراً على الأقدام")
+        # _v22_current_world_position comes from this exact lease-validated
+        # vehicle_pose packet, not the slower durable vehicle snapshot.
         distance = math.hypot(
-            float(job_vehicle.world_x) - float(waypoint["x"]),
-            float(job_vehicle.world_z) - float(waypoint["z"]),
+            current_position["x"] - float(waypoint["x"]),
+            current_position["z"] - float(waypoint["z"]),
         )
         if distance > JOB_STAGE_WAYPOINT_RADIUS_V22:
             raise HTTPException(409, detail={
