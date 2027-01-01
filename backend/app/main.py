@@ -579,6 +579,14 @@ with engine.begin() as _job_vehicle_schema_conn:
     _job_vehicle_schema_conn.execute(text(
         "CREATE INDEX IF NOT EXISTS ix_owned_vehicles_job_run_id ON owned_vehicles(job_run_id)"
     ))
+    # Legacy civilian purchases of buses/trucks are retained as audit/history rows,
+    # but their old driving leases are revoked. Current garage and API routes hide
+    # and reject these models unless a fresh V22 job run issues a temporary asset.
+    _job_vehicle_schema_conn.execute(text("""
+        UPDATE owned_vehicles
+        SET stored=1, locked=1, lease_token=NULL, lease_until=0, last_state_at=0
+        WHERE model_id IN ('city_bus','cargo_truck') AND job_run_id IS NULL
+    """))
 # Existing characters predate the first-entry guide; mark them as already onboarded.
 # New characters are explicitly initialized as incomplete in create_character below.
 with SessionLocal() as _onboarding_seed_db:
@@ -1645,6 +1653,7 @@ def my_vehicles(account: Account = Depends(current_account), db: Session = Depen
     rows = db.scalars(select(OwnedVehicle).where(
         OwnedVehicle.owner_account_id == account.id,
         OwnedVehicle.job_run_id.is_(None),
+        OwnedVehicle.model_id.notin_(tuple(JOB_ONLY_VEHICLES.keys())),
     )).all()
     result = [vehicle_payload(v) for v in rows]
     owned_ids = {int(v.id) for v in rows}
@@ -2605,7 +2614,7 @@ def _ensure_not_job_vehicle(vehicle: OwnedVehicle) -> None:
 
 
 def vehicle_payload(v: OwnedVehicle) -> dict:
-    return {"id":v.id,"owner_account_id":v.owner_account_id,"model_id":v.model_id,"display_name":v.display_name,"plate":v.plate,"color":v.color,"health":v.health,"fuel":round(v.fuel,2),"odometer":round(v.odometer,2),"stored":v.stored,"locked":v.locked,"wheel_style":v.wheel_style,"engine_level":v.engine_level,"brakes_level":v.brakes_level,"suspension_level":v.suspension_level,"performance_level":v.performance_level,"extras":json.loads(v.extras_json or "[]"),"insurance_until":v.insurance_until,"job_vehicle":v.job_run_id is not None,"position":{"x":v.world_x,"y":v.world_y,"z":v.world_z,"heading":v.world_heading}}
+    return {"id":v.id,"owner_account_id":v.owner_account_id,"model_id":v.model_id,"display_name":v.display_name,"plate":v.plate,"color":v.color,"health":v.health,"fuel":round(v.fuel,2),"odometer":round(v.odometer,2),"stored":v.stored,"locked":v.locked,"wheel_style":v.wheel_style,"engine_level":v.engine_level,"brakes_level":v.brakes_level,"suspension_level":v.suspension_level,"performance_level":v.performance_level,"extras":json.loads(v.extras_json or "[]"),"insurance_until":v.insurance_until,"job_vehicle":v.job_run_id is not None or str(v.model_id) in JOB_ONLY_VEHICLES,"position":{"x":v.world_x,"y":v.world_y,"z":v.world_z,"heading":v.world_heading}}
 PROPERTY_CATALOG = {
     "studio_01": ("استوديو سكني", 25000), "apartment_02": ("شقة عائلية", 65000),
     "villa_01": ("فيلا فاخرة", 240000), "garage_01": ("مرآب خاص", 42000)
