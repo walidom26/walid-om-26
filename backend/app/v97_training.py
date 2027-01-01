@@ -16,11 +16,18 @@ from sqlalchemy.exc import IntegrityError
 
 DRIVING_SCHOOL = (-820.0, 0.0, 620.0)
 DRIVING_CHECKPOINTS = [
-    (-700.0, 0.0, 620.0),
-    (-610.0, 0.0, 710.0),
-    (-610.0, 0.0, 820.0),
-    (-730.0, 0.0, 900.0),
-    (-865.0, 0.0, 620.0),
+    (-1000.0, 0.0, 500.0),
+    (-250.0, 0.0, 0.0),
+    (750.0, 0.0, 1000.0),
+    (1500.0, 0.0, -750.0),
+    (-750.0, 0.0, 750.0),
+]
+DRIVING_CHECKPOINT_TITLES = [
+    "الحي الغربي",
+    "وسط المدينة",
+    "تقاطع الأحياء الشرقية",
+    "المحور التجاري",
+    "العودة إلى المدرسة",
 ]
 FIRING_LINE = (3450.0, 0.0, 2980.0)
 RANGE_TARGETS = [
@@ -244,7 +251,7 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
             return {"success": True, "session_id": session_id, "course_id": "driving",
                     "step_index": 0, "checkpoint_count": len(DRIVING_CHECKPOINTS),
                     "next_checkpoint": {"index": 0, "position": DRIVING_CHECKPOINTS[0],
-                                         "title_ar": "الانطلاق بثبات"},
+                                         "title_ar": DRIVING_CHECKPOINT_TITLES[0]},
                     "vehicle_id": vehicle_id, "expires_at": expires}
         return {"success": True, "session_id": session_id, "course_id": "weapon",
                 "step_index": 0, "target_count": len(RANGE_TARGETS),
@@ -281,7 +288,7 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
         db.commit()
         next_checkpoint = None if completed else {
             "index": next_index, "position": DRIVING_CHECKPOINTS[next_index],
-            "title_ar": ["الانطلاق بثبات", "الانعطاف الآمن", "احترام التقاطع", "ممر المشاة", "العودة إلى المدرسة"][next_index],
+            "title_ar": DRIVING_CHECKPOINT_TITLES[next_index],
         }
         return {"success": True, "session_id": data.session_id, "step_index": next_index,
                 "completed": completed, "next_checkpoint": next_checkpoint,
