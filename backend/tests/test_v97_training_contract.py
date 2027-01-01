@@ -10,7 +10,7 @@ def read(path: str) -> str:
 def test_v97_routes_are_registered_after_live_world_and_document_wallet():
     main = read("backend/app/main.py")
     assert "from app.v97_training import register_v97" in main
-    assert "register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, live_world, authorize_vehicle_lease)" in main
+    assert "register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, live_world, authorize_vehicle_lease, VEHICLE_CATALOG)" in main
     assert main.index("register_v29(") < main.index("register_v97(")
 
 
@@ -31,6 +31,9 @@ def test_v97_driving_training_requires_live_owned_vehicle_lease_and_issues_exist
     assert "OwnedVehicle.lease_until > now" in training
     assert "OwnedVehicle.last_state_at >= now - 25" in training
     assert "authorize_vehicle_lease(db, vehicle, account.id, str(vehicle.lease_token), now, account.server_id)" in training
+    assert 'allowed_categories = {"economy", "family", "sports", "luxury", "suv", "offroad", "pickup", "electric", "legendary"}' in training
+    assert 'model.get("faction")' in training
+    assert 'model.get("category") not in allowed_categories' in training
     assert 'authority != "owner"' in training
     assert "vehicle_position = (vehicle.world_x, vehicle.world_y, vehicle.world_z)" in training
     assert "_distance(vehicle_position, checkpoint_position) > 16.0" in training
