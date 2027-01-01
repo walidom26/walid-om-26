@@ -30,6 +30,9 @@ def test_v97_driving_training_requires_live_owned_vehicle_lease_and_issues_exist
     assert "OwnedVehicle.lease_token.isnot(None)" in training
     assert "OwnedVehicle.lease_until > now" in training
     assert "OwnedVehicle.last_state_at >= now - 25" in training
+    assert "vehicle_position = (vehicle.world_x, vehicle.world_y, vehicle.world_z)" in training
+    assert "_distance(vehicle_position, checkpoint_position) > 16.0" in training
+    assert "_distance(pose, vehicle_position) > 8.0" in training
     assert "INSERT INTO v28_license_applications" in training
     assert "365 * 86400" in training
 
