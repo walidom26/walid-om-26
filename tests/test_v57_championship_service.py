@@ -18,6 +18,7 @@ for model in (
 for route in (
     '@app.get("/v57/championship/current")',
     '@app.post("/v57/championships/{championship_id}/join")',
+    '@app.post("/v57/championships/{championship_id}/leave")',
     '@app.post("/v57/championships/{championship_id}/checkpoint")',
     '@app.get("/v57/championships/{championship_id}/leaderboard")',
     '@app.post("/v57/admin/championships/{championship_id}/verify")',
@@ -75,6 +76,7 @@ assert '"championship_prize"' in verify
 for fn in (
     "func fetch_v57_championship()",
     "func join_v57_championship(championship_id: int, vehicle_id: int)",
+    "func leave_v57_championship(championship_id: int)",
     "func submit_v57_championship_checkpoint(championship_id: int, checkpoint_key: String)",
     "func fetch_v57_championship_leaderboard(championship_id: int)",
 ):
@@ -83,7 +85,9 @@ for fn in (
 for marker in (
     '"v57_championship_current": _show_v57_championship(payload)',
     '"v57_championship_join":',
+    '"v57_championship_leave":',
     '"v57_championship_checkpoint":',
+    "leave_v57_championship(leave_championship_id)",
     "func _show_v57_championship(payload: Dictionary)",
     "func _show_v57_championship_leaderboard(payload: Dictionary)",
     "func _install_v57_championship_button() -> void:",
