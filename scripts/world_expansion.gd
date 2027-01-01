@@ -2261,11 +2261,11 @@ func fire_gang_training_shot() -> Dictionary:
 
 
 func set_weapon_range_training_active(enabled: bool) -> void:
-	var local_player := get_tree().get_first_node_in_group("local_player")
+	var local_player: Node3D = get_tree().get_first_node_in_group("local_player") as Node3D
 	if not is_instance_valid(local_player):
 		return
-	var range_origin := Vector3(920.0, 0.0, -1370.0)
-	var in_range := local_player.global_position.distance_to(range_origin) <= 105.0
+	var range_origin: Vector3 = Vector3(920.0, 0.0, -1370.0)
+	var in_range: bool = local_player.global_position.distance_to(range_origin) <= 105.0
 	local_player.set_meta("weapon_range_training_active", enabled and in_range)
 	if not enabled:
 		_weapon_range_last_shot_ms = 0
