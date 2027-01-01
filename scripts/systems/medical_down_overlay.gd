@@ -105,6 +105,10 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
         _is_down = bool(payload.get("is_down", false))
         _remaining = int(payload.get("remaining_seconds", 0))
         visible = _is_down or dead
+        var local_player := get_tree().get_first_node_in_group("local_player")
+        if is_instance_valid(local_player):
+            local_player.set_physics_process(not _is_down and not dead)
+            local_player.set_process(not _is_down and not dead)
         if dead:
             _timer_label.text = "00:00"
             _status_label.text = "انتهت مهلة الإنقاذ. تم تسجيل الوفاة؛ انتظر إعادة الظهور."
