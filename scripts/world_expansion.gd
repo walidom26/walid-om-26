@@ -1863,21 +1863,21 @@ func _create_weapon_training_range() -> void:
 	var facility := _add_city_asset("external/cc0_buildings/industrial_metal_warehouse.glb",
 		Vector3(920.0, 0.0, -1320.0), 0.0, 0.42)
 	if facility == null:
-		push_warning("[WeaponRange] Training pavilion asset could not be loaded.")
-		return
-	facility.name = "WISE_CITY_WeaponTrainingRange"
-	facility.add_to_group("wise_city_weapon_training_range")
-	facility.set_meta("venue_id", "weapon_training_range")
-	facility.set_meta("training_mode", "non_lethal_target_course")
-	var sign := Label3D.new()
-	sign.name = "WeaponRangeCampusSign"
-	sign.text = "WISE CITY • TRAINING RANGE\nمركز تدريب الرماية"
-	sign.position = Vector3(0.0, 11.0, 0.0)
-	sign.font_size = 32
-	sign.outline_size = 6
-	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sign.modulate = Color("#e6d2a0")
-	facility.add_child(sign)
+		push_warning("[WeaponRange] Training pavilion asset could not be loaded; building the practice lanes independently.")
+	else:
+		facility.name = "WISE_CITY_WeaponTrainingRange"
+		facility.add_to_group("wise_city_weapon_training_range")
+		facility.set_meta("venue_id", "weapon_training_range")
+		facility.set_meta("training_mode", "non_lethal_target_course")
+		var sign := Label3D.new()
+		sign.name = "WeaponRangeCampusSign"
+		sign.text = "WISE CITY • TRAINING RANGE\nمركز تدريب الرماية"
+		sign.position = Vector3(0.0, 11.0, 0.0)
+		sign.font_size = 32
+		sign.outline_size = 6
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sign.modulate = Color("#e6d2a0")
+		facility.add_child(sign)
 	_ground_patch("WeaponRangeTrainingLanes", Vector3(920.0, -0.035, -1418.0),
 		Vector2(62.0, 112.0), ASPHALT)
 	for lane in range(3):
