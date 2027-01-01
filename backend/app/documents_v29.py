@@ -265,7 +265,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                 "careers": careers, "total_factions": len(faction_ids),
                 "total_service_periods": len(careers), "active": bool(current)}
 
-    def _wallet(db, account_id):
+    def _wallet(db, account_id, server_id=None):
         profile = _profile(db, account_id)
         member = _member(db, account_id)
         now = int(time.time())
@@ -280,7 +280,8 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                                  "issued_at": row["applied_at"], "expires_at": row["expires_at"]}
                                 for row in v28_rows])
         weapon_row = db.execute(text("""SELECT id,status,issued_at,expires_at FROM v97_weapon_permits
-            WHERE account_id=:a ORDER BY id DESC LIMIT 1"""), {"a": account_id}).mappings().first()
+            WHERE account_id=:a AND server_id=:s ORDER BY id DESC LIMIT 1"""),
+            {"a": account_id, "s": str(server_id or "")}).mappings().first()
         weapon_payload = dict(weapon_row) if weapon_row else {"status": "missing", "expires_at": 0}
         if weapon_row and int(weapon_row["expires_at"] or 0) <= now:
             weapon_payload["status"] = "expired"
@@ -300,13 +301,13 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             documents["work_record"] = work_record
         return documents
 
-    def _requested_document(db, account_id, document_type, vehicle_id=None):
+    def _requested_document(db, account_id, document_type, vehicle_id=None, server_id=None):
         if document_type == "vehicle_specs":
             if not vehicle_id:
                 raise HTTPException(422, "vehicle_id is required for vehicle specifications")
         elif vehicle_id is not None:
             raise HTTPException(422, "vehicle_id is only valid for vehicle specifications")
-        wallet = _wallet(db, account_id)
+        wallet = _wallet(db, account_id, server_id)
         if document_type == "identity":
             return {"identity": wallet["identity"]}
         if document_type == "driving_license":
@@ -329,7 +330,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
 
     @app.get("/v29/documents/me")
     def v29_document_wallet(account=Depends(current_account), db=Depends(db_dep)):
-        return {"success": True, "documents": _wallet(db, account.id)}
+        return {"success": True, "documents": _wallet(db, account.id, account.server_id)}
 
     @app.post("/v29/factions/resign")
     def v29_faction_resign(account=Depends(current_account), db=Depends(db_dep)):
@@ -340,7 +341,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
     @app.post("/v29/documents/present")
     def v29_present_document(data: PresentIn, account=Depends(current_account), db=Depends(db_dep)):
         key = data.document_type
-        snapshot = _requested_document(db, account.id, key, data.vehicle_id)
+        snapshot = _requested_document(db, account.id, key, data.vehicle_id, account.server_id)
         db.execute(text("INSERT INTO v29_document_audit(actor_id,target_id,action,document_type,created_at) VALUES(:a,:t,'present',:d,:n)"),
                    {"a": account.id, "t": account.id, "d": key, "n": int(time.time())})
         db.commit()
