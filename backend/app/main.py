@@ -4607,8 +4607,8 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     if not job_only and vehicle_spec.get("category") != "motorcycle" and not _has_current_car_license(db, account, now):
         # Learner vehicles may be spawned only at the academy gate, then movement
         # is locked to an active V97 driving session bound to this exact vehicle.
-        if not _has_active_driving_training(db, account, int(row.id), now) and not _is_at_driving_school(account):
-            raise HTTPException(403, "تحتاج إلى رخصة سياقة سيارة سارية؛ يمكن للمتدرب استدعاء سيارته من مدرسة السياقة لبدء الاختبار")
+        if not _has_active_driving_training(db, account, int(row.id), now) and not (is_owner and _is_at_driving_school(account)):
+            raise HTTPException(403, "تحتاج إلى رخصة سياقة سيارة سارية؛ لا يسمح باستثناء المتدرب إلا لسيارته الشخصية من مدرسة السياقة")
     booking = None
     if not is_owner:
         booking = find_handover_booking(db, vehicle_id, account.id, row.owner_account_id, now, account.server_id)
@@ -4639,6 +4639,7 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         and vehicle_spec.get("category") != "motorcycle"
         and not _has_current_car_license(db, account, now)
         and not _has_active_driving_training(db, account, int(row.id), now)
+        and is_owner
         and _is_at_driving_school(account)
     )
     if learner_dispatch:
