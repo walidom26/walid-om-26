@@ -1350,6 +1350,10 @@ func _open_phone_app(app: String) -> void:
             _button("دورات الحرس: الحراسة والموكب", func(): ApiClient.fetch_v23_training_exam("guard_security"))
             _button("دورات الإسعاف والإنعاش", func(): ApiClient.fetch_v23_training_exam("ems_first_aid"))
             _button("بدء/إنهاء الدوام وتسجيل الحضور", func(): ApiClient.toggle_faction_duty())
+            _button("مستودع عتاد الشرطة/الجيش/الحرس — حسب الرتبة والدوام", func():
+                var armory_error := ApiClient.fetch_v68_faction_armory()
+                if armory_error != OK: _message("تعذر فتح مستودع العتاد: " + str(armory_error))
+            )
             var payroll_note := Label.new()
             payroll_note.text = "الراتب وXP يُصرفان تلقائياً كل 30 دقيقة أثناء الدوام"
             payroll_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
