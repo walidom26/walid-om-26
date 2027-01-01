@@ -10,6 +10,8 @@ on:
       - "backend/app/v57_economy_and_race_prizes.py"
       - "backend/tests/v57_championship_test.py"
       - "tests/test_v57_championship_service.py"
+      - ".github/workflows/v57-championship.yml"
+      - "tests/test_weapon_range_v104.py"
       - "scripts/main.gd"
       - "scripts/systems/api_client.gd"
   pull_request:
@@ -21,6 +23,8 @@ on:
       - "backend/app/v57_economy_and_race_prizes.py"
       - "backend/tests/v57_championship_test.py"
       - "tests/test_v57_championship_service.py"
+      - ".github/workflows/v57-championship.yml"
+      - "tests/test_weapon_range_v104.py"
       - "scripts/main.gd"
       - "scripts/systems/api_client.gd"
   workflow_dispatch:
