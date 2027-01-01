@@ -15,7 +15,7 @@ for method in ["fetch_v29_document_wallet", "present_v29_document", "request_v29
     assert f"func {method}(" in api, f"missing API bridge: {method}"
 assert "register_v29(app" in (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
 assert "DOCUMENT_WALLET_DASHBOARD" in main
-assert "work_record" in ui and "property_ownership" in ui and "vehicle_specs" in ui
+assert "work_record" in ui and "property_ownership" in ui and "vehicle_specs" in ui and "weapon_permit" in ui
 assert "On-duty Police, Army or Republican Guard" in backend
 assert "view_radius_m" in backend and "valid_for_seconds" in backend
 assert "PlayerState" in backend and "distance > 2.0" in backend
@@ -98,12 +98,16 @@ assert "أعد مركبة الفصيل إلى المرآب" in faction_v42
 assert "def _requested_document(" in backend
 assert 'return {"identity": wallet["identity"]}' in backend
 assert 'return {"driving_license": wallet["driving_license"]}' in backend
+assert 'return {"weapon_permit": wallet["weapon_permit"]}' in backend
 assert 'return {"work_record": wallet["work_record"]}' in backend
 assert 'return {"property_ownership": wallet["ownership"]}' in backend
 assert 'return {"vehicle_specs": vehicle}' in backend
-assert 'snapshot = _requested_document(db, account.id, key, data.vehicle_id)' in backend
+assert 'snapshot = _requested_document(db, account.id, key, data.vehicle_id, account.server_id)' in backend
 assert 'item["document"] = _requested_document(' in backend
 assert 'result["document"] = _requested_document(' in backend
+assert 'SELECT id,status,issued_at,expires_at FROM v104_weapon_permits' in backend
+assert 'target_server != str(account.server_id)' in backend
+assert 'account.server_id' in backend[backend.index('def v29_outgoing_requests'):backend.index('@app.post("/v29/documents/requests/{request_id}/decision")')]
 assert 'item["document"] = _wallet(' not in backend
 assert 'result["document"] = snapshot' not in backend
 print("PASS: V29 document consent scope returns only the explicitly requested document")
