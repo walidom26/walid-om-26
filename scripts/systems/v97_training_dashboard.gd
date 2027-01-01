@@ -188,13 +188,13 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             if _course_id == "weapon":
                 var recorded_hits := str(active_session.get("hit_targets", ""))
                 _hit_count = recorded_hits.split(",", false).size() if not recorded_hits.is_empty() else 0
-                _progress.text = "جلسة قائمة — إصابات مؤكدة: %d من 5\\nرخصة السياقة: %s" % [_hit_count, car_status]
+                _progress.text = "جلسة قائمة — إصابات مؤكدة: %d من 5\nرخصة السياقة: %s" % [_hit_count, car_status]
             else:
-                _progress.text = "جلسة قائمة — نقاط القيادة: %d من 5\\nرخصة السلاح: %s" % [_step_index, weapon_status]
+                _progress.text = "جلسة قائمة — نقاط القيادة: %d من 5\nرخصة السلاح: %s" % [_step_index, weapon_status]
             _set_status("استعدنا جلستك النشطة من الخادم؛ أكمل من حيث توقفت.")
             _action.disabled = false
         else:
-            _progress.text = "رخصة السياقة: %s\\nرخصة السلاح: %s" % [car_status, weapon_status]
+            _progress.text = "رخصة السياقة: %s\nرخصة السلاح: %s" % [car_status, weapon_status]
             _set_status("تم تحديث سجل التراخيص من الخادم.")
 
 func _set_status(value: String) -> void:
