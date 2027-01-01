@@ -77,6 +77,29 @@ class CityVenueTests(unittest.TestCase):
                     self.assertIn(model_id, backend_catalog, model_id)
                     self.assertIn(model_id, client_ids, model_id)
                     self.assertIn(model_id, manifest_ids, model_id)
+                    self.assertGreater(backend_catalog[model_id]["price"], 0, model_id)
+                    self.assertNotEqual(backend_catalog[model_id].get("access"), "job_only", model_id)
+
+    def test_driving_school_is_a_real_city_landmark(self):
+        venues = {v["id"]: v for v in self.catalog["venues"]}
+        school = venues["driving_school"]
+        self.assertEqual(school["category"], "driving_school")
+        self.assertEqual(school["role"], "Driving School")
+        self.assertEqual(school["building_position"], [320, 0, -1350])
+        self.assertEqual(school["entry_position"], [320, 0, -1370])
+        school_asset = ROOT / "assets/models" / school["asset"]
+        self.assertTrue(school_asset.is_file(), school_asset)
+        self.assertTrue(school_asset.read_bytes().startswith(b"glTF"))
+        world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+        self.assertIn("_create_driving_school_campus()", world)
+        self.assertIn("modern_school_building.glb", world)
+        self.assertIn("DrivingSchoolPracticeApron", world)
+
+    def test_transport_heavy_vehicles_are_not_civilian_inventory(self):
+        for model_id in ("city_bus", "cargo_truck"):
+            self.assertEqual(next(m for m in self.vehicle_catalog["models"] if m["id"] == model_id)["price"], 0)
+            self.assertEqual(next(m for m in self.vehicle_catalog["models"] if m["id"] == model_id)["access"], "job_only")
+            self.assertEqual(next(v for v in self.catalog["venues"] if v["id"] == "commercial_dealership")["models"], ["delivery_van"])
 
     def test_new_premium_models_keep_cc_by_attribution(self):
         records = {r["id"]: r for r in self.asset_manifest["vehicles"]}
