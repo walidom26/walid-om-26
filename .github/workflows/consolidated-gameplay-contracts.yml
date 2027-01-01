@@ -18,6 +18,7 @@ on:
       - "backend/tests/v19_test.py"
       - "backend/tests/v22_test.py"
       - "backend/tests/test_vehicle_state_v69.py"
+      - "backend/tests/test_vehicle_world_authority.py"
       - "backend/tests/test_v83_gang_vehicle_driving.py"
       - "backend/tests/test_v52_racing.py"
       - "backend/tests/test_vehicle_showrooms.py"
@@ -60,6 +61,7 @@ jobs:
         run: |
           export PYTHONPATH=backend
           python -m pytest -q backend/tests/test_vehicle_state_v69.py
+          python -m pytest -q backend/tests/test_vehicle_world_authority.py
           python -m pytest -q backend/tests/test_v83_gang_vehicle_driving.py
           python -m pytest -q backend/tests/test_v52_racing.py
           python -m pytest -q backend/tests/test_vehicle_showrooms.py
