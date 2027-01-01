@@ -517,6 +517,27 @@ func equip_v24_weapon(weapon_id: String) -> Error:
 func reload_v24_weapon() -> Error:
     return _send("v24_reload", "/v24/combat/reload", HTTPClient.METHOD_POST, {}, true)
 
+func fetch_v57_championship() -> Error:
+    return _send("v57_championship_current", "/v57/championship/current", HTTPClient.METHOD_GET, {}, true)
+
+func join_v57_championship(championship_id: int, vehicle_id: int) -> Error:
+    if championship_id <= 0 or vehicle_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v57_championship_join", "/v57/championships/%d/join" % championship_id,
+        HTTPClient.METHOD_POST, {"vehicle_id": vehicle_id}, true)
+
+func submit_v57_championship_checkpoint(championship_id: int, checkpoint_key: String) -> Error:
+    if championship_id <= 0 or checkpoint_key.is_empty():
+        return ERR_INVALID_PARAMETER
+    return _send("v57_championship_checkpoint", "/v57/championships/%d/checkpoint" % championship_id,
+        HTTPClient.METHOD_POST, {"checkpoint_key": checkpoint_key}, true)
+
+func fetch_v57_championship_leaderboard(championship_id: int) -> Error:
+    if championship_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v57_championship_leaderboard", "/v57/championships/%d/leaderboard" % championship_id,
+        HTTPClient.METHOD_GET, {}, true)
+
 func fetch_v23_guard_headquarters() -> Error:
     return _send("v23_guard_hq", "/v23/guard/headquarters", HTTPClient.METHOD_GET, {}, true)
 
