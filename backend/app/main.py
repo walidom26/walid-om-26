@@ -2561,8 +2561,8 @@ VEHICLE_CATALOG = {
     "spectral_gt_rs":{"name":"Spectral GT RS","price":780000,"category":"legendary","seats":2,"max_speed":88,"acceleration":20.0,"fuel_rate":1.85},
     "taxi_sedan":{"name":"City Taxi","price":22000,"category":"taxi","seats":5,"max_speed":40,"acceleration":8.5,"fuel_rate":0.75},
     "delivery_van":{"name":"Delivery Van","price":29000,"category":"delivery","seats":3,"max_speed":34,"acceleration":7.0,"fuel_rate":0.95},
-    "city_bus":{"name":"City Bus","price":90000,"category":"bus","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55},
-    "cargo_truck":{"name":"Cargo Truck","price":110000,"category":"truck","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75},
+    "city_bus":{"name":"City Bus","price":90000,"category":"bus","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55,"job_only":True,"required_job":"bus_driver"},
+    "cargo_truck":{"name":"Cargo Truck","price":110000,"category":"truck","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75,"job_only":True,"required_job":"trucker"},
     "police_sedan":{"name":"Police Patrol","price":0,"category":"police","faction":"police","seats":5,"max_speed":48,"acceleration":11.0,"fuel_rate":0.9},
     "police_suv":{"name":"Police SUV","price":0,"category":"police","faction":"police","seats":5,"max_speed":46,"acceleration":10.0,"fuel_rate":1.0},
     "swat_van":{"name":"SWAT Tactical Van","price":0,"category":"swat","faction":"police","seats":8,"max_speed":39,"acceleration":8.0,"fuel_rate":1.2},
@@ -2575,6 +2575,7 @@ VEHICLE_CATALOG = {
     "mechanic_tow":{"name":"Mechanic Tow Truck","price":0,"category":"mechanic","faction":"mechanic","seats":3,"max_speed":34,"acceleration":6.0,"fuel_rate":1.5},
     "taxi_minivan":{"name":"City Taxi Van","price":0,"category":"taxi","faction":"taxi","seats":7,"max_speed":38,"acceleration":7.5,"fuel_rate":1.0},
 }
+JOB_ONLY_VEHICLES = {"city_bus": "bus_driver", "cargo_truck": "trucker"}
 FACTION_FLEET = {
     "police":["police_sedan","police_suv","swat_van"],
     "army":["army_transport","army_suv"],
@@ -2583,8 +2584,25 @@ FACTION_FLEET = {
     "mechanic":["mechanic_tow"],
     "taxi":["taxi_minivan"],
 }
+def _active_job_vehicle_run(db, vehicle: OwnedVehicle, account: Account):
+    required_job = JOB_ONLY_VEHICLES.get(str(vehicle.model_id))
+    if not required_job or not vehicle.job_run_id or int(vehicle.owner_account_id) != int(account.id):
+        return None
+    return db.scalar(select(JobRun).where(
+        JobRun.id == int(vehicle.job_run_id),
+        JobRun.account_id == int(account.id),
+        JobRun.job_id == required_job,
+        JobRun.status == "active",
+    ))
+
+
+def _ensure_not_job_vehicle(vehicle: OwnedVehicle) -> None:
+    if vehicle.job_run_id is not None or str(vehicle.model_id) in JOB_ONLY_VEHICLES:
+        raise HTTPException(403, "مركبات الحافلات والشاحنات عهدة مهنية مؤقتة ولا تدخل ملكية المواطنين")
+
+
 def vehicle_payload(v: OwnedVehicle) -> dict:
-    return {"id":v.id,"owner_account_id":v.owner_account_id,"model_id":v.model_id,"display_name":v.display_name,"plate":v.plate,"color":v.color,"health":v.health,"fuel":round(v.fuel,2),"odometer":round(v.odometer,2),"stored":v.stored,"locked":v.locked,"wheel_style":v.wheel_style,"engine_level":v.engine_level,"brakes_level":v.brakes_level,"suspension_level":v.suspension_level,"performance_level":v.performance_level,"extras":json.loads(v.extras_json or "[]"),"insurance_until":v.insurance_until,"position":{"x":v.world_x,"y":v.world_y,"z":v.world_z,"heading":v.world_heading}}
+    return {"id":v.id,"owner_account_id":v.owner_account_id,"model_id":v.model_id,"display_name":v.display_name,"plate":v.plate,"color":v.color,"health":v.health,"fuel":round(v.fuel,2),"odometer":round(v.odometer,2),"stored":v.stored,"locked":v.locked,"wheel_style":v.wheel_style,"engine_level":v.engine_level,"brakes_level":v.brakes_level,"suspension_level":v.suspension_level,"performance_level":v.performance_level,"extras":json.loads(v.extras_json or "[]"),"insurance_until":v.insurance_until,"job_vehicle":v.job_run_id is not None,"position":{"x":v.world_x,"y":v.world_y,"z":v.world_z,"heading":v.world_heading}}
 PROPERTY_CATALOG = {
     "studio_01": ("استوديو سكني", 25000), "apartment_02": ("شقة عائلية", 65000),
     "villa_01": ("فيلا فاخرة", 240000), "garage_01": ("مرآب خاص", 42000)
