@@ -42,6 +42,7 @@ def test_v97_range_issues_permit_only_after_five_distinct_range_targets():
     assert "INSERT INTO v97_weapon_permits" in training
     assert "last_action_at" in training
     assert "FIRING_LINE" in training
+    assert "_distance(target, FIRING_LINE) > 76.0" in training
 
 
 def test_v97_training_progress_updates_are_compare_and_set_protected():
@@ -73,3 +74,5 @@ def test_v97_world_sites_match_server_course_markers_and_targets():
     assert "V97DrivingCheckpoint_%02d" in main
     assert "fire_v97_training_shot" in main
     assert 'v97_driving_checkpoint' in main
+    assert "(-865.0, 0.0, 620.0)" in training
+    assert "Vector3(-865.0, 0.05, 620.0)" in main
