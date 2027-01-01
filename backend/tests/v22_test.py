@@ -150,6 +150,10 @@ with SessionLocal() as db:
     fleet_vehicle = db.get(OwnedVehicle, fleet_vehicle_id)
     assert fleet_vehicle and fleet_vehicle.model_id == 'city_bus'
     assert '"job_fleet"' in fleet_vehicle.extras_json
+# Transport shift checkpoints cannot be completed while the government vehicle is still stored.
+uncollected_progress = c.post('/v22/jobs/progress', headers=fleet_headers,
+    json={'run_id':fleet_run_id,'stage':'1','idempotency_key':'v22-fleet-without-vehicle'})
+assert uncollected_progress.status_code == 409, uncollected_progress.text
 # Temporary fleet is excluded from citizen garage, ownership records and all sale channels.
 assert all(int(row['id']) != fleet_vehicle_id for row in c.get('/vehicles/mine', headers=fleet_headers).json())
 fleet_wallet = c.get('/v29/documents/me', headers=fleet_headers)
