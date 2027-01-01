@@ -503,6 +503,12 @@ func fetch_v23_armory() -> Error:
 func change_v23_armory(item_id: String, quantity: int, action: String) -> Error:
     return _send("v23_armory_change", "/v23/army/armory", HTTPClient.METHOD_POST, {"item_id":item_id,"quantity":quantity,"action":action}, true)
 
+func fetch_v68_faction_armory() -> Error:
+    return _send("v68_faction_armory", "/factions/armory", HTTPClient.METHOD_GET, {}, true)
+
+func collect_all_v68_faction_armory() -> Error:
+    return _send("v68_faction_armory_collect_all", "/factions/armory/collect-all", HTTPClient.METHOD_POST, {}, true)
+
 func fetch_v23_guard_headquarters() -> Error:
     return _send("v23_guard_hq", "/v23/guard/headquarters", HTTPClient.METHOD_GET, {}, true)
 
