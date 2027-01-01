@@ -241,13 +241,17 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
                 {"account": account.id, "server": account.server_id, "now": now}).first()
             if permit:
                 raise HTTPException(409, "لديك رخصة سلاح سارية بالفعل")
-        active = db.execute(text("""SELECT id FROM v97_training_sessions
+        active = db.execute(text("""SELECT id,course_id,expires_at FROM v97_training_sessions
             WHERE account_id=:account AND server_id=:server AND status='active'"""),
-            {"account": account.id, "server": account.server_id}).first()
+            {"account": account.id, "server": account.server_id}).mappings().first()
+        if active and int(active["expires_at"]) > now:
+            active_course = "القيادة" if active["course_id"] == "driving" else "الرماية"
+            raise HTTPException(409, f"لديك جلسة {active_course} نشطة؛ أكملها قبل بدء دورة أخرى")
         if active:
             db.execute(text("""UPDATE v97_training_sessions
-                SET status='cancelled',updated_at=:now WHERE id=:id"""),
-                {"now": now, "id": active[0]})
+                SET status='expired',updated_at=:now WHERE id=:id AND status='active'"""),
+                {"now": now, "id": active["id"]})
+            db.commit()
         try:
             result = db.execute(text("""INSERT INTO v97_training_sessions
                 (account_id,server_id,course_id,vehicle_id,status,step_index,hit_targets,
