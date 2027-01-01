@@ -166,6 +166,13 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
     @app.get("/v97/training/me")
     def v97_training_me(account=Depends(current_account), db=Depends(db_dep)):
         now = int(time.time())
+        expired_sessions = db.execute(text("""UPDATE v97_training_sessions
+            SET status='expired',updated_at=:now
+            WHERE account_id=:account AND server_id=:server
+              AND status='active' AND expires_at<=:now"""),
+            {"now": now, "account": account.id, "server": account.server_id})
+        if expired_sessions.rowcount:
+            db.commit()
         sessions = db.execute(text("""SELECT id,course_id,status,step_index,hit_targets,
             started_at,expires_at FROM v97_training_sessions
             WHERE account_id=:account AND server_id=:server
@@ -178,11 +185,17 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
             FROM v97_weapon_permits WHERE account_id=:account AND server_id=:server
             ORDER BY id DESC LIMIT 1"""),
             {"account": account.id, "server": account.server_id}).mappings().first()
+        car_payload = dict(car) if car else None
+        if car_payload and int(car_payload.get("expires_at") or 0) > 0 and int(car_payload["expires_at"]) <= now:
+            car_payload["status"] = "expired"
+        weapon_payload = dict(weapon) if weapon else None
+        if weapon_payload and int(weapon_payload.get("expires_at") or 0) <= now:
+            weapon_payload["status"] = "expired"
         return {
             "success": True,
             "sessions": [dict(row) for row in sessions],
-            "driving_license": dict(car) if car else None,
-            "weapon_permit": dict(weapon) if weapon else None,
+            "driving_license": car_payload,
+            "weapon_permit": weapon_payload,
         }
 
     @app.post("/v97/training/start")
