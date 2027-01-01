@@ -4611,15 +4611,8 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         """), {"account": account.id, "server": account.server_id, "vehicle": row.id, "now": now}).first()
         if not is_owner or not training:
             raise HTTPException(403, "سيارة التدريب لا تعمل إلا أثناء حصة قيادة نشطة")
-    elif model_category != "motorcycle":
-        licence = db.execute(text("""
-            SELECT id FROM v28_license_applications
-            WHERE account_id=:account AND license_type='car'
-              AND status='active' AND expires_at>:now
-            ORDER BY id DESC LIMIT 1
-        """), {"account": account.id, "now": now}).first()
-        if not licence:
-            raise HTTPException(403, "يلزم الحصول على رخصة قيادة سيارة من مدرسة السياقة أولاً")
+    # Civilian cars and motorcycles are freely drivable. The driving-school course
+    # remains an optional civic qualification and is never a gate for ordinary driving.
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
     active_market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
