@@ -81,7 +81,12 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
     def _vehicle_rows(db, account_id):
         owner_profile = _profile(db, account_id)
         owner_name = owner_profile.display_name if owner_profile else "—"
-        rows = db.query(OwnedVehicle).filter(OwnedVehicle.owner_account_id == account_id).order_by(OwnedVehicle.id.asc()).all()
+        rows = db.query(OwnedVehicle).filter(
+            OwnedVehicle.owner_account_id == account_id,
+            or_(OwnedVehicle.extras_json.is_(None), OwnedVehicle.extras_json.not_like('%"driving_school"%')),
+            or_(OwnedVehicle.extras_json.is_(None), OwnedVehicle.extras_json.not_like('%"job_fleet"%')),
+            ~OwnedVehicle.model_id.in_(("city_bus", "cargo_truck")),
+        ).order_by(OwnedVehicle.id.asc()).all()
         return [{
             "id": row.id, "vin": f"WC-{row.id:08d}", "model_id": row.model_id,
             "name": row.display_name, "owner_name": owner_name, "plate": row.plate, "color": row.color,
