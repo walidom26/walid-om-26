@@ -3,6 +3,7 @@ fd, dbpath = tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL'] = 'sqlite:///' + dbpath
 os.environ['JWT_SECRET'] = 'test-secret-v22-only'
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 from app.main import app, SessionLocal, Account, Profile, JobRun, PlayerState, OwnedVehicle, V22EconomyAudit, live_world
 c=TestClient(app)
 def register(email,name):
