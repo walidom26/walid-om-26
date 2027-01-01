@@ -2244,6 +2244,52 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _message("تم إلغاء الحصة وإرجاع سيارة التدريب إلى المدرسة.")
         "v103_job_fleet_dispatch":
             _message("تم تخصيص مركبة نقل حكومية لورديتك الحالية. تبقى ملكاً للخادم ولا تظهر في مرآبك.")
+        "v104_weapon_range_state":
+            var permit: Dictionary = payload.get("permit", {}) if payload.get("permit", {}) is Dictionary else {}
+            var range_session: Dictionary = payload.get("session", {}) if payload.get("session", {}) is Dictionary else {}
+            var permit_text := "لا يوجد تصريح حمل سلاح نشط."
+            if bool(permit.get("active", false)):
+                permit_text = "تصريح حمل السلاح ساري حتى %s." % Time.get_datetime_string_from_unix_time(int(permit.get("expires_at", 0)), true)
+            var range_text := "لا توجد دورة رماية نشطة."
+            if str(range_session.get("status", "")) == "active":
+                range_text = "الدورة: %d/%d • إصابات %d • نقاط %d • الهدف التالي %d" % [
+                    int(range_session.get("shots_fired", 0)), int(range_session.get("shots_required", 8)),
+                    int(range_session.get("hits", 0)), int(range_session.get("score", 0)),
+                    int(range_session.get("next_target_index", 0))
+                ]
+                var active_world := get_tree().get_first_node_in_group("world_expansion")
+                if is_instance_valid(active_world): active_world.call("set_weapon_range_training_active", true)
+            else:
+                var inactive_world := get_tree().get_first_node_in_group("world_expansion")
+                if is_instance_valid(inactive_world): inactive_world.call("set_weapon_range_training_active", false)
+            _message(permit_text + "\n" + range_text)
+        "v104_weapon_range_enroll":
+            _message("تم تسجيلك في دورة مركز الرماية. الرسوم 500$ من البنك.")
+        "v104_weapon_range_start":
+            var start_world := get_tree().get_first_node_in_group("world_expansion")
+            if is_instance_valid(start_world): start_world.call("set_weapon_range_training_active", true)
+            _message("بدأت الدورة: 8 محاولات. وجّه التصويب نحو الهدف رقم %d ثم اضغط إطلاق محاولة تدريبية." % int(payload.get("next_target_index", 0)))
+        "v104_weapon_range_shot":
+            var shot_world := get_tree().get_first_node_in_group("world_expansion")
+            if bool(payload.get("completed", false)):
+                if is_instance_valid(shot_world): shot_world.call("set_weapon_range_training_active", false)
+                if bool(payload.get("passed", false)):
+                    _message("اجتزت دورة الرماية! النتيجة %d نقطة من 8 محاولات. صدر تصريح حمل السلاح لمدة سنة." % int(payload.get("score", 0)))
+                    ApiClient.fetch_my_licenses()
+                else:
+                    _message("لم تبلغ حد النجاح هذه المرة. النتيجة %d نقطة و%d إصابات. يمكنك إعادة الدورة بعد الانتظار." % [
+                        int(payload.get("score", 0)), int(payload.get("hits", 0))
+                    ])
+            else:
+                _message("المحاولة %d/%d • إصابات %d • نقاط %d • الهدف التالي %d" % [
+                    int(payload.get("shots_fired", 0)), int(payload.get("shots_required", 8)),
+                    int(payload.get("hits", 0)), int(payload.get("score", 0)),
+                    int(payload.get("next_target_index", 0))
+                ])
+        "v104_weapon_range_cancel":
+            var cancel_world := get_tree().get_first_node_in_group("world_expansion")
+            if is_instance_valid(cancel_world): cancel_world.call("set_weapon_range_training_active", false)
+            _message("تم إلغاء دورة الرماية.")
         _:
             if _root.visible and _is_entered:
                 _message("نتيجة " + operation + ": " + JSON.stringify(payload))
