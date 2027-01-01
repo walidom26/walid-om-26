@@ -5351,6 +5351,10 @@ def hospital_treatment(account: Account = Depends(current_account), db: Session 
     row.health = 100
     row.is_down = False
     row.updated_at = datetime.now(timezone.utc)
+    timer = db.get(MedicalDownTimer, account.id)
+    if timer:
+        timer.state = "revived"
+        timer.ems_called_at = None
     db.add(WalletTransaction(account_id=account.id, amount=-cost, kind="hospital", reason="Hospital treatment"))
     db.commit()
     return {"success": True, "health": 100, "cost": cost, "cash": profile.cash}
