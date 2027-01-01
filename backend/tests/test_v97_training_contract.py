@@ -112,6 +112,22 @@ def test_v97_car_license_gate_exempts_motorcycles_and_only_allows_learner_spawns
     assert "الدراجات النارية مستثناة" in main
 
 
+def test_vehicle_world_movement_requires_vehicle_or_faction_lease_packets():
+    main = read("backend/app/main.py")
+    api = read("scripts/systems/api_client.gd")
+    game = read("scripts/main.gd")
+    assert 'if kind in {"vehicle_pose", "faction_vehicle_pose"}:' in main
+    assert "authorize_vehicle_lease(" in main
+    assert "_require_vehicle_driving_authority(vehicle_db, owned, vehicle_account, now_wall)" in main
+    assert "FactionVehicleLease.lease_token == lease_token" in main
+    assert 'current["vehicle_mode_active"] = True' in main
+    assert '"vehicle_pose_required"' in main
+    assert 'packet["type"] = "vehicle_pose"' in api
+    assert 'packet["type"] = "faction_vehicle_pose"' in api
+    assert "active_vehicle_lease_token, \"\", vehicle_speed_mps" in game
+    assert '0, "", active_faction_lease_token, vehicle_speed_mps' in game
+
+
 def test_v97_range_issues_permit_only_after_five_distinct_range_targets():
     training = read("backend/app/v97_training.py")
     assert "RANGE_TARGETS = [" in training
