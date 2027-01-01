@@ -1642,7 +1642,10 @@ def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends
 
 @app.get("/vehicles/mine")
 def my_vehicles(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == account.id)).all()
+    rows = db.scalars(select(OwnedVehicle).where(
+        OwnedVehicle.owner_account_id == account.id,
+        OwnedVehicle.job_run_id.is_(None),
+    )).all()
     result = [vehicle_payload(v) for v in rows]
     owned_ids = {int(v.id) for v in rows}
     now = int(time.time())
@@ -2753,7 +2756,7 @@ def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account)
 
 @app.get("/vehicles/catalog")
 def vehicle_catalog():
-    return [{"id":key,**value,"available_to_players":value["price"] > 0} for key,value in VEHICLE_CATALOG.items()]
+    return [{"id":key,**value,"available_to_players":value["price"] > 0 and not value.get("faction") and not value.get("job_only", False)} for key,value in VEHICLE_CATALOG.items()]
 
 @app.get("/vehicles/showrooms")
 def vehicle_showrooms():
@@ -2761,7 +2764,7 @@ def vehicle_showrooms():
     civilian = [
         {"id": key, **value}
         for key, value in VEHICLE_CATALOG.items()
-        if value.get("price", 0) > 0 and not value.get("faction")
+        if value.get("price", 0) > 0 and not value.get("faction") and not value.get("job_only", False)
     ]
     # Keep each advertised dealership separate. In particular, sports and
     # legendary vehicles must never silently fall into the standard showroom.
@@ -2783,7 +2786,10 @@ def buy_vehicle(data: PurchaseIn, account: Account = Depends(current_account), d
     if data.item_id not in VEHICLE_CATALOG: raise HTTPException(404, "Vehicle not found")
     item = VEHICLE_CATALOG[data.item_id]
     name, price = item["name"], item["price"]
-    if price <= 0: raise HTTPException(403, "Faction vehicle is not sold to civilians")
+    if item.get("job_only", False):
+        raise HTTPException(403, "هذه المركبة مخصصة لوردية مهنية ولا تباع للمواطنين")
+    if price <= 0 or item.get("faction"):
+        raise HTTPException(403, "Faction vehicle is not sold to civilians")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
     profile.bank -= price
