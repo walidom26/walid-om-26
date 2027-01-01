@@ -32,8 +32,16 @@ crime=c.post('/v24/crime/activities',headers=member,json={'activity_key':'vehicl
 assert c.get('/v24/crime/wanted',headers=member).json()['wanted']>0
 assert c.post('/v24/crime/evidence',headers=member,json={'evidence_type':'report','description':'دليل RP مختوم'}).status_code==200
 assert c.post('/v24/crime/reports',headers=member,json={'target_id':target['account_id'],'description':'بلاغ RP متوازن'}).status_code==200
+# Civilian weapon loadouts require a current V97 permit; non-lethal training gear remains available.
+denied=c.put('/v24/combat/loadout',headers=h(target['access_token']),json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}); assert denied.status_code==403,denied.text
+nonlethal=c.put('/v24/combat/loadout',headers=h(target['access_token']),json={'weapon_id':'nonlethal','ammo':6,'reserve_ammo':24}); assert nonlethal.status_code==200,nonlethal.text
+with SessionLocal() as db:
+    member_row=db.get(Account,b['account_id'])
+    db.execute(text("INSERT INTO v97_weapon_permits(account_id,server_id,status,issued_at,expires_at,training_session_id) VALUES(:a,:s,'active',:n,:x,0)"),
+               {'a':b['account_id'],'s':member_row.server_id,'n':int(time.time()),'x':int(time.time())+86400})
+    db.commit()
 assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
-fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==50 and fire.json()['clamped'] is True
+fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==20 and fire.json()['clamped'] is True
 assert c.post('/v24/combat/reload',headers=member).status_code==200
 assert c.post('/v24/court/roles',headers=ah,json={'account_id':judge['account_id'],'role':'judge','license_no':'J-V24-1'}).status_code==200
 case=c.post('/v24/court/cases',headers=leader,json={'defendant_id':target['account_id'],'charge':'V24 RP charge','details':'قضية اختبار'}); assert case.status_code==200,case.text
