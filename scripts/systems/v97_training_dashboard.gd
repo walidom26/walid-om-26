@@ -206,11 +206,13 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         var weapon_status := "غير متوفرة" if not weapon is Dictionary else str(weapon.get("status", "غير متوفرة"))
         var sessions: Array = payload.get("sessions", [])
         var active_session: Dictionary = {}
+        var other_active_session: Dictionary = {}
         for session_data in sessions:
             if session_data is Dictionary and str(session_data.get("status", "")) == "active":
                 if str(session_data.get("course_id", "")) == _course_id:
                     active_session = session_data
-                    break
+                else:
+                    other_active_session = session_data
         if not active_session.is_empty():
             _session_id = int(active_session.get("id", 0))
             _step_index = int(active_session.get("step_index", 0))
@@ -231,7 +233,14 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _hit_count = 0
             route_waypoint_requested.emit(false, Vector3.ZERO, "")
             _progress.text = "رخصة السياقة: %s\nرخصة السلاح: %s" % [car_status, weapon_status]
-            if _course_id == "weapon" and weapon_status == "active":
+            if not other_active_session.is_empty():
+                var other_course := str(other_active_session.get("course_id", ""))
+                var other_label := "مدرسة تعليم السياقة" if other_course == "driving" else "ميدان الرماية"
+                _progress.text = "لديك جلسة نشطة في: %s\nأكملها أولاً قبل بدء دورة أخرى." % other_label
+                _action.text = "جلسة تدريب أخرى نشطة"
+                _action.disabled = true
+                _set_status("جلسة أخرى محفوظة على هذا السيرفر. افتح " + other_label + " لمتابعتها دون فقدان تقدمك.")
+            elif _course_id == "weapon" and weapon_status == "active":
                 _action.text = "رخصة السلاح سارية"
                 _action.disabled = true
                 _set_status("لديك تصريح حمل سلاح ساري؛ لا تحتاج إلى إعادة اختبار الرماية الآن.")
