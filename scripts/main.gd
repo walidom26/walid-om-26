@@ -2178,8 +2178,7 @@ func _build_vehicle_panel(root: Control) -> void:
         ["تنفيذية فاخرة • 92,000","luxury_sedan"],["دفع رباعي • 52,000","family_suv"],
         ["طرق وعرة • 46,000","offroad_4x4"],["بيك أب • 36,000","pickup"],
         ["كهربائية • 61,000","electric_sedan"],["دراجة رياضية • 9,000","sport_motorcycle"],
-        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"],
-        ["حافلة • 90,000","city_bus"],["شاحنة نقل • 110,000","cargo_truck"]
+        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"]
     ]
     for item in models:
         vehicle_model_select.add_item(str(item[0]))
@@ -3047,8 +3046,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v22_job_state":
             if ApiClient.active_v22_job_run_id > 0:
                 var shift_text := "الوظيفة: %s | الوردية: %d | المرحلة التالية: %d/%d | إنجاز اليوم: %d/%d | دخل اليوم: %d WC$ | رتبة المهنة: %d (باقي %d ورديات للترقية)" % [str(payload.get("job_id", "")), ApiClient.active_v22_job_run_id, ApiClient.active_v22_job_stage + 1, int(payload.get("required_stages", 0)), int(payload.get("daily_completed", 0)), int(payload.get("daily_limit", 8)), int(payload.get("daily_earnings", 0)), int(payload.get("career_rank", 1)), int(payload.get("career_next_rank_at", 10))]
+                var job_vehicle: Variant = payload.get("job_vehicle", {})
+                if job_vehicle is Dictionary and not job_vehicle.is_empty() and is_instance_valid(vehicle_id_input):
+                    vehicle_id_input.text = str(job_vehicle.get("vehicle_id", ""))
                 if is_instance_valid(online_job_status_label): online_job_status_label.text = shift_text
-                _online_feedback("استُعيدت ورديتك المحفوظة. " + shift_text)
+                _online_feedback("استُعيدت ورديتك المحفوظة. " + shift_text + (" | لديك مركبة مهنية مؤقتة؛ أعدها لساحة التسليم قبل الإنهاء." if job_vehicle is Dictionary and not job_vehicle.is_empty() else ""))
             else:
                 var selected_job := str(payload.get("job_id", "Unemployed"))
                 var career_text := "وظيفتك الحالية: %s | ورديات اليوم: %d/%d | المتبقي: %d | دخل اليوم: %d WC$ | رتبة المهنة: %d" % [selected_job, int(payload.get("daily_completed", 0)), int(payload.get("daily_limit", 8)), int(payload.get("daily_remaining", 8)), int(payload.get("daily_earnings", 0)), int(payload.get("career_rank", 1))]
@@ -3058,7 +3060,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم تسجيل الوظيفة الجديدة على الخادم.")
             ApiClient.fetch_v22_job_state()
         "v22_start_job":
-            _online_feedback("بدأت وردية العمل رقم " + str(payload.get("run_id", "")) + ". نفّذ مراحلها بالتتابع.")
+            _online_feedback("بدأت وردية العمل رقم " + str(payload.get("run_id", "")) + ". المركبة المهنية عهدة مؤقتة؛ أعدها إلى ساحة التسليم قبل إنهاء الوردية.")
+            var job_vehicle: Variant = payload.get("job_vehicle", {})
+            if job_vehicle is Dictionary and not job_vehicle.is_empty():
+                var job_vehicle_id := int(job_vehicle.get("vehicle_id", 0))
+                if job_vehicle_id > 0:
+                    var dispatch_error := ApiClient.spawn_owned_vehicle(job_vehicle_id)
+                    if dispatch_error != OK:
+                        _online_feedback("تم فتح الوردية، لكن تعذر استدعاء مركبة المهمة: " + str(dispatch_error))
+                    elif is_instance_valid(vehicle_id_input):
+                        vehicle_id_input.text = str(job_vehicle_id)
             ApiClient.fetch_v22_job_state()
         "v22_job_progress":
             _online_feedback("تم اعتماد المرحلة: " + str(payload.get("stage_name", "")) + " (" + str(payload.get("completed_stages", 0)) + "/" + str(payload.get("required_stages", 0)) + ").")
