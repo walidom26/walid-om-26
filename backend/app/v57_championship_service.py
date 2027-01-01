@@ -489,7 +489,7 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
         ))
         entry = ChampionshipEntry(
             championship_id=championship.id, account_id=account.id,
-            server_id=account.server_id, display_name=profile.display_name,
+            server_id=account.server_id, display_name=str(getattr(profile, "display_name", account.email))[:24],
             vehicle_id=vehicle.id, status="registered",
             paid_cash=int(championship.entry_fee), created_at=now,
         )
@@ -527,7 +527,7 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
         if expected > 0 and data.checkpoint_key == CHAMPIONSHIP_CHECKPOINTS[expected - 1]["key"]:
             db.commit()
             return {"accepted": True, "idempotent": True, "next_checkpoint": expected,
-                    "finished": round_entry.status == "qualified"}
+                    "finished": int(round_entry.finished_at_ms) > 0}
         if expected >= len(CHAMPIONSHIP_CHECKPOINTS) or data.checkpoint_key != CHAMPIONSHIP_CHECKPOINTS[expected]["key"]:
             raise HTTPException(409, "اجتز نقاط مسار البطولة بالترتيب")
         vehicle = db.scalar(select(OwnedVehicle).where(
@@ -539,9 +539,11 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
                 or '"job_fleet"' in (vehicle.extras_json or "")
                 or '"driving_school"' in (vehicle.extras_json or "")):
             raise HTTPException(409, "انتهت عهدة قيادة مركبة السباق؛ أعد إخراج سيارتك")
+        # _v22_current_world_position returns None for absent or stale
+        # authenticated world poses; it does not expose a client-controlled age.
         position = server_position(account.id)
-        if not position or float(position.get("age", 999.0)) > MAX_POSE_AGE_SECONDS:
-            raise HTTPException(409, "موقعك المباشر غير متاح؛ اتصل بعالم المدينة وأعد المحاولة")
+        if not position:
+            raise HTTPException(409, "موقعك المباشر غير متاح أو قديم؛ اتصل بعالم المدينة وأعد المحاولة")
         point = CHAMPIONSHIP_CHECKPOINTS[expected]
         distance = math.hypot(float(position["x"]) - point["x"], float(position["z"]) - point["z"])
         if distance > float(point["radius"]):
