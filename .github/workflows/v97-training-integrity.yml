@@ -1,0 +1,47 @@
+name: V97 Driving School and Civilian Range Integrity
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/v97_training.py"
+      - "backend/app/main.py"
+      - "backend/app/documents_v29.py"
+      - "backend/tests/test_v97_training_contract.py"
+      - "scripts/main.gd"
+      - "scripts/world_expansion.gd"
+      - "scripts/systems/v97_training_dashboard.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/ui/document_wallet_dashboard.gd"
+      - "data/city_venues_catalog.json"
+      - ".github/workflows/v97-training-integrity.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/v97_training.py"
+      - "backend/app/main.py"
+      - "backend/app/documents_v29.py"
+      - "backend/tests/test_v97_training_contract.py"
+      - "scripts/main.gd"
+      - "scripts/world_expansion.gd"
+      - "scripts/systems/v97_training_dashboard.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/ui/document_wallet_dashboard.gd"
+      - "data/city_venues_catalog.json"
+      - ".github/workflows/v97-training-integrity.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  v97-contracts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install pytest
+        run: python -m pip install --disable-pip-version-check pytest
+      - name: Validate V97 training integration
+        run: python -m pytest -q backend/tests/test_v97_training_contract.py
