@@ -31,6 +31,11 @@ catalog = client.get('/vehicles/catalog')
 assert catalog.status_code == 200 and len(catalog.json()) >= 20
 assert {"economy_hatch","sport_coupe","luxury_sedan","offroad_4x4","sport_motorcycle","city_bus","cargo_truck"}.issubset({v["id"] for v in catalog.json()})
 assert client.post('/vehicles/buy',headers=headers(seller_token),json={"item_id":"police_sedan"}).status_code == 403
+assert client.post('/vehicles/buy',headers=headers(seller_token),json={"item_id":"city_bus"}).status_code == 403
+assert client.post('/vehicles/buy',headers=headers(seller_token),json={"item_id":"cargo_truck"}).status_code == 403
+job_catalog = {row["id"]: row for row in catalog.json()}
+assert job_catalog["city_bus"]["job_only"] is True and job_catalog["city_bus"]["available_to_players"] is False
+assert job_catalog["cargo_truck"]["job_only"] is True and job_catalog["cargo_truck"]["available_to_players"] is False
 bought=client.post('/vehicles/buy',headers=headers(seller_token),json={"item_id":"compact_sedan"})
 assert bought.status_code==200,bought.text
 vehicle_id=bought.json()["vehicle_id"]
