@@ -2,7 +2,7 @@
 All mutations are account-scoped, transactional and auditable. Raw SQL keeps this additive
 module compatible with the V23 SQLAlchemy model registry and both SQLite/PostgreSQL.
 """
-import time, secrets
+import time, secrets, math
 from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
