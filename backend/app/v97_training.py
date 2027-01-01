@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 import time
 
-from fastapi import Depends, HTTPException
+from fastapi import Body, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -225,7 +225,8 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
         }
 
     @app.post("/v97/training/start")
-    def v97_training_start(data: TrainingStartIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v97_training_start(data: dict = Body(...), account=Depends(current_account), db=Depends(db_dep)):
+        data = TrainingStartIn.model_validate(data)
         now = int(time.time())
         pose = _live_pose(live_world, account)
         if data.course_id == "driving":
@@ -280,7 +281,8 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
                 "firing_line": FIRING_LINE, "next_target": 0, "expires_at": expires}
 
     @app.post("/v97/training/checkpoint")
-    def v97_training_checkpoint(data: TrainingCheckpointIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v97_training_checkpoint(data: dict = Body(...), account=Depends(current_account), db=Depends(db_dep)):
+        data = TrainingCheckpointIn.model_validate(data)
         row = _session(db, account, data.session_id, "driving")
         if data.checkpoint_index != int(row["step_index"]):
             raise HTTPException(409, "يجب اجتياز نقاط المسار بالترتيب")
@@ -329,7 +331,8 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
                 "license": license_payload}
 
     @app.post("/v97/training/target-hit")
-    def v97_training_target_hit(data: TrainingShotIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v97_training_target_hit(data: dict = Body(...), account=Depends(current_account), db=Depends(db_dep)):
+        data = TrainingShotIn.model_validate(data)
         row = _session(db, account, data.session_id, "weapon")
         now = int(time.time())
         pose = _live_pose(live_world, account)
