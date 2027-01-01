@@ -1,6 +1,8 @@
 extends CanvasLayer
 ## V97 touch-first training controller. Server responses remain the source of progress.
 
+signal route_waypoint_requested(active: bool, target: Vector3, caption: String)
+
 var _game_root: Node
 var _panel: PanelContainer
 var _status: Label
@@ -79,6 +81,7 @@ func open_course(course_id: String) -> void:
         _step_index = 0
         _hit_count = 0
     _course_id = course_id
+    route_waypoint_requested.emit(false, Vector3.ZERO, "")
     _action.disabled = false
     _panel.visible = true
     visible = true
@@ -122,6 +125,17 @@ func record_target_hit(index: int) -> Error:
 func has_active_weapon_course() -> bool:
     return _course_id == "weapon" and _session_id > 0 and _hit_count < 5
 
+func _set_route_waypoint(checkpoint: Variant) -> void:
+    if not checkpoint is Dictionary:
+        route_waypoint_requested.emit(false, Vector3.ZERO, "")
+        return
+    var coordinates: Variant = checkpoint.get("position", [])
+    if not coordinates is Array or coordinates.size() != 3:
+        route_waypoint_requested.emit(false, Vector3.ZERO, "")
+        return
+    var target := Vector3(float(coordinates[0]), float(coordinates[1]), float(coordinates[2]))
+    route_waypoint_requested.emit(true, target, str(checkpoint.get("title_ar", "نقطة القيادة التالية")))
+
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if not visible and not _panel.visible:
         return
@@ -135,6 +149,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _progress.text = "الجلسة #%d — توجه إلى نقطة القيادة 1 من 5." % _session_id
             _set_status("انطلقت الجولة. قد بهدوء واتبع العلامات الذهبية.")
             _action.text = "اتبع مسار القيادة"
+            _set_route_waypoint(payload.get("next_checkpoint", {}))
         else:
             _progress.text = "الجلسة #%d — الأهداف المصابة: 0 من 5." % _session_id
             _set_status("قف على خط الرماية، وجّه الكاميرا نحو الهدف ثم اضغط تسجيل إصابة.")
@@ -151,9 +166,11 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _session_id = 0
             _action.text = "تم إصدار الرخصة"
             _action.disabled = true
+            route_waypoint_requested.emit(false, Vector3.ZERO, "")
         else:
             _progress.text = "الجلسة #%d — تقدمك %d من 5. تابع إلى العلامة التالية." % [_session_id, _step_index]
             _set_status("تم اعتماد النقطة السابقة من الخادم.")
+            _set_route_waypoint(payload.get("next_checkpoint", {}))
         return
     if operation == "v97_training_target_hit":
         if not success:
