@@ -369,6 +369,7 @@ func _ready() -> void:
     v97_training_dashboard.name = "V97TrainingDashboard"
     add_child(v97_training_dashboard)
     v97_training_dashboard.configure(self)
+    v97_training_dashboard.connect("route_waypoint_requested", _on_live_event_waypoint_requested)
     law_enforcement_dashboard = LAW_ENFORCEMENT_DASHBOARD.new()
     law_enforcement_dashboard.name = "LawEnforcementDashboard"
     add_child(law_enforcement_dashboard)
