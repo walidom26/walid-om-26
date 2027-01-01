@@ -41,14 +41,14 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
 
     class RequestIn(BaseModel):
         target_account_id: int = Field(gt=0)
-        document_type: str = Field(pattern="^(identity|driving_license|vehicle_specs|work_record|property_ownership)$")
+        document_type: str = Field(pattern="^(identity|driving_license|weapon_permit|vehicle_specs|work_record|property_ownership)$")
         vehicle_id: int | None = Field(default=None, gt=0)
 
     class DecisionIn(BaseModel):
         decision: str = Field(pattern="^(approve|reject)$")
 
     class PresentIn(BaseModel):
-        document_type: str = Field(pattern="^(identity|driving_license|vehicle_specs|work_record|property_ownership)$")
+        document_type: str = Field(pattern="^(identity|driving_license|weapon_permit|vehicle_specs|work_record|property_ownership)$")
         vehicle_id: int | None = Field(default=None, gt=0)
 
     class ResignIn(BaseModel):
@@ -265,18 +265,27 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                 "careers": careers, "total_factions": len(faction_ids),
                 "total_service_periods": len(careers), "active": bool(current)}
 
-    def _wallet(db, account_id):
+    def _wallet(db, account_id, server_id=None):
         profile = _profile(db, account_id)
         member = _member(db, account_id)
+        now = int(time.time())
         licenses = db.query(PlayerLicense).filter(PlayerLicense.account_id == account_id).order_by(PlayerLicense.created_at.desc()).all()
         license_records = [{"id": x.id, "type": x.license_type, "status": x.status,
                             "issued_at": int(x.created_at.timestamp()) if x.created_at else 0,
                             "expires_at": 0} for x in licenses]
-        v28_rows = db.execute(text("SELECT id,license_type,status,applied_at,expires_at FROM v28_license_applications WHERE account_id=:a ORDER BY id DESC"),
-                              {"a": account_id}).mappings().all()
-        license_records.extend([{"id": row["id"], "type": row["license_type"], "status": row["status"],
+        v28_rows = db.execute(text("SELECT id,license_type,status,applied_at,expires_at FROM v28_license_applications WHERE account_id=:a AND server_id=:s ORDER BY id DESC"),
+                              {"a": account_id, "s": str(server_id or "")}).mappings().all()
+        license_records.extend([{"id": row["id"], "type": row["license_type"],
+                                 "status": "expired" if int(row["expires_at"] or 0) > 0 and int(row["expires_at"] or 0) <= now else row["status"],
                                  "issued_at": row["applied_at"], "expires_at": row["expires_at"]}
                                 for row in v28_rows])
+        weapon_row = db.execute(text("""SELECT id,status,issued_at,expires_at FROM v104_weapon_permits
+            WHERE account_id=:a AND server_id=:s ORDER BY id DESC LIMIT 1"""),
+            {"a": account_id, "s": str(server_id or "")}).mappings().first()
+        weapon_payload = dict(weapon_row) if weapon_row else {"status": "missing", "expires_at": 0}
+        if weapon_row and (str(weapon_row["status"]) != "active" or int(weapon_row["expires_at"] or 0) <= now):
+            weapon_payload["status"] = "expired"
+        weapon_payload["active"] = bool(weapon_row and str(weapon_row["status"]) == "active" and int(weapon_row["expires_at"] or 0) > now)
         documents = {
             "identity": {"full_name": profile.display_name, "age": None,
                          "identity_number": f"ID-{account_id:08d}", "player_id": account_id,
@@ -284,6 +293,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                          "faction_id": member.faction_id if member else None,
                          "gang_id": None, "violations": {"misdemeanors": None, "violations": None, "felonies": None}},
             "driving_license": license_records,
+            "weapon_permit": weapon_payload,
             "permissions": {"can_request_documents": bool(member and member.faction_id in FACTIONS and member.on_duty and member.rank >= 1)},
             "ownership": _ownership(db, account_id)
         }
@@ -292,17 +302,19 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             documents["work_record"] = work_record
         return documents
 
-    def _requested_document(db, account_id, document_type, vehicle_id=None):
+    def _requested_document(db, account_id, document_type, vehicle_id=None, server_id=None):
         if document_type == "vehicle_specs":
             if not vehicle_id:
                 raise HTTPException(422, "vehicle_id is required for vehicle specifications")
         elif vehicle_id is not None:
             raise HTTPException(422, "vehicle_id is only valid for vehicle specifications")
-        wallet = _wallet(db, account_id)
+        wallet = _wallet(db, account_id, server_id)
         if document_type == "identity":
             return {"identity": wallet["identity"]}
         if document_type == "driving_license":
             return {"driving_license": wallet["driving_license"]}
+        if document_type == "weapon_permit":
+            return {"weapon_permit": wallet["weapon_permit"]}
         if document_type == "work_record":
             if "work_record" not in wallet:
                 raise HTTPException(404, "لا يوجد سجل خدمة فصائل لهذا اللاعب")
@@ -319,7 +331,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
 
     @app.get("/v29/documents/me")
     def v29_document_wallet(account=Depends(current_account), db=Depends(db_dep)):
-        return {"success": True, "documents": _wallet(db, account.id)}
+        return {"success": True, "documents": _wallet(db, account.id, account.server_id)}
 
     @app.post("/v29/factions/resign")
     def v29_faction_resign(account=Depends(current_account), db=Depends(db_dep)):
@@ -330,7 +342,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
     @app.post("/v29/documents/present")
     def v29_present_document(data: PresentIn, account=Depends(current_account), db=Depends(db_dep)):
         key = data.document_type
-        snapshot = _requested_document(db, account.id, key, data.vehicle_id)
+        snapshot = _requested_document(db, account.id, key, data.vehicle_id, account.server_id)
         db.execute(text("INSERT INTO v29_document_audit(actor_id,target_id,action,document_type,created_at) VALUES(:a,:t,'present',:d,:n)"),
                    {"a": account.id, "t": account.id, "d": key, "n": int(time.time())})
         db.commit()
@@ -342,6 +354,10 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         _is_authorized_officer(db, account.id)
         if data.target_account_id == account.id:
             raise HTTPException(400, "Cannot request your own document")
+        target_server = db.execute(text("SELECT server_id FROM accounts WHERE id=:a"),
+                                   {"a": data.target_account_id}).scalar_one_or_none()
+        if target_server is None or str(target_server) != str(account.server_id):
+            raise HTTPException(404, "Target character not found on this server")
         if not db.get(Profile, data.target_account_id):
             raise HTTPException(404, "Target character not found")
         officer_state = db.get(PlayerState, account.id)
@@ -399,7 +415,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             item = dict(row)
             if row["status"] == "approved":
                 item["document"] = _requested_document(
-                    db, int(row["target_id"]), row["document_type"], row["vehicle_id"]
+                    db, int(row["target_id"]), row["document_type"], row["vehicle_id"], account.server_id
                 )
             result.append(item)
         return {"success": True, "requests": result}
@@ -422,7 +438,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         result = {"success": True, "status": status, "request_id": request_id}
         if status == "approved":
             result["document"] = _requested_document(
-                db, account.id, row["document_type"], row["vehicle_id"]
+                db, account.id, row["document_type"], row["vehicle_id"], account.server_id
             )
         db.commit()
         return result
