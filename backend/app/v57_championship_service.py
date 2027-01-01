@@ -63,6 +63,7 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
     db_dep = context["db_dep"]
     write_db_dep = context.get("serialized_write_db_dep") or db_dep
     server_position = context["server_position"]
+    vehicle_catalog = context.get("vehicle_catalog", {})
 
     class Championship(Base):
         __tablename__ = "v57_championships"
@@ -472,7 +473,13 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
             OwnedVehicle.owner_account_id == account.id,
         ).with_for_update())
         extras = (vehicle.extras_json or "") if vehicle else ""
-        if (not vehicle or vehicle.stored or int(vehicle.health) <= 0
+        catalog_item = vehicle_catalog.get(vehicle.model_id, {}) if vehicle else {}
+        vehicle_class = ""
+        if isinstance(catalog_item, dict):
+            vehicle_class = str(catalog_item.get("class", catalog_item.get("category", catalog_item.get("type", "")))).lower()
+        vehicle_identity = f"{getattr(vehicle, 'model_id', '')} {vehicle_class}".lower()
+        is_motorcycle = any(token in vehicle_identity for token in ("motorcycle", "motorbike", "scooter", "sport_bike"))
+        if (not vehicle or is_motorcycle or vehicle.stored or int(vehicle.health) <= 0
                 or not vehicle.lease_token or int(vehicle.lease_until) <= now
                 or vehicle.model_id in {"city_bus", "cargo_truck"}
                 or '"job_fleet"' in extras or '"driving_school"' in extras):
