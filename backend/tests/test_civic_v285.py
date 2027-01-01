@@ -1,10 +1,10 @@
-import os, tempfile
+import os, tempfile, time
 from pathlib import Path
 _tmp = tempfile.TemporaryDirectory()
 os.environ['DATABASE_URL'] = 'sqlite:///' + str(Path(_tmp.name) / 'civic.db')
 os.environ['JWT_SECRET'] = 'test-only-civic-secret-000000000000000000000000'
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from app.main import app, SessionLocal, Account, Profile, FactionMembership, OwnedVehicle
 client = TestClient(app)
 
@@ -57,7 +57,23 @@ assert r.status_code == 200 and r.json()['passed'] is True and r.json()['status'
 # Approval is denied to civilians and allowed only to on-duty government rank 2+.
 r = client.post(f'/rp/civic/licenses/{app_id}/decision', headers=hc, json={'decision':'approve','reason':'Exam and identity verified'})
 assert r.status_code == 403, r.text
+# The registry must reject a written-exam pass until the server records all
+# practical school checkpoints as completed for this exact application.
 r = client.post(f'/rp/civic/licenses/{app_id}/decision', headers=hg, json={'decision':'approve','reason':'Exam and identity verified'})
+assert r.status_code == 409 and 'التدريب العملي' in r.text, r.text
+now = int(time.time())
+with SessionLocal() as db:
+    db.execute(text("""INSERT INTO v103_driving_school_sessions
+        (account_id,server_id,application_id,vehicle_id,session_token,stage,status,
+         started_at,updated_at,expires_at,completed_at)
+        VALUES(:account,'main',:application,:vehicle,:token,4,'completed',
+               :started,:now,:expires,:now)"""),
+        {"account": int(client.get('/rp/civic/identity', headers=hc).json()['citizen_id'].split('-')[1]),
+         "application": app_id, "vehicle": vehicle_id,
+         "token":"civic-completed-driving-school-session-0000000000",
+         "started":now - 600, "now":now, "expires":now + 3600})
+    db.commit()
+r = client.post(f'/rp/civic/licenses/{app_id}/decision', headers=hg, json={'decision':'approve','reason':'اجتياز الامتحان النظري والتدريب العملي'})
 assert r.status_code == 200 and r.json()['status'] == 'active', r.text
 # Vehicle registration is owner-only and paid; road check is police-only.
 r = client.post(f'/rp/civic/vehicles/{vehicle_id}/register', headers=hc)
