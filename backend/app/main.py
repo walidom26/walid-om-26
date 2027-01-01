@@ -6072,6 +6072,12 @@ JOB_STAGE_WAYPOINTS_V22 = {
         {"name": "مقر الحرس الجمهوري", "x": 2750.0, "z": -4075.0},
     ],
 }
+# Dispatch yards are separate from the first work checkpoint so the driver
+# must take the assigned vehicle and begin the route rather than auto-complete stage 1.
+JOB_VEHICLE_DEPOTS_V22 = {
+    "bus_driver": {"model_id": "city_bus", "name": "حافلة النقل البلدي", "x": -132.0, "z": -18.0, "radius": 26.0},
+    "trucker": {"model_id": "cargo_truck", "name": "شاحنة بضائع الميناء", "x": -4280.0, "z": 0.0, "radius": 30.0},
+}
 JOB_STAGE_WAYPOINT_RADIUS_V22 = 18.0
 JOB_STAGE_POSE_MAX_AGE_SECONDS_V22 = 12.0
 
@@ -6383,9 +6389,83 @@ def v22_start_job(account:Account=Depends(current_account),db:Session=Depends(se
     p=_v22_profile(db,account.id); jid=p.job if p.job in JOB_CATALOG_V22 else None
     if not jid: raise HTTPException(400,"Choose an eligible V22 job first")
     if jid=="street_racer": raise HTTPException(409,"استخدم لوحة سباقات المدينة؛ لا تُحتسب مهنة السباق عبر مهام عامة")
-    if db.scalar(select(JobRun).where(JobRun.account_id==account.id,JobRun.status=="active")): raise HTTPException(409,"A job run is already active")
-    run=JobRun(account_id=account.id,job_id=jid,started_at=int(time.time())); db.add(run); db.commit(); db.refresh(run)
-    return {"run_id":run.id,"job_id":jid,"location":JOB_CATALOG_V22[jid][1],"stages":JOB_CATALOG_V22[jid][6],"started_at":run.started_at,"first_waypoint":_v22_waypoint_payload(jid,0)}
+    if db.scalar(select(JobRun).where(JobRun.account_id==account.id,JobRun.status=="active")):
+        raise HTTPException(409,"A job run is already active")
+    now = int(time.time())
+    depot = JOB_VEHICLE_DEPOTS_V22.get(jid)
+    current_position = _v22_current_world_position(account.id) if depot else None
+    if depot:
+        if current_position is None:
+            raise HTTPException(409, "اتصل بعالم اللعب وأرسل موقعاً حديثاً قبل استلام مركبة المهمة")
+        live_session = live_world.by_account.get(account.id)
+        if not live_session or not str(live_session[0]).startswith(str(account.server_id) + ":"):
+            raise HTTPException(403, "جلسة اللعب لا تطابق الخادم المحدد للشخصية")
+        depot_distance = math.hypot(
+            current_position["x"] - float(depot["x"]),
+            current_position["z"] - float(depot["z"]),
+        )
+        if depot_distance > float(depot["radius"]):
+            raise HTTPException(403, "ابدأ الوردية من مستودع المركبة المهنية المحدد على الخريطة")
+    run=JobRun(account_id=account.id,job_id=jid,started_at=now)
+    db.add(run)
+    db.flush()
+    job_vehicle_payload = None
+    if depot:
+        # Refresh the durable player position from the just-verified live world pose.
+        # The normal vehicle-spawn endpoint uses this position to place the dispatched fleet asset.
+        state = db.get(PlayerState, account.id)
+        if state is None:
+            state = PlayerState(
+                account_id=account.id,
+                x=float(current_position["x"]),
+                y=0.15,
+                z=float(current_position["z"]),
+                heading=0.0,
+            )
+            db.add(state)
+        else:
+            state.x = float(current_position["x"])
+            state.y = 0.15
+            state.z = float(current_position["z"])
+            state.updated_at = datetime.now(timezone.utc)
+        model_id = str(depot["model_id"])
+        model = VEHICLE_CATALOG[model_id]
+        job_vehicle = OwnedVehicle(
+            owner_account_id=account.id,
+            model_id=model_id,
+            display_name=str(depot["name"]),
+            plate="WJB" + secrets.token_hex(3).upper(),
+            color="#D4AF37",
+            stored=True,
+            locked=True,
+            fuel=100.0,
+            world_x=float(current_position["x"]) + 3.0,
+            world_y=0.55,
+            world_z=float(current_position["z"]),
+            job_run_id=int(run.id),
+        )
+        db.add(job_vehicle)
+        db.flush()
+        job_vehicle_payload = {
+            "vehicle_id": int(job_vehicle.id),
+            "model_id": model_id,
+            "display_name": str(depot["name"]),
+            "plate": job_vehicle.plate,
+            "dispatch_depot": str(JOB_CATALOG_V22[jid][1]),
+            "required_job": jid,
+            "available_to_players": False,
+        }
+    db.commit()
+    db.refresh(run)
+    return {
+        "run_id":run.id,
+        "job_id":jid,
+        "location":JOB_CATALOG_V22[jid][1],
+        "stages":JOB_CATALOG_V22[jid][6],
+        "started_at":run.started_at,
+        "first_waypoint":_v22_waypoint_payload(jid,0),
+        "job_vehicle":job_vehicle_payload,
+    }
 JOB_STAGE_MIN_GAP_SECONDS = 8
 
 @app.post("/v22/jobs/progress")
