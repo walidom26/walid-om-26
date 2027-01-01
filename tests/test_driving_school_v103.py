@@ -51,9 +51,9 @@ assert "_store_local_vehicle_after_server_return" in main
 
 spawn = backend_main.split("def spawn_owned_vehicle(", 1)[1].split("\n@app.post", 1)[0]
 assert 'row.model_id in {"city_bus", "cargo_truck"} and not is_job_fleet_vehicle' in spawn
-assert 'model_category != "motorcycle"' in spawn
-assert "v28_license_applications" in spawn
-assert 'status=="active"' in spawn or 'status == "active"' in spawn
+assert "v28_license_applications" not in spawn
+assert "يلزم الحصول على رخصة قيادة سيارة" not in spawn
+assert "Civilian cars and motorcycles are freely drivable" in spawn
 assert 'استلام الحافلة أو الشاحنة مسموح من مستودع الوظيفة فقط' in spawn
 assert "depot_distance > 45.0" in spawn
 
@@ -100,4 +100,4 @@ civic = (ROOT / "backend/app/v28_civic.py").read_text(encoding="utf-8")
 assert "يجب اجتياز التدريب العملي في مدرسة تعليم السياقة" in civic
 assert 'licence_days = 365 if row["license_type"] == "car" else 30' in civic
 assert "fleet_vehicles_returned" in backend_main
-print("PASS: V103 practical driving school, car licence enforcement, motorcycle exemption and job-only bus/truck fleet")
+print("PASS: V103 practical driving school, optional driving-school qualification, unrestricted civilian car driving and job-only bus/truck fleet")
