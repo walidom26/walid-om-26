@@ -2394,6 +2394,8 @@ async def world_socket(websocket: WebSocket, room: str):
                             vehicle_account = vehicle_db.get(Account, account_id)
                             if not vehicle_account or vehicle_account.server_id != character_server_id:
                                 raise HTTPException(403, "character_server_mismatch")
+                            vehicle_engine_level = 0
+                            vehicle_performance_level = 0
                             if kind == "vehicle_pose":
                                 owned = vehicle_db.get(OwnedVehicle, vehicle_id)
                                 actor = authorize_vehicle_lease(
@@ -2403,6 +2405,8 @@ async def world_socket(websocket: WebSocket, room: str):
                                     raise HTTPException(403, "vehicle_lease_invalid")
                                 _require_vehicle_driving_authority(vehicle_db, owned, vehicle_account, now_wall)
                                 vehicle_model_id = str(owned.model_id)
+                                vehicle_engine_level = max(0, min(10, int(owned.engine_level or 0)))
+                                vehicle_performance_level = max(0, min(10, int(owned.performance_level or 0)))
                             else:
                                 faction_lease = vehicle_db.scalar(select(FactionVehicleLease).where(
                                     FactionVehicleLease.account_id == account_id,
@@ -2425,8 +2429,7 @@ async def world_socket(websocket: WebSocket, room: str):
                             max_speed = min(
                                 80.0,
                                 float(model_spec["max_speed"]) *
-                                (1.0 + 0.06 * int(getattr(owned, "engine_level", 0) if kind == "vehicle_pose" else 0)
-                                 + 0.05 * int(getattr(owned, "performance_level", 0) if kind == "vehicle_pose" else 0))
+                                (1.0 + 0.06 * vehicle_engine_level + 0.05 * vehicle_performance_level)
                             )
                         auth_cache = {
                             "kind": kind,
