@@ -1464,6 +1464,24 @@ func fetch_v28_road_check(vehicle_id: int) -> Error:
 func fetch_v28_license_questions() -> Error:
     return _send("v28_license_questions", "/rp/civic/licenses/exam/questions", HTTPClient.METHOD_GET, {}, true)
 
+# V97: practical driving school and civilian firearm-permit training.
+func fetch_v97_training_state() -> Error:
+    return _send("v97_training_me", "/v97/training/me", HTTPClient.METHOD_GET, {}, true)
+
+func start_v97_training(course_id: String) -> Error:
+    if not ["driving", "weapon"].has(course_id): return ERR_INVALID_PARAMETER
+    return _send("v97_training_start", "/v97/training/start", HTTPClient.METHOD_POST, {"course_id":course_id}, true)
+
+func advance_v97_training_checkpoint(session_id: int, checkpoint_index: int) -> Error:
+    if session_id <= 0 or checkpoint_index < 0 or checkpoint_index > 4: return ERR_INVALID_PARAMETER
+    return _send("v97_training_checkpoint", "/v97/training/checkpoint", HTTPClient.METHOD_POST,
+        {"session_id":session_id,"checkpoint_index":checkpoint_index}, true)
+
+func record_v97_training_target_hit(session_id: int, target_index: int) -> Error:
+    if session_id <= 0 or target_index < 0 or target_index > 4: return ERR_INVALID_PARAMETER
+    return _send("v97_training_target_hit", "/v97/training/target-hit", HTTPClient.METHOD_POST,
+        {"session_id":session_id,"target_index":target_index}, true)
+
 # V39 mechanic and taxi service APIs.
 func v39_mechanic_create_order(x: float, z: float, vehicle_id: int = 0, kind: String = "repair", repair_type: String = "body") -> Error:
     var body := {"x":x,"z":z,"kind":kind,"repair_type":repair_type}
