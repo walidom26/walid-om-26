@@ -538,6 +538,12 @@ func fetch_v57_championship_leaderboard(championship_id: int) -> Error:
     return _send("v57_championship_leaderboard", "/v57/championships/%d/leaderboard" % championship_id,
         HTTPClient.METHOD_GET, {}, true)
 
+func leave_v57_championship(championship_id: int) -> Error:
+    if championship_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v57_championship_leave", "/v57/championships/%d/leave" % championship_id,
+        HTTPClient.METHOD_POST, {}, true)
+
 func fetch_v23_guard_headquarters() -> Error:
     return _send("v23_guard_hq", "/v23/guard/headquarters", HTTPClient.METHOD_GET, {}, true)
 
