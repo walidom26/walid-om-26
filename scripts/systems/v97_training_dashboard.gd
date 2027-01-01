@@ -205,16 +205,20 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             if _course_id == "weapon":
                 var recorded_hits := str(active_session.get("hit_targets", ""))
                 _hit_count = recorded_hits.split(",", false).size() if not recorded_hits.is_empty() else 0
-                _progress.text = "جلسة قائمة — إصابات مؤكدة: %d من 5\\nرخصة السياقة: %s" % [_hit_count, car_status]
+                _progress.text = "جلسة قائمة — إصابات مؤكدة: %d من 5\nرخصة السياقة: %s" % [_hit_count, car_status]
                 _action.text = "تسجيل إصابة الهدف"
             else:
-                _progress.text = "جلسة قائمة — نقاط القيادة: %d من 5\\nرخصة السلاح: %s" % [_step_index, weapon_status]
+                _progress.text = "جلسة قائمة — نقاط القيادة: %d من 5\nرخصة السلاح: %s" % [_step_index, weapon_status]
                 _action.text = "متابعة مسار القيادة"
                 _set_route_waypoint(active_session.get("next_checkpoint", {}))
             _set_status("استعدنا جلستك النشطة من الخادم؛ أكمل من حيث توقفت.")
             _action.disabled = false
         else:
-            _progress.text = "رخصة السياقة: %s\\nرخصة السلاح: %s" % [car_status, weapon_status]
+            _session_id = 0
+            _step_index = 0
+            _hit_count = 0
+            route_waypoint_requested.emit(false, Vector3.ZERO, "")
+            _progress.text = "رخصة السياقة: %s\nرخصة السلاح: %s" % [car_status, weapon_status]
             if _course_id == "weapon" and weapon_status == "active":
                 _action.text = "رخصة السلاح سارية"
                 _action.disabled = true
