@@ -118,6 +118,9 @@ class OwnedVehicle(Base):
     world_z: Mapped[float] = mapped_column(Float, default=1.0)
     world_heading: Mapped[float] = mapped_column(Float, default=0.0)
     lease_token: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # Non-null only for temporary vehicles dispatched to one active V22 job shift.
+    # Such rows are never player-owned inventory and are removed when the shift closes.
+    job_run_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
     lease_until: Mapped[int] = mapped_column(Integer, default=0)
     last_state_at: Mapped[int] = mapped_column(Integer, default=0)
     last_reported_speed: Mapped[float] = mapped_column(Float, default=0.0)
@@ -567,6 +570,15 @@ class VehicleImpound(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
+# Safe schema upgrade: bind temporary job-fleet vehicles to one shift without
+# changing or reclassifying any existing player-owned vehicle rows.
+with engine.begin() as _job_vehicle_schema_conn:
+    _owned_vehicle_columns = {column["name"] for column in inspect(engine).get_columns("owned_vehicles")}
+    if "job_run_id" not in _owned_vehicle_columns:
+        _job_vehicle_schema_conn.execute(text("ALTER TABLE owned_vehicles ADD COLUMN job_run_id INTEGER NULL"))
+    _job_vehicle_schema_conn.execute(text(
+        "CREATE INDEX IF NOT EXISTS ix_owned_vehicles_job_run_id ON owned_vehicles(job_run_id)"
+    ))
 # Existing characters predate the first-entry guide; mark them as already onboarded.
 # New characters are explicitly initialized as incomplete in create_character below.
 with SessionLocal() as _onboarding_seed_db:
