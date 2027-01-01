@@ -38,6 +38,9 @@ assert "SELECT id FROM v104_weapon_permits" in combat
 assert "require_weapon_authority(db, account, data.weapon_id)" in combat
 assert '"sidearm": 20, "smg": 12, "nonlethal": 5' in combat
 assert "Target not found on this server" in combat
+assert "server_issued_initial_loadout" in combat
+assert "ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m" not in combat
+assert "RETURNING ammo,reserve_ammo" in combat
 assert "def require_combat_range(account, target_id, weapon_id):" in combat
 assert "_v22_current_world_position(account.id)" in combat
 assert "_v22_current_world_position(int(target_id))" in combat
