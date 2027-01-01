@@ -7059,6 +7059,7 @@ register_v57_championship(app, {
     "db_dep": db_dep,
     "serialized_write_db_dep": serialized_write_db_dep,
     "server_position": _v22_current_world_position,
+    "vehicle_catalog": VEHICLE_CATALOG,
 })
 
 
