@@ -97,6 +97,21 @@ def test_v97_start_preserves_any_active_course_instead_of_cancelling_progress():
     assert "_action.disabled = true" in dashboard
 
 
+def test_v97_car_license_gate_exempts_motorcycles_and_only_allows_learner_spawns_at_school():
+    main = read("backend/app/main.py")
+    world = read("scripts/main.gd")
+    assert "def _has_current_car_license" in main
+    assert 'spec.get("category") == "motorcycle"' in main
+    assert "def _has_active_driving_training" in main
+    assert "def _is_at_driving_school" in main
+    assert "if not _has_active_driving_training(db, account, int(row.id), now) and not _is_at_driving_school(account):" in main
+    assert "def _require_vehicle_driving_authority" in main
+    assert "_require_vehicle_driving_authority(db, row, account, now)" in main
+    assert '"id":"driving_school_students"' in world
+    assert '"موقف متدربي مدرسة تعليم السياقة"' in world
+    assert "الدراجات النارية مستثناة" in main
+
+
 def test_v97_range_issues_permit_only_after_five_distinct_range_targets():
     training = read("backend/app/v97_training.py")
     assert "RANGE_TARGETS = [" in training
