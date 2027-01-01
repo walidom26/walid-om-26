@@ -53,6 +53,10 @@ with SessionLocal() as db:
         VALUES(:a,:s,:session,'active',:now,:expires)"""),
         {'a':b['account_id'],'s':server_id,'session':session_id,'now':now,'expires':now+365*86400})
     db.commit()
+wallet=c.get('/v29/documents/me',headers=member)
+assert wallet.status_code==200 and wallet.json()['documents']['weapon_permit']['active'] is True,wallet.text
+present=c.post('/v29/documents/present',headers=member,json={'document_type':'weapon_permit'})
+assert present.status_code==200 and present.json()['document']['weapon_permit']['active'] is True,present.text
 assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
 fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100})
 assert fire.status_code==200 and fire.json()['damage']==20 and fire.json()['clamped'] is True,fire.text
@@ -63,6 +67,9 @@ with SessionLocal() as db:
         {'expired':int(time.time())-1,'a':b['account_id']})
     db.commit()
 assert c.post('/v24/combat/reload',headers=member).status_code==403
+expired_wallet=c.get('/v29/documents/me',headers=member)
+assert expired_wallet.status_code==200 and expired_wallet.json()['documents']['weapon_permit']['active'] is False
+assert expired_wallet.json()['documents']['weapon_permit']['status']=='expired'
 assert c.put('/v24/combat/loadout',headers=h(target['access_token']),json={'weapon_id':'nonlethal','ammo':6,'reserve_ammo':24}).status_code==200
 nonlethal=c.post('/v24/combat/fire',headers=h(target['access_token']),json={'target_id':b['account_id'],'weapon_id':'nonlethal','amount':100})
 assert nonlethal.status_code==200 and nonlethal.json()['damage']==5 and nonlethal.json()['clamped'] is True,nonlethal.text
