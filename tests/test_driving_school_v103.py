@@ -80,6 +80,12 @@ assert "CREATE TABLE IF NOT EXISTS v103_job_fleet_sessions" in school
 assert "job_run_id INTEGER NOT NULL REFERENCES job_runs(id)" in school
 assert "INSERT INTO v103_job_fleet_sessions" in school
 assert "already_dispatched" in school
+assert "vehicle_is_out" in school
+assert 'bool(payload.get("vehicle_is_out", false))' in main
+assert "لا يمكن ترقية مركبة التدريب أو مركبة الوردية" in backend_main
+assert "مركبات التدريب والنقل الحكومي لا تخضع لخدمات المركبات الشخصية" in backend_main
+assert "def _is_temporary_vehicle(vehicle: OwnedVehicle) -> bool:" in backend_main
+assert "مركبات التدريب والنقل الحكومي لا تسجل باسم المواطن" in (ROOT / "backend/app/v28_civic.py").read_text(encoding="utf-8")
 assert "def _active_job_fleet_session" in backend_main
 assert "def _close_job_fleet_session" in backend_main
 assert "vehicle_distance > 35.0" in backend_main
