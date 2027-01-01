@@ -25,6 +25,10 @@ for route in (
 ):
     assert route in service
 
+assert "from __future__ import annotations" not in service
+# Request body schemas are function-local; preserve runtime annotations so FastAPI can resolve them.
+assert "class JoinInput(BaseModel):" in service
+assert "def v57_championship_join(championship_id: int, data: JoinInput," in service
 assert "next_race_start(_aware_now())" in service
 assert "registration_open_at=start_at - 15 * 60" in service
 assert "ENTRY_FEE_CASH" in service

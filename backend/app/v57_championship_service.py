@@ -4,7 +4,6 @@ The service uses server-observed world positions for every checkpoint. The
 client can request the next checkpoint, but cannot submit a finish time,
 finish order, qualifier list or prize recipient.
 """
-from __future__ import annotations
 
 import json
 import math
