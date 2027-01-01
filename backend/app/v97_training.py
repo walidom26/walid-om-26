@@ -138,24 +138,24 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
 
     def _issue_driving_license(db, account, session_id, now):
         existing = db.execute(text("""SELECT id FROM v28_license_applications
-            WHERE account_id=:account AND license_type='car'
-            ORDER BY id DESC LIMIT 1"""), {"account": account.id}).first()
+            WHERE account_id=:account AND server_id=:server AND license_type='car'
+            ORDER BY id DESC LIMIT 1"""), {"account": account.id, "server": account.server_id}).first()
         expires = now + 365 * 86400
         reason = "اجتياز مدرسة تعليم السياقة العملية V97"
         if existing:
             db.execute(text("""UPDATE v28_license_applications
                 SET status='active',exam_score=5,exam_attempts=0,examiner_id=NULL,
                     decision_reason=:reason,decided_at=:now,expires_at=:expires
-                WHERE id=:id"""),
-                {"reason": reason, "now": now, "expires": expires, "id": existing[0]})
+                WHERE id=:id AND server_id=:server"""),
+                {"reason": reason, "now": now, "expires": expires, "id": existing[0], "server": account.server_id})
             application_id = int(existing[0])
         else:
             result = db.execute(text("""INSERT INTO v28_license_applications
-                (account_id,license_type,status,exam_attempts,exam_score,decision_reason,
+                (account_id,server_id,license_type,status,exam_attempts,exam_score,decision_reason,
                  applied_at,decided_at,expires_at)
-                VALUES(:account,'car','active',0,5,:reason,:now,:now,:expires)
+                VALUES(:account,:server,'car','active',0,5,:reason,:now,:now,:expires)
                 RETURNING id"""),
-                {"account": account.id, "reason": reason, "now": now, "expires": expires}).first()
+                {"account": account.id, "server": account.server_id, "reason": reason, "now": now, "expires": expires}).first()
             application_id = int(result[0])
         return {"license_type": "car", "application_id": application_id,
                 "status": "active", "expires_at": expires}
@@ -190,8 +190,8 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
             ORDER BY id DESC LIMIT 10"""),
             {"account": account.id, "server": account.server_id}).mappings().all()
         car = db.execute(text("""SELECT status,expires_at FROM v28_license_applications
-            WHERE account_id=:account AND license_type='car'
-            ORDER BY id DESC LIMIT 1"""), {"account": account.id}).mappings().first()
+            WHERE account_id=:account AND server_id=:server AND license_type='car'
+            ORDER BY id DESC LIMIT 1"""), {"account": account.id, "server": account.server_id}).mappings().first()
         weapon = db.execute(text("""SELECT id,status,issued_at,expires_at
             FROM v97_weapon_permits WHERE account_id=:account AND server_id=:server
             ORDER BY id DESC LIMIT 1"""),
