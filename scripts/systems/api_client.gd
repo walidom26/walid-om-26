@@ -895,13 +895,29 @@ func stop_world_session() -> void:
         _world_socket.close(1000, "client leaving")
     _set_status_world(false)
 
-func send_world_position(position: Vector3, heading: float) -> void:
+func send_world_position(position: Vector3, heading: float, vehicle_id: int, vehicle_lease_token: String, faction_lease_token: String, speed_mps: float) -> void:
     if _world_socket.get_ready_state() != WebSocketPeer.STATE_OPEN: return
     var now := Time.get_ticks_msec() / 1000.0
-    if now - _last_world_send < 0.05: return
+    if now - _last_world_send < 0.10: return
     _last_world_send = now
     _world_seq += 1
-    _world_socket.send_text(JSON.stringify({"type":"pose","seq":_world_seq,"x":position.x,"y":position.y,"z":position.z,"heading":heading,"rtt_ms":_world_rtt_ms}))
+    var packet := {
+        "seq":_world_seq,
+        "x":position.x,"y":position.y,"z":position.z,
+        "heading":heading,
+        "speed":absf(speed_mps),
+        "rtt_ms":_world_rtt_ms
+    }
+    if vehicle_id > 0 and vehicle_lease_token.length() >= 32:
+        packet["type"] = "vehicle_pose"
+        packet["vehicle_id"] = vehicle_id
+        packet["lease_token"] = vehicle_lease_token
+    elif faction_lease_token.length() >= 32:
+        packet["type"] = "faction_vehicle_pose"
+        packet["lease_token"] = faction_lease_token
+    else:
+        return
+    _world_socket.send_text(JSON.stringify(packet))
 
 func send_world_input(axis: Vector2, running: bool, animation_state: String = "") -> void:
     if _world_socket.get_ready_state() != WebSocketPeer.STATE_OPEN: return
