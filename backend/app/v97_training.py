@@ -57,7 +57,7 @@ def _live_pose(live_world, account):
     return (float(pose[0]), float(pose[1]), float(pose[2]))
 
 
-def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, live_world):
+def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, live_world, authorize_vehicle_lease):
     serial = "SERIAL" if engine.dialect.name == "postgresql" else "INTEGER"
     ddl = [
         f"""CREATE TABLE IF NOT EXISTS v97_training_sessions (
@@ -115,6 +115,9 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
         ).order_by(OwnedVehicle.last_state_at.desc()).first()
         if not vehicle:
             raise HTTPException(409, "استدعِ مركبتك أولاً وانتظر مزامنة حالتها مع الخادم")
+        authority = authorize_vehicle_lease(db, vehicle, account.id, str(vehicle.lease_token), now, account.server_id)
+        if authority != "owner":
+            raise HTTPException(403, "عهدة هذه المركبة غير صالحة لاختبار القيادة")
         return vehicle
 
     def _session(db, account, session_id, course_id):
@@ -275,6 +278,9 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
                 or not vehicle.lease_token or vehicle.lease_until <= now \
                 or vehicle.last_state_at < now - 25:
             raise HTTPException(409, "انتهت مزامنة مركبة التدريب؛ أعد استدعاء مركبتك")
+        authority = authorize_vehicle_lease(db, vehicle, account.id, str(vehicle.lease_token), now, account.server_id)
+        if authority != "owner":
+            raise HTTPException(403, "انتهت صلاحية عهدة المركبة أو أُلغيت")
         vehicle_position = (vehicle.world_x, vehicle.world_y, vehicle.world_z)
         checkpoint_position = DRIVING_CHECKPOINTS[data.checkpoint_index]
         if _distance(vehicle_position, checkpoint_position) > 16.0:
