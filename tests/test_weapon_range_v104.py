@@ -69,8 +69,16 @@ assert 'func fetch_v68_faction_armory()' in api
 assert '"/factions/armory"' in api
 assert 'func collect_all_v68_faction_armory()' in api
 assert '"/factions/armory/collect-all"' in api
+assert "func equip_v24_weapon(weapon_id: String)" in api
+assert "func reload_v24_weapon()" in api
+assert '"/v24/combat/loadout"' in api
+assert '"/v24/combat/reload"' in api
 assert "v68_faction_armory_collect_all" in main
+assert '"v24_loadout":' in main
+assert '"v24_reload":' in main
 assert "func _show_v68_faction_armory(payload: Dictionary)" in main
+assert "equip_v24_weapon(selected_weapon_id)" in main
+assert "reload_v24_weapon()" in main
 assert "جمع كل الأسلحة والذخيرة والعتاد المتاح" in main
 assert "ApiClient.fetch_v68_faction_armory()" in ui
 
