@@ -4514,6 +4514,13 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             JobRun.status == "active").with_for_update())
         if not is_owner or not profile or profile.job != expected_job or not active_shift:
             raise HTTPException(403, "استلام مركبات النقل يتطلب وردية نشطة في الوظيفة المطابقة")
+        player_state = db.get(PlayerState, account.id)
+        if not player_state:
+            raise HTTPException(409, "اتصل بعالم المدينة قبل استلام مركبة النقل")
+        depot = {"bus_driver": (-82.0, -18.0), "trucker": (-4200.0, 0.0)}[expected_job]
+        depot_distance = math.hypot(float(player_state.x) - depot[0], float(player_state.z) - depot[1])
+        if depot_distance > 45.0:
+            raise HTTPException(409, "استلام الحافلة أو الشاحنة مسموح من مستودع الوظيفة فقط")
     elif is_training_vehicle:
         training = db.execute(text("""
             SELECT id FROM v103_driving_school_sessions
