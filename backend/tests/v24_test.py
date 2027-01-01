@@ -2,7 +2,7 @@ import os,tempfile,time
 fd,path=tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL']='sqlite:///'+path; os.environ['JWT_SECRET']='v24-test-secret'
 from fastapi.testclient import TestClient
-from app.main import app,SessionLocal,Account,Profile,live_world
+from app.main import app,SessionLocal,Account,Profile,FactionMembership,live_world
 from sqlalchemy import text
 c=TestClient(app)
 def reg(email,name):
@@ -95,6 +95,35 @@ expired_wallet=c.get('/v29/documents/me',headers=member)
 assert expired_wallet.status_code==200 and expired_wallet.json()['documents']['weapon_permit']['active'] is False
 assert expired_wallet.json()['documents']['weapon_permit']['status']=='expired'
 assert c.put('/v24/combat/loadout',headers=h(target['access_token']),json={'weapon_id':'nonlethal','ammo':6,'reserve_ammo':24}).status_code==200
+# V68 faction armory, not membership alone, is the authority for armed service loadouts.
+faction_officer = reg('v24-armory-officer@example.com','ArmoryOfficer')
+faction_junior = reg('v24-armory-junior@example.com','ArmoryJunior')
+with SessionLocal() as db:
+    db.add(FactionMembership(account_id=faction_officer['account_id'],faction_id='police',rank=5,on_duty=True))
+    db.add(FactionMembership(account_id=faction_junior['account_id'],faction_id='police',rank=1,on_duty=True))
+    db.commit()
+assert c.put('/v24/combat/loadout',headers=h(faction_junior['access_token']),
+    json={'weapon_id':'sidearm'}).status_code==403
+junior_armory=c.post('/factions/armory/collect-all',headers=h(faction_junior['access_token']))
+assert junior_armory.status_code==200,junior_armory.text
+junior_taser=c.put('/v24/combat/loadout',headers=h(faction_junior['access_token']),json={'weapon_id':'nonlethal'})
+assert junior_taser.status_code==200 and junior_taser.json()['ammo']==6 and junior_taser.json()['reserve_ammo']==0,junior_taser.text
+junior_pistol=c.put('/v24/combat/loadout',headers=h(faction_junior['access_token']),json={'weapon_id':'sidearm'})
+assert junior_pistol.status_code==403,junior_pistol.text
+officer_armory=c.post('/factions/armory/collect-all',headers=h(faction_officer['access_token']))
+assert officer_armory.status_code==200,officer_armory.text
+officer_m4=c.put('/v24/combat/loadout',headers=h(faction_officer['access_token']),json={'weapon_id':'m4'})
+assert officer_m4.status_code==200 and officer_m4.json()['ammo']==30 and officer_m4.json()['reserve_ammo']==60 and officer_m4.json()['ammunition_source']=='faction_armory',officer_m4.text
+after_issue=c.get('/factions/armory',headers=h(faction_officer['access_token']))
+m4_stock=next(item for item in after_issue.json()['assets'] if item['item_id']=='m4_ammo')
+assert m4_stock['quantity']==0
+repeat_m4=c.put('/v24/combat/loadout',headers=h(faction_officer['access_token']),json={'weapon_id':'m4','ammo':30,'reserve_ammo':120})
+assert repeat_m4.status_code==200 and repeat_m4.json()['ammo']==30 and repeat_m4.json()['reserve_ammo']==60
+assert c.put('/v24/combat/loadout',headers=h(faction_officer['access_token']),json={'weapon_id':'akm'}).status_code==403
+with SessionLocal() as db:
+    db.get(FactionMembership,faction_officer['account_id']).on_duty=False
+    db.commit()
+assert c.post('/v24/combat/reload',headers=h(faction_officer['access_token'])).status_code==403
 nonlethal=c.post('/v24/combat/fire',headers=h(target['access_token']),json={'target_id':b['account_id'],'weapon_id':'nonlethal','amount':100})
 assert nonlethal.status_code==200 and nonlethal.json()['damage']==5 and nonlethal.json()['target_health']==95 and nonlethal.json()['clamped'] is True,nonlethal.text
 # A non-lethal weapon still uses the same medical state, but a downed actor
