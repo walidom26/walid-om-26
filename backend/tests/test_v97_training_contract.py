@@ -1,0 +1,75 @@
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def read(path: str) -> str:
+    return (ROOT / path).read_text(encoding="utf-8")
+
+
+def test_v97_routes_are_registered_after_live_world_and_document_wallet():
+    main = read("backend/app/main.py")
+    assert "from app.v97_training import register_v97" in main
+    assert "register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, live_world)" in main
+    assert main.index("register_v29(") < main.index("register_v97(")
+
+
+def test_v97_training_uses_server_observed_pose_and_selected_server_scope():
+    training = read("backend/app/v97_training.py")
+    assert "live_world.last_pose.get(int(account.id))" in training
+    assert "live_world.by_account.get(int(account.id))" in training
+    assert 'room_name.startswith(str(account.server_id) + ":")' in training
+    assert "time.monotonic() - float(pose[3])" in training
+    assert "data.checkpoint_index != int(row[\"step_index\"])" in training
+    assert "_distance(pose, DRIVING_CHECKPOINTS[data.checkpoint_index]) > 12.0" in training
+
+
+def test_v97_driving_training_requires_live_owned_vehicle_lease_and_issues_existing_license():
+    training = read("backend/app/v97_training.py")
+    assert "OwnedVehicle.stored == False" in training
+    assert "OwnedVehicle.lease_token.isnot(None)" in training
+    assert "OwnedVehicle.lease_until > now" in training
+    assert "OwnedVehicle.last_state_at >= now - 25" in training
+    assert "INSERT INTO v28_license_applications" in training
+    assert "365 * 86400" in training
+
+
+def test_v97_range_issues_permit_only_after_five_distinct_range_targets():
+    training = read("backend/app/v97_training.py")
+    assert "RANGE_TARGETS = [" in training
+    assert 'if data.target_index in hit_set:' in training
+    assert "len(hit_set) >= len(RANGE_TARGETS)" in training
+    assert "INSERT INTO v97_weapon_permits" in training
+    assert "last_action_at" in training
+    assert "FIRING_LINE" in training
+
+
+def test_v97_training_progress_updates_are_compare_and_set_protected():
+    training = read("backend/app/v97_training.py")
+    assert "AND step_index=:previous" in training
+    assert "AND hit_targets=:previous_hits" in training
+    assert "if changed.rowcount != 1:" in training
+
+
+def test_weapon_permit_is_part_of_official_v29_document_wallet():
+    documents = read("backend/app/documents_v29.py")
+    client = read("scripts/systems/api_client.gd")
+    ui = read("scripts/ui/document_wallet_dashboard.gd")
+    assert "v97_weapon_permits" in documents
+    assert '"weapon_permit": weapon_payload' in documents
+    assert "weapon_permit" in client
+    assert '"weapon_permit"' in ui
+    assert "عرض رخصة السلاح" in ui
+
+
+def test_v97_world_sites_match_server_course_markers_and_targets():
+    world = read("scripts/world_expansion.gd")
+    main = read("scripts/main.gd")
+    assert "V97DrivingPracticeAsphalt" in world
+    assert "V97CivilianRangeTarget_%02d" in world
+    assert 'wise_city_civilian_range_targets' in world
+    assert "Vector3(-820.0, 0.05, 620.0)" in main
+    assert "Vector3(3450.0, 0.05, 2980.0)" in main
+    assert "V97DrivingCheckpoint_%02d" in main
+    assert "fire_v97_training_shot" in main
+    assert 'v97_driving_checkpoint' in main
