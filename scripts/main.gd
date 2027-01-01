@@ -4122,6 +4122,13 @@ func _request_enter_landmark(display_name: String, role: String, target_position
     if not active_local_job_id.is_empty() and player.global_position.distance_to(active_local_job_target) <= 16.0:
         if _complete_local_job_if_ready(role):
             return true
+    if role == "Driving School":
+        if not ApiClient.access_token.is_empty():
+            ApiClient.fetch_driving_school_state()
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_driving_school_terminal")
+        _set_status("مدرسة وايز لتعليم السياقة • التسجيل والتدريب العملي والرخص من هذه الواجهة.")
+        return true
     if delivery_active and role == "Trading Center":
         var elapsed := Time.get_unix_time_from_system() - delivery_started_at
         var reward := 450 + mini(int(elapsed), 300)
