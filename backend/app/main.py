@@ -5294,14 +5294,28 @@ def medical_call_ems(account: Account = Depends(current_account), db: Session = 
         raise HTTPException(409, "لا يوجد نداء إسعاف نشط لهذه الحالة")
     if timer.ems_called_at:
         return {"success": True, "already_called": True, "remaining_seconds": max(0, timer.death_at-now_ts)}
+    active = db.scalar(select(RpEmergencyIncident).where(
+        RpEmergencyIncident.caller_id == account.id,
+        RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
+    ).order_by(RpEmergencyIncident.id.desc()))
+    if active and active.service == "ems" and active.category == "medical":
+        timer.ems_called_at = now_ts
+        db.commit()
+        return {"success": True, "already_called": True, "incident_id": active.id,
+                "remaining_seconds": max(0, timer.death_at-now_ts)}
+    x, y, z = _rp_player_position(db, account.id)
+    incident = RpEmergencyIncident(
+        caller_id=account.id, service="ems", category="medical",
+        description="نداء إنعاش عاجل — لاعب ساقط، الحساب #%s" % account.id,
+        x=x, y=y, z=z, status="open", created_at=now_ts
+    )
+    db.add(incident)
+    db.flush()
+    db.add(RpEmergencyEvent(incident_id=incident.id, actor_id=account.id,
+        event="created", details="Downed player automatic EMS rescue call", created_at=now_ts))
     timer.ems_called_at = now_ts
     db.commit()
-    # The existing emergency incident inbox is used by on-duty EMS units.
-    incident = create_rp_emergency_incident_for_account(
-        db, account, "ems", "medical",
-        "لاعب ساقط — يحتاج إنعاشًا عاجلًا. الحساب #%s" % account.id
-    )
-    return {"success": True, "already_called": False, "incident_id": incident["id"],
+    return {"success": True, "already_called": False, "incident_id": incident.id,
             "remaining_seconds": max(0, timer.death_at-now_ts)}
 
 @app.post("/medical/choose-death")
