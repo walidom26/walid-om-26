@@ -2491,6 +2491,7 @@ async def world_socket(websocket: WebSocket, room: str):
                     "in_vehicle": True,
                     "vehicle_model_id": str(auth_cache.get("model_id", "")),
                     "vehicle_color": str(auth_cache.get("color", "#20252b")),
+                    "vehicle_speed": reported_speed,
                 }
                 ack["avatar"] = current.get("avatar", {})
                 await live_world.send(websocket, ack)
