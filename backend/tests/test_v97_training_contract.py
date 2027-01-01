@@ -146,6 +146,24 @@ def test_remote_player_vehicle_visuals_follow_server_identity_and_exit_state():
     assert "VEHICLE_VISUAL_FACTORY.update_wheel_motion(" in main
 
 
+def test_transport_jobs_validate_the_live_lease_bound_vehicle_pose():
+    main = read("backend/app/main.py")
+    progress = main.split('@app.post("/v22/jobs/progress")', 1)[1].split(
+        '@app.post("/v22/jobs/complete/', 1
+    )[0]
+    store = main.split('@app.post("/vehicles/{vehicle_id}/store")', 1)[1].split(
+        '@app.patch("/vehicles/{vehicle_id}/lock")', 1
+    )[0]
+    assert 'current["vehicle_pose_kind"] = kind' in main
+    assert 'current["vehicle_pose_vehicle_id"] = vehicle_id' in main
+    assert 'live_entry.get("vehicle_pose_kind") != "vehicle_pose"' in progress
+    assert 'int(live_entry.get("vehicle_pose_vehicle_id", 0)) != int(job_vehicle.id)' in progress
+    assert "_v22_current_world_position comes from this exact lease-validated" in progress
+    assert 'int(live_entry.get("vehicle_pose_vehicle_id", 0)) != int(row.id)' in store
+    assert "row.world_x = float(current_position[\"x\"])" in store
+    assert "row.world_z = float(current_position[\"z\"])" in store
+
+
 def test_v97_range_issues_permit_only_after_five_distinct_range_targets():
     training = read("backend/app/v97_training.py")
     assert "RANGE_TARGETS = [" in training
