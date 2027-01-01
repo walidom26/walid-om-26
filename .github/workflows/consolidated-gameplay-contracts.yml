@@ -23,7 +23,6 @@ on:
       - "backend/tests/test_vehicle_showrooms.py"
       - "backend/app/v28_civic.py"
       - "backend/app/v52_racing.py"
-      - "backend/app/v73_gang_headquarters.py"
       - "scripts/main.gd"
       - "data/vehicles_catalog.json"
       - "data/city_venues_catalog.json"
