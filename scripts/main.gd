@@ -335,6 +335,8 @@ func _ready() -> void:
     ApiClient.live_player_avatar.connect(_on_live_player_avatar)
     ApiClient.world_player_left.connect(_on_world_player_left)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
+    if not ApiClient.driving_school_waypoint_changed.is_connected(_on_driving_school_waypoint_changed):
+        ApiClient.driving_school_waypoint_changed.connect(_on_driving_school_waypoint_changed)
     ApiClient.world_protocol_notice.connect(_on_world_protocol_notice)
     if not ApiClient.world_chat_received.is_connected(_on_world_chat_bubble_received):
         ApiClient.world_chat_received.connect(_on_world_chat_bubble_received)
@@ -3205,6 +3207,24 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 var first_vehicle: Dictionary = owned_list[0]
                 if is_instance_valid(vehicle_id_input) and vehicle_id_input.text.is_empty(): vehicle_id_input.text = str(first_vehicle.get("id", ""))
             _online_feedback("مرآبي: " + str(owned_list))
+        "v103_driving_school_start":
+            if not bool(payload.get("vehicle_is_out", false)):
+                var school_vehicle_id := int(payload.get("training_vehicle_id", 0))
+                if school_vehicle_id > 0:
+                    _set_status("بدأت حصة مدرسة القيادة. تم تجهيز سيارة التدريب؛ جارٍ إخراجها إلى مسار المدرسة.")
+                    var school_spawn_error := ApiClient.spawn_owned_vehicle(school_vehicle_id)
+                    if school_spawn_error != OK: _set_status("تعذر إخراج سيارة التدريب: " + str(school_spawn_error))
+        "v103_job_fleet_dispatch":
+            var fleet_vehicle_id := int(payload.get("vehicle_id", 0))
+            if fleet_vehicle_id > 0:
+                _set_status("تم تسليم مركبة الوردية الحكومية. لا تنتقل ملكيتها إليك.")
+                var fleet_spawn_error := ApiClient.spawn_owned_vehicle(fleet_vehicle_id)
+                if fleet_spawn_error != OK: _set_status("تعذر إخراج مركبة المهمة: " + str(fleet_spawn_error))
+        "v103_driving_school_checkpoint":
+            if bool(payload.get("completed", false)):
+                _store_local_vehicle_after_driving_school()
+                _set_status("مبروك! اجتزت التدريب العملي وحصلت على رخصة قيادة سيارة لمدة سنة.")
+                ApiClient.fetch_v28_civic_identity()
         "vehicle_spawn":
             var saved_vehicle: Dictionary = payload.get("vehicle", {})
             var spawn_position: Dictionary = saved_vehicle.get("position", {})
@@ -6074,6 +6094,40 @@ func _on_gps_guidance_changed(active: bool, next_position: Vector3, destination:
     gps_waypoint_route_distance = road_distance_m
     gps_waypoint_reachable = reachable
     _update_gps_waypoint_hud()
+
+
+func _on_driving_school_waypoint_changed(active: bool, position: Vector3, label: String) -> void:
+    if not is_instance_valid(world_map_overlay):
+        return
+    if not active:
+        world_map_overlay.call("clear_gps_destination")
+        return
+    world_map_overlay.call("set_gps_destination_world", position)
+    _set_status("مدرسة القيادة • GPS إلى: " + label)
+
+
+func _store_local_vehicle_after_driving_school() -> void:
+    if not is_instance_valid(vehicle) or active_server_vehicle_id <= 0:
+        return
+    vehicle.set("drive_enabled", false)
+    vehicle.set_physics_process(false)
+    vehicle.visible = false
+    vehicle.collision_layer = 0
+    vehicle.collision_mask = 0
+    in_vehicle = false
+    vehicle.remove_from_group("local_player_vehicle")
+    if is_instance_valid(player):
+        player.collision_layer = _player_collision_layer_before_vehicle
+        player.collision_mask = _player_collision_mask_before_vehicle
+        player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
+        player.set_physics_process(true)
+        player.visible = true
+    if is_instance_valid(camera_pivot) and is_instance_valid(player):
+        camera_pivot.reparent(player)
+        camera_pivot.position = Vector3(0, 1.45, 0)
+        camera_spring_arm.position = Vector3(0, 1.25, 0)
+    active_server_vehicle_id = 0
+    active_vehicle_lease_token = ""
 
 
 func _update_gps_waypoint_hud() -> void:
