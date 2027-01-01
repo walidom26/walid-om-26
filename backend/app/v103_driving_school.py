@@ -99,7 +99,7 @@ def register_v103(
                 server_id VARCHAR(40) NOT NULL,
                 job_run_id INTEGER NOT NULL REFERENCES job_runs(id),
                 job_id VARCHAR(32) NOT NULL,
-                vehicle_id INTEGER NOT NULL UNIQUE REFERENCES owned_vehicles(id),
+                vehicle_id INTEGER NOT NULL REFERENCES owned_vehicles(id),
                 status VARCHAR(16) NOT NULL DEFAULT 'active',
                 issued_at INTEGER NOT NULL,
                 expires_at INTEGER NOT NULL,
