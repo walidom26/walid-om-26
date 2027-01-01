@@ -76,6 +76,20 @@ assert "from app.v28_civic import register_v28" in backend_main
 assert "register_v28(" in backend_main
 assert "from app.v103_driving_school import register_v103" in backend_main
 assert "register_v103(" in backend_main
+assert "CREATE TABLE IF NOT EXISTS v103_job_fleet_sessions" in school
+assert "job_run_id INTEGER NOT NULL REFERENCES job_runs(id)" in school
+assert "INSERT INTO v103_job_fleet_sessions" in school
+assert "already_dispatched" in school
+assert "def _active_job_fleet_session" in backend_main
+assert "def _close_job_fleet_session" in backend_main
+assert "vehicle_distance > 35.0" in backend_main
+assert "استلم مركبة الوردية الحكومية من المستودع قبل تنفيذ مراحل النقل" in backend_main
+assert '_close_job_fleet_session(db, run.id, "completed"' in backend_main
+assert '_close_job_fleet_session(db, run.id, "cancelled"' in backend_main
+documents = (ROOT / "backend/app/documents_v29.py").read_text(encoding="utf-8")
+assert 'not_like(\'%"job_fleet"%\')' in documents
+assert 'not_like(\'%"driving_school"%\')' in documents
+assert '("city_bus", "cargo_truck")' in documents
 civic = (ROOT / "backend/app/v28_civic.py").read_text(encoding="utf-8")
 assert "يجب اجتياز التدريب العملي في مدرسة تعليم السياقة" in civic
 assert 'licence_days = 365 if row["license_type"] == "car" else 30' in civic
