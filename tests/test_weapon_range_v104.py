@@ -44,13 +44,35 @@ assert "RETURNING ammo,reserve_ammo" in combat
 assert "def require_combat_range(account, target_id, weapon_id):" in combat
 assert "_v22_current_world_position(account.id)" in combat
 assert "_v22_current_world_position(int(target_id))" in combat
-assert '"sidearm": 45.0, "smg": 60.0, "nonlethal": 18.0' in combat
+assert '"sidearm": 45.0, "smg": 60.0, "nonlethal": 18.0, "m4": 90.0, "akm": 75.0' in combat
 assert "target_medical.health = max(0, int(target_medical.health) - amount)" in combat
 assert "target_medical.is_down = target_medical.health == 0" in combat
 assert "لا يمكنك إطلاق النار أثناء حالة السقوط الطبي" in combat
 assert "اللاعب في حالة سقوط طبي؛ يجب أن يتولى الإسعاف علاجه" in combat
 assert 'INSERT INTO medical_states(account_id,health,is_down,updated_at)' in combat
 assert "PlayerLicense" in service
+assert 'FACTION_WEAPON_ASSETS = {' in combat
+assert '"sidearm": ("pistol_standard", "pistol_ammo")' in combat
+assert '"smg": ("smg_advanced", "smg_ammo")' in combat
+assert '"m4": ("m4", "m4_ammo")' in combat
+assert '"akm": ("akm", "akm_ammo")' in combat
+assert "def take_faction_ammo(db, account_id, authority, quantity):" in combat
+assert "take_faction_ammo(db, account.id, authority" in combat
+assert "FROM faction_armory_assets" in combat
+assert "Factions_armory_assets" not in combat
+
+assert "from app.faction_armory_v68 import register_v68_armory" in backend
+assert 'register_v68_armory(app, {' in backend
+assert backend.index("register_v68_armory(app") < backend.index("register_v24(app")
+assert "serialized_write_db_dep" in backend[backend.index("register_v24(app"):backend.index("Base.metadata.create_all", backend.index("register_v24(app"))]
+assert 'func fetch_v68_faction_armory()' in api
+assert '"/factions/armory"' in api
+assert 'func collect_all_v68_faction_armory()' in api
+assert '"/factions/armory/collect-all"' in api
+assert "v68_faction_armory_collect_all" in main
+assert "func _show_v68_faction_armory(payload: Dictionary)" in main
+assert "جمع كل الأسلحة والذخيرة والعتاد المتاح" in main
+assert "ApiClient.fetch_v68_faction_armory()" in ui
 
 assert "from app.v104_weapon_range import register_v104" in backend
 assert "register_v104(app, engine" in backend
