@@ -2739,7 +2739,8 @@ def vehicle_showrooms():
     # Keep each advertised dealership separate. In particular, sports and
     # legendary vehicles must never silently fall into the standard showroom.
     groups = {
-        "standard": [v for v in civilian if v["category"] not in {"luxury", "sports", "motorcycle", "legendary"}],
+        "standard": [v for v in civilian if v["category"] not in {"luxury", "sports", "motorcycle", "legendary", "delivery", "bus", "truck", "commercial", "heavy"}],
+        "commercial": [v for v in civilian if v["category"] == "delivery"],
         "luxury": [v for v in civilian if v["category"] == "luxury"],
         "sports": [v for v in civilian if v["category"] == "sports"],
         "motorcycles": [v for v in civilian if v["category"] == "motorcycle"],
@@ -3543,6 +3544,8 @@ def auction_bid(listing_id:int,data:AuctionBidIn,account:Account=Depends(current
         item=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
         if not item or item.owner_account_id!=row.seller_id or item.stored or item.lease_token or item.lease_until>now:
             raise HTTPException(409,"Auction vehicle is no longer safely listed by its seller")
+        if any(tag in (item.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or item.model_id in {"city_bus","cargo_truck"}:
+            raise HTTPException(403,"Job and training vehicles cannot be auctioned")
     minimum=max(row.start_price,row.highest_bid+1)
     if data.amount<minimum:
         raise HTTPException(400,f"Minimum bid is {minimum}")
@@ -3591,6 +3594,8 @@ def auction_buy_now(listing_id:int,account:Account=Depends(current_account),db:S
         auction_vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
         if not auction_vehicle or auction_vehicle.owner_account_id!=row.seller_id or auction_vehicle.stored or auction_vehicle.lease_token or auction_vehicle.lease_until>now:
             raise HTTPException(409,"Auction vehicle is no longer safely listed by its seller")
+        if any(tag in (auction_vehicle.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or auction_vehicle.model_id in {"city_bus","cargo_truck"}:
+            raise HTTPException(403,"Job and training vehicles cannot be auctioned")
     else:
         property_row=db.scalar(select(OwnedProperty).where(OwnedProperty.id==int(row.item_ref)).with_for_update())
         if not property_row or property_row.owner_account_id!=row.seller_id:
