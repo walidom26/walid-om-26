@@ -6356,6 +6356,19 @@ def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_de
         JobRun.completed_at >= day_start,
     )).all()
     total_completed = db.query(JobRun).filter(JobRun.account_id==account.id,JobRun.status=="completed").count()
+    job_vehicle = db.scalar(select(OwnedVehicle).where(
+        OwnedVehicle.job_run_id == run.id,
+        OwnedVehicle.owner_account_id == account.id,
+    )) if run else None
+    job_vehicle_payload = None
+    if job_vehicle:
+        job_vehicle_payload = {
+            "vehicle_id": int(job_vehicle.id),
+            "model_id": str(job_vehicle.model_id),
+            "display_name": str(job_vehicle.display_name),
+            "stored": bool(job_vehicle.stored),
+            "lease_expires_at": int(job_vehicle.lease_until or 0),
+        }
     return {
         "job_id":profile.job,
         "active_run":run.id if run else None,
@@ -6371,6 +6384,7 @@ def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_de
         "career_progress":total_completed % 10,
         "career_next_rank_at":10 - (total_completed % 10),
         "next_waypoint": _v22_waypoint_payload(run.job_id, active_stages) if run else None,
+        "job_vehicle": job_vehicle_payload,
     }
 @app.post("/v22/jobs/accept")
 def v22_accept_job(data:V22JobStartIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -6508,6 +6522,14 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
     if not run or run.account_id!=account.id: raise HTTPException(404,"Job run not found")
     if run.status!="active": raise HTTPException(409,"Job already completed")
     if run.job_id=="street_racer": raise HTTPException(409,"لا تُصرف مكافأة السباق عبر إكمال الوظائف العامة")
+    job_vehicle = db.scalar(select(OwnedVehicle).where(
+        OwnedVehicle.job_run_id == run.id,
+        OwnedVehicle.owner_account_id == account.id,
+    ).with_for_update())
+    if job_vehicle:
+        if not job_vehicle.stored or job_vehicle.lease_token:
+            raise HTTPException(409, "أعد الحافلة أو الشاحنة المهنية إلى ساحة التسليم قبل إنهاء الوردية")
+        db.delete(job_vehicle)
     # Serialize all paid completions for this account, not merely this run.
     # Locking only JobRun allows two different active runs to pass the daily
     # cap check concurrently and both issue a payout at the limit.
@@ -6539,6 +6561,14 @@ def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Sessi
         raise HTTPException(404,"Job run not found")
     if run.status!="active":
         raise HTTPException(409,"Only an active shift can be abandoned")
+    job_vehicle = db.scalar(select(OwnedVehicle).where(
+        OwnedVehicle.job_run_id == run.id,
+        OwnedVehicle.owner_account_id == account.id,
+    ).with_for_update())
+    if job_vehicle:
+        if not job_vehicle.stored or job_vehicle.lease_token:
+            raise HTTPException(409, "أعد الحافلة أو الشاحنة المهنية إلى ساحة التسليم قبل إلغاء الوردية")
+        db.delete(job_vehicle)
     run.status="cancelled"
     run.completed_at=int(time.time())
     db.commit()
