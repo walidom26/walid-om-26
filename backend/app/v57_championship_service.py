@@ -290,6 +290,12 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
         qualified = set(result["qualified_ids"])
         for row in entries:
             row.status = "qualified" if row.account_id in qualified else "eliminated"
+            championship_entry = db.scalar(select(ChampionshipEntry).where(
+                ChampionshipEntry.championship_id == championship.id,
+                ChampionshipEntry.account_id == row.account_id,
+            ).with_for_update())
+            if championship_entry:
+                championship_entry.status = "qualified" if row.account_id in qualified else "eliminated"
         round_row.status = "completed"
         round_row.finish_order_json = json.dumps(
             [row.account_id for row in finishers], separators=(",", ":"),
@@ -439,10 +445,6 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
         if existing:
             db.commit()
             return {"joined": True, "entry_id": existing.id, "already_registered": True}
-        count = db.scalar(select(ChampionshipEntry.id).where(
-            ChampionshipEntry.championship_id == championship.id,
-            ChampionshipEntry.status == "registered",
-        ).count()) if False else None
         registered = db.scalars(select(ChampionshipEntry.id).where(
             ChampionshipEntry.championship_id == championship.id,
             ChampionshipEntry.status == "registered",
@@ -549,6 +551,11 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
         round_entry.next_checkpoint += 1
         finished = False
         if round_entry.next_checkpoint == len(CHAMPIONSHIP_CHECKPOINTS):
+            elapsed_ms = now_ms - int(round_entry.started_at_ms)
+            if elapsed_ms < 15_000:
+                round_entry.next_checkpoint -= 1
+                round_entry.last_checkpoint_at = 0
+                raise HTTPException(409, "زمن اللفة أقل من الحد الأدنى المقبول؛ أعد اجتياز نقطة النهاية")
             round_entry.finished_at_ms = now_ms
             round_entry.status = "finished"
             finished = True
@@ -620,18 +627,26 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
             raise HTTPException(409, "سجل النهائي غير مكتمل؛ لا يمكن صرف الجوائز")
         result_rows = final_prizes([int(row.account_id) for row in finalists], podium_order)
         result_by_account = {int(row["account_id"]): row for row in result_rows}
+        podium_places = {account_id: place for place, account_id in enumerate(podium_order, start=1)}
         finalist_order = [int(row.account_id) for row in finalists]
-        for index, account_id in enumerate(finalist_order):
+        remaining_finalists = [account_id for account_id in finalist_order if account_id not in podium_places]
+        all_places = dict(podium_places)
+        all_places.update({account_id: place for place, account_id in enumerate(remaining_finalists, start=4)})
+        for account_id in finalist_order:
             prize = result_by_account[account_id]
-            place = prize["place"] if prize["place"] is not None else 4 + index
-            if prize["place"] is None and place > 10:
-                place = 10
+            place = all_places[account_id]
             profile = db.scalar(select(Profile).where(
                 Profile.account_id == account_id,
             ).with_for_update())
             if profile is None:
                 raise HTTPException(404, "ملف أحد المتأهلين غير موجود")
             profile.cash = int(profile.cash) + int(prize["cash"])
+            championship_entry = db.scalar(select(ChampionshipEntry).where(
+                ChampionshipEntry.championship_id == championship.id,
+                ChampionshipEntry.account_id == account_id,
+            ).with_for_update())
+            if championship_entry:
+                championship_entry.status = "champion" if place == 1 else "podium" if place <= 3 else "finalist"
             db.add(WalletTransaction(
                 account_id=account_id, amount=int(prize["cash"]),
                 kind="championship_prize",
