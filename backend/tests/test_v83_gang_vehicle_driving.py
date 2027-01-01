@@ -28,8 +28,15 @@ def setup():
     gang_id = int(gang.json()["gang_id"])
     driver_id, driver = register(f"v83-driver-{_case}@test.invalid", "V83 Driver")
     with SessionLocal() as db:
+        now = int(time.time())
+        for licensed_account in (owner_id, driver_id):
+            db.execute(text("""INSERT INTO v28_license_applications
+                (account_id,server_id,license_type,status,exam_attempts,exam_score,
+                 applied_at,decided_at,expires_at)
+                VALUES(:account,'main','car','active',0,5,:now,:now,:expires)"""),
+                {"account": licensed_account, "now": now, "expires": now + 365 * 86400})
         db.execute(text("""INSERT INTO v24_gang_members (gang_id,account_id,rank,joined_at,active)
-            VALUES(:gang,:driver,'member',:now,1)"""),{"gang":gang_id,"driver":driver_id,"now":int(time.time())})
+            VALUES(:gang,:driver,'member',:now,1)"""),{"gang":gang_id,"driver":driver_id,"now":now})
         vehicle = OwnedVehicle(owner_account_id=owner_id,model_id="luxury_sedan",
             display_name="Executive Sedan",plate=f"V83{_case:04d}",stored=True,health=1000,
             fuel=100.0,lease_until=0)
