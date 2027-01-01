@@ -41,6 +41,8 @@ assert "driving_school_waypoint_changed" in api
 assert "set_gps_destination_world" in main
 assert "_on_driving_school_waypoint_changed" in main
 assert "driving_school" in ui.lower()
+assert "func open_driving_school_terminal" in ui and '_open_phone_app("civic")' in ui
+assert 'if role == "Driving School":' in main and 'open_driving_school_terminal' in main
 assert "v103_job_fleet_dispatch" in main and "spawn_owned_vehicle(fleet_vehicle_id)" in main
 
 spawn = backend_main.split("def spawn_owned_vehicle(", 1)[1].split("\n@app.post", 1)[0]
