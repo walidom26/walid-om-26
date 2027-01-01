@@ -69,6 +69,23 @@ def test_weapon_permit_is_part_of_official_v29_document_wallet():
     assert "عرض رخصة السلاح" in ui
 
 
+def test_weapon_permit_is_enforced_by_the_real_combat_loadout_route():
+    combat = read("backend/app/v24_systems.py")
+    documents = read("backend/app/documents_v29.py")
+    legacy_test = read("backend/tests/v24_test.py")
+    assert "def require_weapon_authority(db, account, weapon_id):" in combat
+    assert "FROM v97_weapon_permits" in combat
+    assert "faction_id,on_duty FROM faction_memberships" in combat
+    assert 'weapon_id:str=Field(pattern="^(sidearm|smg|nonlethal)$")' in combat
+    assert '"sidearm": 20, "smg": 12, "nonlethal": 5' in combat
+    assert "ammo>0 RETURNING ammo" in combat
+    assert "account_id=:a AND server_id=:s ORDER BY id DESC LIMIT 1" in documents
+    assert "_wallet(db, account.id, account.server_id)" in documents
+    assert "_requested_document(db, account.id, key, data.vehicle_id, account.server_id)" in documents
+    assert "رخصة حمل السلاح السارية مطلوبة" in combat
+    assert "nonlethal" in legacy_test and "403" in legacy_test
+
+
 def test_v97_world_sites_match_server_course_markers_and_targets():
     world = read("scripts/world_expansion.gd")
     main = read("scripts/main.gd")
