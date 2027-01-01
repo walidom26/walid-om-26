@@ -463,9 +463,14 @@ def register_v103(
         """), {"account": account.id, "server": account.server_id}).mappings().first()
         if existing_session and int(existing_session["expires_at"]) > now:
             if int(existing_session["job_run_id"]) == int(run.id) and str(existing_session["job_id"]) == job_id:
+                existing_vehicle = db.get(OwnedVehicle, int(existing_session["vehicle_id"]))
+                vehicle_is_out = bool(
+                    existing_vehicle and not existing_vehicle.stored
+                    and int(existing_vehicle.lease_until or 0) > now
+                )
                 return {"success": True, "session_id": int(existing_session["id"]),
                         "vehicle_id": int(existing_session["vehicle_id"]), "job_id": job_id,
-                        "already_dispatched": True,
+                        "already_dispatched": True, "vehicle_is_out": vehicle_is_out,
                         "message": "مركبة الوردية مخصصة بالفعل؛ استلمها من مستودع الوظيفة."}
             raise HTTPException(409, "أعد مركبة الوردية السابقة أو أنهِها قبل استلام مركبة أخرى.")
         if existing_session:
