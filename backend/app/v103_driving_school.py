@@ -359,8 +359,8 @@ def register_v103(
             expires = now + 365 * 86400
             db.execute(text("""
                 UPDATE v28_license_applications
-                SET status='active',exam_score=5,exam_attempts=1,
-                    examiner_id=NULL,decision_reason='V103 practical driving course completed',
+                SET status='active',exam_score=0,exam_attempts=0,
+                    examiner_id=NULL,decision_reason='V103 practical driving course completed; written exam not required',
                     decided_at=:now,expires_at=:expires
                 WHERE id=:application AND account_id=:account AND license_type='car'
             """), {"now": now, "expires": expires, "application": int(session["application_id"]), "account": account.id})
