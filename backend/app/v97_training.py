@@ -40,8 +40,11 @@ def _live_pose(live_world, account):
     pose = live_world.last_pose.get(int(account.id))
     if not active or not pose or len(pose) < 4:
         raise HTTPException(409, "يجب أن تكون متصلاً بعالم اللعب قبل بدء التدريب")
+    room_name = str(active[0]) if isinstance(active, (tuple, list)) and active else ""
+    if not room_name.startswith(str(account.server_id) + ":"):
+        raise HTTPException(403, "جلسة اللعب لا تطابق الخادم المحدد للشخصية")
     age = time.monotonic() - float(pose[3])
-    if age > 4.0:
+    if age > 8.0:
         raise HTTPException(409, "موقع اللاعب غير محدث؛ تحرك قليلاً ثم أعد المحاولة")
     return (float(pose[0]), float(pose[1]), float(pose[2]))
 
@@ -249,10 +252,13 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
             raise HTTPException(409, "انتهت مزامنة مركبة التدريب؛ أعد استدعاء مركبتك")
         next_index = data.checkpoint_index + 1
         completed = next_index >= len(DRIVING_CHECKPOINTS)
-        db.execute(text("""UPDATE v97_training_sessions SET step_index=:step,status=:status,
-            updated_at=:now,last_action_at=:now WHERE id=:id AND status='active'"""),
+        changed = db.execute(text("""UPDATE v97_training_sessions SET step_index=:step,status=:status,
+            updated_at=:now,last_action_at=:now
+            WHERE id=:id AND status='active' AND step_index=:previous"""),
             {"step": next_index, "status": "completed" if completed else "active",
-             "now": now, "id": data.session_id})
+             "now": now, "id": data.session_id, "previous": data.checkpoint_index})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "تم تسجيل هذه النقطة مسبقاً أو تغيرت الجلسة")
         license_payload = _issue_driving_license(db, account, data.session_id, now) if completed else None
         db.commit()
         next_checkpoint = None if completed else {
@@ -285,11 +291,14 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
         hit_set.add(data.target_index)
         encoded = ",".join(str(value) for value in sorted(hit_set))
         completed = len(hit_set) >= len(RANGE_TARGETS)
-        db.execute(text("""UPDATE v97_training_sessions SET hit_targets=:hits,
+        changed = db.execute(text("""UPDATE v97_training_sessions SET hit_targets=:hits,
             step_index=:step,status=:status,updated_at=:now,last_action_at=:now
-            WHERE id=:id AND status='active'"""),
+            WHERE id=:id AND status='active' AND step_index=:previous AND hit_targets=:previous_hits"""),
             {"hits": encoded, "step": len(hit_set), "status": "completed" if completed else "active",
-             "now": now, "id": data.session_id})
+             "now": now, "id": data.session_id, "previous": int(row["step_index"]),
+             "previous_hits": str(row["hit_targets"])})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "تم تحديث سجل الأهداف بالتزامن؛ حدّث الجلسة")
         permit_payload = _issue_weapon_permit(db, account, data.session_id, now) if completed else None
         db.commit()
         return {"success": True, "session_id": data.session_id, "hits": len(hit_set),
