@@ -6527,6 +6527,39 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
         raise HTTPException(409, detail={"message": "يجب الاتصال بالعالم وإرسال موقع حديث قبل اعتماد نقطة العمل", "reason": "fresh_world_pose_required"})
     waypoint = route[idx]
     distance = math.hypot(current_position["x"] - float(waypoint["x"]), current_position["z"] - float(waypoint["z"]))
+    if run.job_id in JOB_VEHICLE_DEPOTS_V22:
+        # Bus/truck stages must be completed in the exact vehicle issued to this
+        # active shift. A player walking to the marker cannot progress a transport run.
+        job_vehicle = db.scalar(select(OwnedVehicle).where(
+            OwnedVehicle.job_run_id == run.id,
+            OwnedVehicle.owner_account_id == account.id,
+            OwnedVehicle.model_id == JOB_VEHICLE_DEPOTS_V22[run.job_id]["model_id"],
+        ).with_for_update())
+        now = int(time.time())
+        if (not job_vehicle or job_vehicle.stored or not job_vehicle.lease_token
+                or job_vehicle.lease_until <= now or job_vehicle.last_state_at < now - 25):
+            raise HTTPException(409, "استدعِ مركبة الوردية وأرسل حالتها الحديثة قبل اعتماد مرحلة النقل")
+        authority = authorize_vehicle_lease(
+            db, job_vehicle, account.id, str(job_vehicle.lease_token), now, account.server_id
+        )
+        if authority != "owner":
+            raise HTTPException(403, "عهدة الحافلة أو الشاحنة المهنية غير صالحة لهذه الوردية")
+        player_vehicle_distance = math.hypot(
+            current_position["x"] - float(job_vehicle.world_x),
+            current_position["z"] - float(job_vehicle.world_z),
+        )
+        if player_vehicle_distance > 14.0:
+            raise HTTPException(403, "يجب قيادة مركبة الوردية بنفسك؛ موقع اللاعب منفصلاً عن المركبة")
+        distance = math.hypot(
+            float(job_vehicle.world_x) - float(waypoint["x"]),
+            float(job_vehicle.world_z) - float(waypoint["z"]),
+        )
+        if distance > JOB_STAGE_WAYPOINT_RADIUS_V22:
+            raise HTTPException(409, detail={
+                "message": "يجب وصول الحافلة أو الشاحنة المهنية نفسها إلى نقطة المهمة",
+                "distance_m": round(distance, 1),
+                "required_radius_m": JOB_STAGE_WAYPOINT_RADIUS_V22,
+            })
     if distance > JOB_STAGE_WAYPOINT_RADIUS_V22:
         raise HTTPException(409, detail={"message": "أنت بعيد عن نقطة العمل المحددة على الخريطة", "distance_m": round(distance, 1), "required_radius_m": JOB_STAGE_WAYPOINT_RADIUS_V22})
     if done:
