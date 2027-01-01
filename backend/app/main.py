@@ -6445,6 +6445,23 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
     run=db.scalar(select(JobRun).where(JobRun.id==data.run_id).with_for_update())
     if not run or run.account_id!=account.id or run.status!="active": raise HTTPException(404,"Active job run not found")
     if run.job_id=="street_racer": raise HTTPException(409,"سباق السيارات لا يقبل مراحل الوظائف العامة؛ استخدم نقاط السباق المعتمدة")
+    if run.job_id in ("bus_driver", "trucker"):
+        fleet_session = db.execute(text("""
+            SELECT * FROM v103_job_fleet_sessions
+            WHERE account_id=:account AND server_id=:server AND job_run_id=:run
+              AND job_id=:job AND status='active' AND expires_at>:now
+            ORDER BY id DESC LIMIT 1
+        """), {"account": account.id, "server": account.server_id,
+               "run": run.id, "job": run.job_id, "now": int(time.time())}).mappings().first()
+        if not fleet_session:
+            raise HTTPException(403, "استلم مركبة الوردية الحكومية من المستودع قبل تنفيذ مراحل النقل")
+        fleet_vehicle = db.scalar(select(OwnedVehicle).where(
+            OwnedVehicle.id == int(fleet_session["vehicle_id"]),
+            OwnedVehicle.owner_account_id == account.id,
+        ).with_for_update())
+        if (not fleet_vehicle or fleet_vehicle.stored or not fleet_vehicle.lease_token
+                or int(fleet_vehicle.lease_until) <= int(time.time())):
+            raise HTTPException(409, "مركبة الوردية غير مستلمة أو انتهت صلاحية قيادتها")
     stages=JOB_CATALOG_V22.get(run.job_id,(None,None,None,0,0,0,[]))[6]
     done=db.scalars(select(V22JobProgress).where(V22JobProgress.run_id==run.id).order_by(V22JobProgress.id)).all()
     idx=len(done)
@@ -6455,6 +6472,17 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
     current_position = _v22_current_world_position(account.id)
     if current_position is None:
         raise HTTPException(409, detail={"message": "يجب الاتصال بالعالم وإرسال موقع حديث قبل اعتماد نقطة العمل", "reason": "fresh_world_pose_required"})
+    if run.job_id in ("bus_driver", "trucker"):
+        vehicle_distance = math.hypot(
+            current_position["x"] - float(fleet_vehicle.world_x),
+            current_position["z"] - float(fleet_vehicle.world_z),
+        )
+        if vehicle_distance > 35.0:
+            raise HTTPException(409, detail={
+                "message": "يجب تنفيذ مرحلة النقل قرب مركبة الوردية الحكومية.",
+                "distance_m": round(vehicle_distance, 1),
+                "max_distance_m": 35.0,
+            })
     waypoint = route[idx]
     distance = math.hypot(current_position["x"] - float(waypoint["x"]), current_position["z"] - float(waypoint["z"]))
     if distance > JOB_STAGE_WAYPOINT_RADIUS_V22:
