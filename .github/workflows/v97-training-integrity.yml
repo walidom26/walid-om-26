@@ -5,10 +5,13 @@ on:
     branches: [main]
     paths:
       - "backend/app/v97_training.py"
+      - "backend/app/v28_civic.py"
+      - "backend/app/v52_racing.py"
       - "backend/app/v24_systems.py"
       - "backend/app/main.py"
       - "backend/app/documents_v29.py"
       - "backend/tests/test_v97_training_contract.py"
+      - "backend/tests/test_v28_license_server_isolation.py"
       - "backend/tests/v24_test.py"
       - "scripts/main.gd"
       - "scripts/world_expansion.gd"
@@ -21,10 +24,13 @@ on:
     branches: [main]
     paths:
       - "backend/app/v97_training.py"
+      - "backend/app/v28_civic.py"
+      - "backend/app/v52_racing.py"
       - "backend/app/v24_systems.py"
       - "backend/app/main.py"
       - "backend/app/documents_v29.py"
       - "backend/tests/test_v97_training_contract.py"
+      - "backend/tests/test_v28_license_server_isolation.py"
       - "backend/tests/v24_test.py"
       - "scripts/main.gd"
       - "scripts/world_expansion.gd"
@@ -50,5 +56,5 @@ jobs:
       - name: Validate V97 training integration
         working-directory: backend
         run: |
-          python -m pytest -q tests/test_v97_training_contract.py
+          python -m pytest -q tests/test_v97_training_contract.py tests/test_v28_license_server_isolation.py
           python tests/v24_test.py
