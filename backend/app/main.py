@@ -2617,11 +2617,21 @@ V97_DRIVING_SCHOOL_POSITION = (-820.0, 0.0, 620.0)
 
 
 def _has_current_car_license(db: Session, account: Account, now: int) -> bool:
-    return db.execute(text("""SELECT id FROM v28_license_applications
+    current = db.execute(text("""SELECT id FROM v28_license_applications
         WHERE account_id=:account AND server_id=:server AND license_type='car'
           AND status='active' AND expires_at>:now
         ORDER BY id DESC LIMIT 1"""),
-        {"account": account.id, "server": account.server_id, "now": now}).first() is not None
+        {"account": account.id, "server": account.server_id, "now": now}).first()
+    if current is not None:
+        return True
+    # Preserve legacy approved car licenses for characters created before V28;
+    # PlayerLicense is already keyed by account, so this fallback stays shard-local.
+    legacy = db.scalar(select(PlayerLicense.id).where(
+        PlayerLicense.account_id == account.id,
+        PlayerLicense.license_type == "car",
+        PlayerLicense.status == "active",
+    ).limit(1))
+    return legacy is not None
 
 
 def _has_active_driving_training(db: Session, account: Account, vehicle_id: int, now: int) -> bool:
