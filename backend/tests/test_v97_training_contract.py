@@ -128,6 +128,24 @@ def test_vehicle_world_movement_requires_vehicle_or_faction_lease_packets():
     assert '0, "", active_faction_lease_token, vehicle_speed_mps' in game
 
 
+def test_remote_player_vehicle_visuals_follow_server_identity_and_exit_state():
+    api = read("scripts/systems/api_client.gd")
+    main = read("scripts/main.gd")
+    server = read("backend/app/main.py")
+    assert "signal live_player_vehicle_update(" in api
+    assert 'live_player_vehicle_update.emit(' in api
+    assert 'remote_vehicle_nodes: Dictionary = {}' in main
+    assert "ApiClient.live_player_vehicle_update.connect(_on_live_player_vehicle_update)" in main
+    assert "VEHICLE_VISUAL_FACTORY.apply_model(remote_vehicle, safe_model_id, color)" in main
+    assert "remote_vehicle.queue_free()" in main
+    assert "character.visible = false" in main
+    assert "character.visible = true" in main
+    assert '"vehicle_model_id": str(auth_cache.get("model_id", ""))' in server
+    assert '"vehicle_color": str(auth_cache.get("color", "#20252b"))' in server
+    assert '"vehicle_speed": reported_speed' in server
+    assert "VEHICLE_VISUAL_FACTORY.update_wheel_motion(" in main
+
+
 def test_v97_range_issues_permit_only_after_five_distinct_range_targets():
     training = read("backend/app/v97_training.py")
     assert "RANGE_TARGETS = [" in training
