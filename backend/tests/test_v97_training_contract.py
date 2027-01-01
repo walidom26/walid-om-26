@@ -109,6 +109,10 @@ def test_v97_dashboard_recovers_sessions_and_disables_redundant_licensed_courses
     assert '_action.text = "تسجيل إصابة الهدف"' in dashboard
     assert 'weapon_status == "active"' in dashboard
     assert 'car_status == "active"' in dashboard
+    assert 'if operation == "v97_training_me":' in dashboard
+    assert 'if not success:' in dashboard
+    assert '_action.disabled = true' in dashboard
+    assert 'تعذر تحميل سجل التدريب من الخادم' in dashboard
     assert 'استعدنا جلستك النشطة من الخادم' in dashboard
 
 
