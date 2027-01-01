@@ -8,7 +8,7 @@ var _death_button: Button
 var _poll_elapsed := 0.0
 var _pending := false
 var _is_down := false
-var _remaining := 0
+var _remaining := 0.0
 
 func _ready() -> void:
     layer = 80
@@ -74,8 +74,8 @@ func _process(delta: float) -> void:
         _pending = true
         ApiClient.fetch_medical_status()
     if _is_down:
-        _remaining = maxi(0, _remaining - int(delta * 10.0) / 10)
-        _timer_label.text = "%02d:%02d" % [int(ceil(float(_remaining) / 60.0)), _remaining % 60]
+        _remaining = maxf(0.0, _remaining - delta)
+        _timer_label.text = "%02d:%02d" % [int(_remaining) / 60, int(_remaining) % 60]
 
 func _call_ems() -> void:
     if _pending: return
