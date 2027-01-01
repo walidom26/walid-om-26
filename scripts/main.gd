@@ -226,6 +226,7 @@ var property_furniture_touch_studio: CanvasLayer
 var active_property_id := ""
 
 func _ready() -> void:
+    call_deferred("_install_v57_championship_button")
     world_audio = WORLD_AUDIO_SCRIPT.new()
     world_audio.name = "WorldAudio"
     add_child(world_audio)
@@ -7591,6 +7592,34 @@ func _v57_local_datetime(unix_time: int) -> String:
         int(date.get("year", 0)), int(date.get("hour", 0)),
         int(date.get("minute", 0))
     ]
+
+
+func _install_v57_championship_button() -> void:
+    if get_node_or_null("V57ChampionshipQuickAccess") != null:
+        return
+    var canvas := CanvasLayer.new()
+    canvas.name = "V57ChampionshipQuickAccess"
+    canvas.layer = 5
+    add_child(canvas)
+    var button := Button.new()
+    button.name = "V57ChampionshipButton"
+    button.text = "🏁 بطولة المدينة"
+    button.tooltip_text = "بطولة الثلاثاء والجمعة — 20:00"
+    button.custom_minimum_size = Vector2(188, 44)
+    button.anchor_left = 1.0
+    button.anchor_right = 1.0
+    button.anchor_top = 0.0
+    button.anchor_bottom = 0.0
+    button.offset_left = -204.0
+    button.offset_right = -16.0
+    button.offset_top = 124.0
+    button.offset_bottom = 168.0
+    button.pressed.connect(func():
+        var event_error: Error = ApiClient.fetch_v57_championship()
+        if event_error != OK:
+            _set_status("تعذر فتح بطولة المدينة: " + str(event_error))
+    )
+    canvas.add_child(button)
 
 
 func _show_v57_championship(payload: Dictionary) -> void:
