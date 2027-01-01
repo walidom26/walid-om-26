@@ -4927,6 +4927,7 @@ def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends
         if not job_run:
             raise HTTPException(403, "لا يمكن إرجاع هذه المركبة بعد انتهاء الوردية؛ راجع الإدارة")
         route = JOB_STAGE_WAYPOINTS_V22.get(str(job_run.job_id), [])
+        final_point = route[-1] if route else None
         current_position = _v22_current_world_position(account.id)
         if not route or current_position is None:
             raise HTTPException(409, "اتصل بعالم اللعب وأعد المركبة إلى نقطة تسليم الوظيفة")
