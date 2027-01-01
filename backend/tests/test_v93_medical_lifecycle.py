@@ -103,3 +103,31 @@ def test_ems_resuscitation_closes_the_same_server_down_timer():
     assert 'patient_timer.state = "revived"' in source
     assert "patient_timer.death_at = max(int(patient_timer.death_at), now + 90)" in source
     assert "now >= patient_timer.death_at" in source
+
+
+
+def test_ems_roster_membership_and_progression_are_server_authoritative():
+    ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
+    roster = (ROOT / "scripts" / "ui" / "faction_roster_panel.gd").read_text(encoding="utf-8")
+    assert "func _open_server_roster() -> void:" in ems
+    assert 'game.faction_roster_panel.call("open_panel")' in ems
+    assert "func open_panel() -> void:" in roster
+    assert "ApiClient.fetch_v41_faction_progression()" in ems
+    assert "ApiClient.fetch_v41_faction_service_points_ledger(20)" in ems
+    assert "ApiClient.fetch_v23_faction_records(20)" in ems
+    assert "func _hire()" not in ems
+    assert "func _promote()" not in ems
+    assert "func _leave()" not in ems
+    assert "employees" not in ems
+    assert "wages" not in ems
+
+
+def test_ems_mission_completion_never_grants_local_pay_or_rank():
+    ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
+    finish = ems.split("func _finalize_mission_completion() -> void:", 1)[1].split("func _examine()", 1)[0]
+    assert "career_rank" not in finish
+    assert "reward" not in finish
+    assert "wages" not in finish
+    assert "ApiClient.fetch_v41_faction_progression()" in finish
+    assert "ApiClient.fetch_v41_faction_service_points_ledger(20)" in finish
+    assert "ApiClient.fetch_v23_faction_records(20)" in finish

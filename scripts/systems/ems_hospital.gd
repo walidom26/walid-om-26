@@ -8,10 +8,8 @@ const CLINICS := [Vector3(35,0,44), Vector3(-88,0,62), Vector3(110,0,-72), Vecto
 var game: Node3D
 var panel: PanelContainer
 var info: RichTextLabel
-var name_input: LineEdit
 var active_call: Dictionary = {}
 var calls: Array[Dictionary] = []
-var employees: Array[Dictionary] = []
 var records: Array[Dictionary] = []
 var current_rank := "مواطن"
 var on_duty := false
@@ -19,8 +17,6 @@ var mission_stage := ""
 var mission_patient := Vector3.ZERO
 var patient_condition := "مستقر"
 var patient_hp := 100
-var shift_started := 0
-var wages := 0
 var ambulance_out := false
 var _save_clock := 0.0
 var _dispatch_poll_clock := 0.0
@@ -93,12 +89,8 @@ func _build_ui() -> void:
     _button(box, "إنهاء المهمة وتسليم الحالة", _complete_mission)
     _button(box, "فحص سريري بالمستشفى", _examine)
     _button(box, "علاج / عملية جراحية", _treat_hospital)
-    name_input = LineEdit.new()
-    name_input.placeholder_text = "اسم الموظف (للتعيين/الإجازة)"
-    box.add_child(name_input)
-    _button(box, "تعيين موظف (مدير المستشفى)", _hire)
-    _button(box, "ترقية الموظف التالي", _promote)
-    _button(box, "منح إجازة / عودة من الإجازة", _leave)
+    _button(box, "قائمة أعضاء الإسعاف والرتب والصلاحيات", _open_server_roster)
+    _button(box, "تحديث سجل الخدمة والتقدم", _show_records)
     var server_leave_reason := LineEdit.new()
     server_leave_reason.placeholder_text = "سبب الإجازة الخادمية (5 أحرف على الأقل)"
     box.add_child(server_leave_reason)
@@ -135,7 +127,6 @@ func _build_ui() -> void:
         var pending_error: Error = ApiClient.fetch_pending_faction_leaves()
         if pending_error != OK: _notice("تعذر تحميل الطلبات: %s" % error_string(pending_error))
     )
-    _button(box, "سجل المناوبات والمهام", _show_records)
     _button(box, "إغلاق", _toggle)
 
 func _button(parent: VBoxContainer, caption: String, action: Callable) -> void:
@@ -188,25 +179,20 @@ func _apply_job() -> void:
     _notice("افتح علامة الانضمام عند مدخل مقر الإسعاف لإكمال العقد والتدريب الرسمي.")
 
 func _toggle_duty() -> void:
-    if current_rank == "مواطن":
-        _notice("يجب قبول طلب الالتحاق أولاً."); return
-    if not ApiClient.access_token.is_empty():
-        var faction := str(GameCore.profile.get("faction","")).to_lower()
-        if faction not in ["ems","emergency medical services"]:
-            _notice("يجب أن تقبل الإدارة طلب انضمامك إلى الإسعاف أولاً."); return
-        var duty_error: Error = ApiClient.toggle_faction_duty()
-        if duty_error != OK: _notice("تعذر تحديث المناوبة على الخادم: %s" % error_string(duty_error))
-        else: _notice("جارٍ اعتماد حالة المناوبة على خادم الفصيل...")
+    if ApiClient.access_token.is_empty():
+        _notice("تسجيل الدخول إلى خادم اللعبة مطلوب لبدء مناوبة الإسعاف.")
         return
-    on_duty = not on_duty
-    if on_duty: shift_started = int(Time.get_unix_time_from_system())
+    var faction := str(GameCore.profile.get("faction","")).to_lower()
+    if faction not in ["ems","emergency medical services"]:
+        _notice("يجب أن تكون عضواً معتمداً في هيئة الإسعاف أولاً.")
+        ApiClient.fetch_faction_membership()
+        return
+    var duty_error: Error = ApiClient.toggle_faction_duty()
+    if duty_error != OK:
+        _notice("تعذر تحديث المناوبة على الخادم: %s" % error_string(duty_error))
     else:
-        var mins := maxi(1, int((Time.get_unix_time_from_system()-shift_started)/60))
-        var pay := mins * (100 + RANKS.find(current_rank)*30)
-        wages += pay
-        _record("إنهاء مناوبة (%d دقيقة) — أجر $%d" % [mins,pay])
-        _notice("انتهت المناوبة. أضيف $%d إلى سجل الأجور." % pay)
-    _save_data(); _refresh()
+        _notice("أُرسل طلب تغيير المناوبة؛ ستظهر الحالة بعد تأكيد الخادم.")
+
 
 func _accept_call() -> void:
     if not on_duty: _notice("ابدأ المناوبة قبل استلام البلاغات."); return
@@ -329,28 +315,24 @@ func _complete_mission() -> void:
 
 
 func _finalize_mission_completion() -> void:
-    active_call["status"] = "closed"
-    active_call["closed"] = Time.get_datetime_string_from_system()
-    var reward := 650 + patient_hp * 3
-    wages += reward
-    var completed := 0
-    for e in employees:
-        if str(e.get("name")) == "اللاعب":
-            completed = int(e.get("missions",0)) + 1
-            e["missions"] = completed
-            var career_rank: String = str(RANKS[mini(RANKS.size()-1, 1 + int(completed / 3))])
-            e["rank"] = career_rank
-            current_rank = career_rank
-            break
-    _record("تسليم الحالة للمستشفى — مكافأة مهمة $%d" % reward)
-    if completed > 0 and completed % 3 == 0:
-        _record("ترقية آلية حسب الخبرة والمهام: " + current_rank)
+    if active_call.is_empty():
+        return
+    active_call["status"] = "resolved"
+    _record("أكد الخادم تسليم المصاب إلى المستشفى وإغلاق البلاغ")
     mission_stage = ""
     pending_incident_status = ""
     ambulance_out = false
     _set_call_marker(Vector3.ZERO)
-    if game and game.has_method("_set_ems_ambulance"): game.call("_set_ems_ambulance", false)
-    _save_data(); _refresh(); _notice("تم تسليم الحالة بنجاح. استحقت الوحدة مكافأة $%d." % reward)
+    if game and game.has_method("_set_ems_ambulance"):
+        game.call("_set_ems_ambulance", false)
+    ApiClient.fetch_v41_faction_progression()
+    ApiClient.fetch_v41_faction_service_points_ledger(20)
+    ApiClient.fetch_v23_faction_records(20)
+    ApiClient.fetch_faction_membership()
+    _save_data()
+    _refresh()
+    _notice("أكد الخادم تسليم الحالة. تم تحديث سجل الإسعاف وتقدم الخدمة من الخادم.")
+
 
 func _examine() -> void:
     if not _at_hospital(): _notice("يجب أن تكون داخل مبنى المستشفى أو عند مدخله."); return
@@ -400,35 +382,26 @@ func _at_hospital() -> bool:
     if bool(game.get("interior_active")) and str(game.get("active_interior_name")) == "مستشفى وايز سيتي العام": return true
     return game.player.global_position.distance_to(HOSPITAL) <= 30.0
 
-func _hire() -> void:
-    if current_rank != "مدير طبي": _notice("صلاحية التعيين لمدير المستشفى فقط."); return
-    var n := name_input.text.strip_edges()
-    if n.is_empty(): _notice("أدخل اسم الموظف."); return
-    employees.append({"name":n,"rank":"متدرب إسعاف","status":"موظف","leave":false,"pay":0})
-    _record("تعيين موظف: " + n); _save_data(); _refresh()
-
-func _promote() -> void:
-    if current_rank not in ["رئيس قسم","مدير طبي"]: _notice("الترقية متاحة لرئيس الأطباء ومدير المستشفى."); return
-    var n := name_input.text.strip_edges()
-    for e in employees:
-        if str(e.name) == n:
-            var idx := RANKS.find(str(e.rank))
-            if idx >= RANKS.size()-1: _notice("الموظف في أعلى رتبة."); return
-            e.rank = RANKS[idx+1]; e.status = "موظف"
-            _record("ترقية %s إلى %s" % [n,e.rank]); _save_data(); _refresh(); return
-    _notice("لم يتم العثور على الموظف.")
-
-func _leave() -> void:
-    var n := name_input.text.strip_edges()
-    for e in employees:
-        if str(e.name) == n:
-            e.leave = not bool(e.get("leave",false)); e.status = "في إجازة" if e.leave else "موظف"
-            _record(("منح إجازة: " if e.leave else "عودة من الإجازة: ") + n); _save_data(); _refresh(); return
-    _notice("لم يتم العثور على الموظف.")
+func _open_server_roster() -> void:
+    if ApiClient.access_token.is_empty():
+        _notice("قائمة الأعضاء والرتب تتطلب اتصالاً خادمياً.")
+        return
+    if not is_instance_valid(game) or not is_instance_valid(game.faction_roster_panel):
+        _notice("لوحة أعضاء الفصيل غير متاحة حالياً.")
+        return
+    game.faction_roster_panel.call("open_panel")
 
 func _show_records() -> void:
-    _refresh()
-    _notice("عرض أحدث 20 سجل مناوبة/مهمة في لوحة القسم.")
+    if ApiClient.access_token.is_empty():
+        _notice("سجل المناوبات ونقاط الخدمة الرسمي يتطلب تسجيل الدخول.")
+        return
+    var progression_error: Error = ApiClient.fetch_v41_faction_progression()
+    var ledger_error: Error = ApiClient.fetch_v41_faction_service_points_ledger(20)
+    var records_error: Error = ApiClient.fetch_v23_faction_records(20)
+    if progression_error != OK and ledger_error != OK and records_error != OK:
+        _notice("تعذر تحميل سجل الخدمة من الخادم.")
+    else:
+        _notice("أُرسلت طلبات تحديث الرتبة ونقاط الخدمة وسجل مهام الإسعاف من الخادم.")
 
 
 func handle_api_result(operation: String, success: bool, payload: Dictionary) -> void:
@@ -440,16 +413,13 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
     elif operation == "faction_duty":
         if success:
             on_duty = bool(payload.get("on_duty",false))
-            if on_duty:
-                shift_started = int(Time.get_unix_time_from_system())
-                _notice("تم اعتماد بدء المناوبة في سجل الفصيل على الخادم.")
-            else:
-                var minutes := maxi(1,int((Time.get_unix_time_from_system()-shift_started)/60))
-                var pay := minutes*(100+RANKS.find(current_rank)*30)
-                wages += pay
-                _record("إنهاء مناوبة خادمية (%d دقيقة) — سجل محلي $%d" % [minutes,pay])
-                _notice("اعتمد الخادم إنهاء المناوبة. الأجر التفصيلي الرسمي يحدده نظام رواتب الفصيل.")
-            _save_data(); _refresh()
+            _record("اعتمد الخادم " + ("بدء مناوبة الإسعاف" if on_duty else "إنهاء مناوبة الإسعاف"))
+            ApiClient.fetch_v41_faction_progression()
+            ApiClient.fetch_v41_faction_service_points_ledger(20)
+            ApiClient.fetch_v23_faction_records(20)
+            _notice("اعتمد الخادم حالة المناوبة. الراتب ونقاط الخدمة والسجل الرسمي تُقرأ من نظام الفصيل.")
+            _save_data()
+            _refresh()
         else:
             _notice("رفض الخادم تغيير المناوبة: %s" % payload.get("detail",""))
     elif operation == "faction_apply":
@@ -557,35 +527,27 @@ func _notice(text: String) -> void:
 func _summary() -> String:
     var call_text := "لا توجد بلاغات"
     if not active_call.is_empty():
-        call_text = "بلاغ #%s — %s — %s" % [active_call.get("id"),active_call.get("status"),active_call.get("unit","بدون وحدة")]
-    var roster := ""
-    for e in employees:
-        roster += "\n• %s — %s (%s)" % [e.get("name"),e.get("rank"),e.get("status")]
+        call_text = "بلاغ #%s — %s — %s" % [active_call.get("id"),active_call.get("status"),active_call.get("unit","بانتظار التخصيص")]
     var log := ""
     for r in records.slice(0,mini(5,records.size())):
         log += "\n• %s: %s" % [r.get("at"),r.get("event")]
-    return "الرتبة: %s | الحالة: %s | الأجور: $%d\nالمناوبة: %s | السيارة: %s\n%s\nالمصاب: %s (%d%%)\nالمستشفى: X 14 / Z -14\nالموظفون:%s\nآخر السجلات:%s" % [current_rank,"في إجازة" if _is_on_leave() else "متاح",wages,"على رأس العمل" if on_duty else "خارج الخدمة","في مهمة" if ambulance_out else "متاحة",call_text,patient_condition,patient_hp,roster,log]
+    return "الرتبة المعتمدة: %s\nالمناوبة: %s | سيارة الإسعاف: %s\n%s\nالمصاب: %s (%d%%)\nالمستشفى: X 14 / Z -14\nالأعضاء والرواتب ونقاط الخدمة: من الخادم\nآخر ملاحظات العرض:%s" % [current_rank,"على رأس العمل" if on_duty else "خارج الخدمة","في مهمة" if ambulance_out else "متاحة",call_text,patient_condition,patient_hp,log]
 
 func _refresh() -> void:
     if info: info.text = _summary()
 
-func _is_on_leave() -> bool:
-    for e in employees:
-        if str(e.get("name")) == "اللاعب" and bool(e.get("leave",false)): return true
-    return false
-
 func _save_data() -> void:
+    # Cache display notes only; membership, roster, payroll and active incidents are server-owned.
     var f := FileAccess.open(SAVE_PATH,FileAccess.WRITE)
-    if f: f.store_string(JSON.stringify({"calls":calls,"employees":employees,"records":records,"wages":wages,"active_call":active_call,"patient_hp":patient_hp,"patient_condition":patient_condition}))
+    if f:
+        f.store_string(JSON.stringify({"records":records}))
 
 func _load_data() -> void:
-    if not FileAccess.file_exists(SAVE_PATH): return
+    if not FileAccess.file_exists(SAVE_PATH):
+        return
     var f := FileAccess.open(SAVE_PATH,FileAccess.READ)
-    if not f: return
+    if not f:
+        return
     var d = JSON.parse_string(f.get_as_text())
-    if typeof(d) != TYPE_DICTIONARY: return
-    calls.assign(d.get("calls",[])); employees.assign(d.get("employees",[])); records.assign(d.get("records",[]))
-    wages = int(d.get("wages",0)); active_call = d.get("active_call",{})
-    patient_hp = int(d.get("patient_hp",100)); patient_condition = str(d.get("patient_condition","مستقر"))
-    for e in employees:
-        if str(e.get("name")) == "اللاعب": current_rank = str(e.get("rank","مواطن"))
+    if typeof(d) == TYPE_DICTIONARY:
+        records.assign(d.get("records",[]))

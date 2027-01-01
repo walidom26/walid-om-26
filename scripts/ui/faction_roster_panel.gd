@@ -240,11 +240,19 @@ func _on_filter_changed(_index: int) -> void:
     _page = 1
     _refresh()
 
+func open_panel() -> void:
+    if panel == null:
+        return
+    panel.visible = true
+    _page = 1
+    _refresh()
+
 func _toggle_panel() -> void:
+    if panel == null:
+        return
     panel.visible = not panel.visible
     if panel.visible:
-        _page = 1
-        _refresh()
+        open_panel()
 
 func _refresh() -> void:
     if _busy:
