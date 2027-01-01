@@ -76,6 +76,7 @@ def test_weapon_permit_is_enforced_by_the_real_combat_loadout_route():
     assert "def require_weapon_authority(db, account, weapon_id):" in combat
     assert "FROM v97_weapon_permits" in combat
     assert "faction_id,on_duty FROM faction_memberships" in combat
+    assert 'membership["faction_id"] in ("police", "army", "republican_guard")' in combat
     assert 'weapon_id:str=Field(pattern="^(sidearm|smg|nonlethal)$")' in combat
     assert '"sidearm": 20, "smg": 12, "nonlethal": 5' in combat
     assert "ammo>0 RETURNING ammo" in combat
