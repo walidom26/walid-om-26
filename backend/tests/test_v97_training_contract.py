@@ -87,6 +87,16 @@ def test_weapon_permit_is_enforced_by_the_real_combat_loadout_route():
     assert "nonlethal" in legacy_test and "403" in legacy_test
 
 
+def test_v97_dashboard_recovers_sessions_and_disables_redundant_licensed_courses():
+    dashboard = read("scripts/systems/v97_training_dashboard.gd")
+    assert 'if operation == "v97_training_me" and success:' in dashboard
+    assert '_action.text = "متابعة مسار القيادة"' in dashboard
+    assert '_action.text = "تسجيل إصابة الهدف"' in dashboard
+    assert 'weapon_status == "active"' in dashboard
+    assert 'car_status == "active"' in dashboard
+    assert 'استعدنا جلستك النشطة من الخادم' in dashboard
+
+
 def test_v97_world_sites_match_server_course_markers_and_targets():
     training = read("backend/app/v97_training.py")
     world = read("scripts/world_expansion.gd")
