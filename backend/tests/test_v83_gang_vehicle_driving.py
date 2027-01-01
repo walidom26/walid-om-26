@@ -17,7 +17,15 @@ _case = 0
 def register(email, name):
     response = client.post("/auth/register", json={"email":email,"password":"StrongPass!123","display_name":name})
     assert response.status_code == 200, response.text
-    return int(response.json()["account_id"]), {"Authorization":"Bearer "+response.json()["access_token"]}
+    account_id = int(response.json()["account_id"])
+    now = int(time.time())
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO v28_license_applications
+            (account_id,license_type,status,exam_attempts,exam_score,applied_at,decided_at,expires_at)
+            VALUES(:account,'car','active',1,100,:now,:now,:expires)"""),
+            {"account":account_id,"now":now,"expires":now + 365 * 86400})
+        db.commit()
+    return account_id, {"Authorization":"Bearer "+response.json()["access_token"]}
 
 def setup():
     global _case
