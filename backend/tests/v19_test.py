@@ -51,6 +51,18 @@ assert bike_spawn.json()["vehicle"]["model_id"]=="scooter_motorcycle"
 bike_store=client.post(f'/vehicles/{bike_id}/store',headers=headers(buyer_token),json={"lease_token":bike_spawn.json()["lease_token"]})
 assert bike_store.status_code==200,bike_store.text
 
+# A legacy bus/truck row is not exposed as citizen property and cannot be dispatched
+# without a new, matching V22 job run.
+with SessionLocal() as db:
+    legacy_bus=OwnedVehicle(owner_account_id=buyer_id,model_id="city_bus",display_name="Legacy bus",
+        plate="WLEGACYBUS",stored=True,locked=True)
+    db.add(legacy_bus); db.commit(); db.refresh(legacy_bus)
+    legacy_bus_id=legacy_bus.id
+assert all(int(row["id"])!=legacy_bus_id for row in client.get('/vehicles/mine',headers=headers(buyer_token)).json())
+assert client.post(f'/vehicles/{legacy_bus_id}/spawn',headers=headers(buyer_token)).status_code==403
+assert client.post('/vehicles/market-listings',headers=headers(buyer_token),json={"vehicle_id":legacy_bus_id,"price":5000,"duration_hours":24}).status_code==403
+assert client.post(f'/rp/civic/vehicles/{legacy_bus_id}/register',headers=headers(buyer_token)).status_code==403
+
 assert client.patch(f'/vehicles/{vehicle_id}/garage?stored=false',headers=headers(seller_token)).status_code==409
 assert client.patch(f'/vehicles/{vehicle_id}/garage?stored=true',headers=headers(seller_token)).status_code==409
 assert client.post(f'/vehicles/{vehicle_id}/spawn',headers=headers(outsider_token)).status_code==404
