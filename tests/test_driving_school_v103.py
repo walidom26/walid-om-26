@@ -59,4 +59,12 @@ assert "_create_driving_school_campus()" in world
 assert "modern_school_building.glb" in world
 assert 'extras_json.like(\'%job_fleet%\')' in backend_main
 assert 'Job and training vehicles cannot be auctioned' in backend_main
+showroom = main.split("func _showroom_models_for_role(role: String) -> Array[String]:", 1)[1].split("\n\nfunc _showroom_model_label", 1)[0]
+assert '"Standard Dealership":\n            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan"]' in showroom
+assert '"Commercial Dealership":\n            return ["delivery_van"]' in showroom
+assert '"city_bus"' not in showroom and '"cargo_truck"' not in showroom
+assert '"commercial": [v for v in civilian if v["category"] == "delivery"]' in backend_main
+assert 'v28_civic.py' in backend_main and 'register_v103' in backend_main
+civic = (ROOT / "backend/app/v28_civic.py").read_text(encoding="utf-8")
+assert "يجب اجتياز التدريب العملي في مدرسة تعليم السياقة" in civic
 print("PASS: V103 practical driving school, car licence enforcement, motorcycle exemption and job-only bus/truck fleet")
