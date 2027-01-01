@@ -2405,6 +2405,7 @@ async def world_socket(websocket: WebSocket, room: str):
                                     raise HTTPException(403, "vehicle_lease_invalid")
                                 _require_vehicle_driving_authority(vehicle_db, owned, vehicle_account, now_wall)
                                 vehicle_model_id = str(owned.model_id)
+                                vehicle_color = str(owned.color or "#20252b")
                                 vehicle_engine_level = max(0, min(10, int(owned.engine_level or 0)))
                                 vehicle_performance_level = max(0, min(10, int(owned.performance_level or 0)))
                             else:
@@ -2419,6 +2420,7 @@ async def world_socket(websocket: WebSocket, room: str):
                                         or membership.faction_id != faction_lease.faction_id):
                                     raise HTTPException(403, "faction_vehicle_lease_invalid")
                                 vehicle_model_id = str(faction_lease.model_id)
+                                vehicle_color = "#20252b"
                                 allowed_fleet = FACTION_FLEET.get(str(membership.faction_id), [])
                                 model_spec = VEHICLE_CATALOG.get(vehicle_model_id, {})
                                 if vehicle_model_id not in allowed_fleet or model_spec.get("faction") != membership.faction_id:
@@ -2436,6 +2438,7 @@ async def world_socket(websocket: WebSocket, room: str):
                             "vehicle_id": vehicle_id,
                             "lease_token": lease_token,
                             "model_id": vehicle_model_id,
+                            "color": vehicle_color,
                             "max_speed": max_speed,
                             "valid_until": now_mono + 0.75,
                         }
@@ -2484,7 +2487,10 @@ async def world_socket(websocket: WebSocket, room: str):
                 ack = {
                     "type": "player_position", "account_id": account_id, "seq": seq,
                     **state, "server_time_ms": int(time.time() * 1000),
-                    "vehicle_id": vehicle_id, "in_vehicle": True,
+                    "vehicle_id": vehicle_id,
+                    "in_vehicle": True,
+                    "vehicle_model_id": str(auth_cache.get("model_id", "")),
+                    "vehicle_color": str(auth_cache.get("color", "#20252b")),
                 }
                 ack["avatar"] = current.get("avatar", {})
                 await live_world.send(websocket, ack)
@@ -2520,6 +2526,8 @@ async def world_socket(websocket: WebSocket, room: str):
                     await live_world.send(websocket,{"type":"input_rejected","seq":seq if "seq" in locals() else -1})
                     continue
                 room_name, ack=result
+                ack["in_vehicle"] = False
+                ack["vehicle_id"] = 0
                 ack["avatar"] = current.get("avatar", {})
                 await live_world.send(websocket, ack)
                 await live_world.broadcast_pose(room_name, account_id, ack)
@@ -2576,7 +2584,7 @@ async def world_socket(websocket: WebSocket, room: str):
                 current["last_seq"]=seq; current["last_pose_at"]=now
                 state={"x":round(xyz[0],3),"y":round(xyz[1],3),"z":round(xyz[2],3),"heading":round((heading%360),2)}
                 current["state"]=state; live_world._index_pose(safe_room,account_id,current,state); live_world.last_pose[account_id]=(*xyz,now,seq)
-                ack={"type":"player_position","account_id":account_id,"seq":seq,"x":state["x"],"y":state["y"],"z":state["z"],"heading":state["heading"],"server_time_ms":int(time.time()*1000)}
+                ack={"type":"player_position","account_id":account_id,"seq":seq,"x":state["x"],"y":state["y"],"z":state["z"],"heading":state["heading"],"server_time_ms":int(time.time()*1000),"in_vehicle":False,"vehicle_id":0}
                 ack["avatar"] = current.get("avatar", {})
                 await live_world.broadcast_pose(safe_room,account_id,ack)
                 if now-current.get("gang_security_check_at",0.0)>=1.0:
