@@ -1477,6 +1477,15 @@ func buy_v22_commercial_site(site_key: String, idempotency_key: String) -> Error
 
 
 # V28.4: authoritative emergency calls and EMS field-care workflow.
+func fetch_medical_status() -> Error:
+    return _send("medical_status", "/medical/status", HTTPClient.METHOD_GET, {}, true)
+
+func call_ems_from_down_state() -> Error:
+    return _send("medical_call_ems", "/medical/call-ems", HTTPClient.METHOD_POST, {}, true)
+
+func choose_medical_death() -> Error:
+    return _send("medical_choose_death", "/medical/choose-death", HTTPClient.METHOD_POST, {}, true)
+
 func create_rp_emergency_incident(service: String, category: String, description: String) -> Error:
     if not ["police", "ems", "mechanic", "security"].has(service): return ERR_INVALID_PARAMETER
     if description.strip_edges().length() < 5: return ERR_INVALID_PARAMETER
