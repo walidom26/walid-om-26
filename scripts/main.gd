@@ -474,6 +474,9 @@ func _create_city_entry_markers() -> void:
         var title := str(record.get("name_ar", venue_id))
         if venue_id.is_empty() or role.is_empty():
             continue
+        # V97 owns dedicated interactive gates for these two training sites.
+        if category in ["driving_school", "training_range"]:
+            continue
         var entry := Vector3(float(coordinates[0]), float(coordinates[1]), float(coordinates[2]))
         var color := Color("#F2C94C")
         if role.begins_with("Gang HQ "):
