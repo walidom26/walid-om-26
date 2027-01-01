@@ -218,9 +218,12 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
         return championship
 
     def _refund_all(db: Session, championship: Championship, reason: str, now: int) -> list[int]:
+        # Cancellation refunds every paid entrant, including players who
+        # qualified or were eliminated in an earlier round. The unique refund
+        # row makes retries idempotent.
         rows = db.scalars(select(ChampionshipEntry).where(
             ChampionshipEntry.championship_id == championship.id,
-            ChampionshipEntry.status == "registered",
+            ChampionshipEntry.status != "refunded",
         ).with_for_update()).all()
         refunded: list[int] = []
         for entry in rows:
@@ -403,7 +406,7 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
             ),
             "status": championship.status,
             "capacity": championship.capacity,
-            "registered_players": len(entries),
+            "registered_players": sum(1 for row in entries if row.status == "registered"),
             "entry_fee": championship.entry_fee,
             "current_round": championship.current_round,
             "round_name": _round_rule(championship.current_round)["name"] if championship.current_round else None,
@@ -496,7 +499,8 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
             raise HTTPException(409, "أخرج مركبتك المدنية السليمة من المرآب قبل التسجيل؛ مركبات الوظائف والتدريب غير مقبولة")
         license_row = db.execute(text("""SELECT id FROM v28_license_applications
             WHERE account_id=:account AND license_type IN ('car','driving_license')
-              AND status IN ('active','issued','approved') AND expires_at>:now
+              AND status IN ('active','issued','approved')
+              AND (expires_at=0 OR expires_at>:now)
             ORDER BY id DESC LIMIT 1"""),
             {"account": account.id, "now": now}).first()
         if not license_row:
