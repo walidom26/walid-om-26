@@ -75,7 +75,7 @@ func _process(delta: float) -> void:
         ApiClient.fetch_medical_status()
     if _is_down:
         _remaining = maxf(0.0, _remaining - delta)
-        _timer_label.text = "%02d:%02d" % [int(_remaining) / 60, int(_remaining) % 60]
+        _timer_label.text = "%02d:%02d" % [int(_remaining / 60.0), int(_remaining) % 60]
 
 func _call_ems() -> void:
     if _pending: return
@@ -115,7 +115,7 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
             _call_button.disabled = true
             _death_button.disabled = true
         elif _is_down:
-            _timer_label.text = "%02d:%02d" % [int(ceil(float(_remaining) / 60.0)), _remaining % 60]
+            _timer_label.text = "%02d:%02d" % [int(_remaining / 60.0), int(_remaining) % 60]
             _call_button.disabled = bool(payload.get("ems_called", false))
             if _call_button.disabled:
                 _status_label.text = "تم إرسال نداء الإسعاف. انتظر وصول المسعف."
