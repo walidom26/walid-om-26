@@ -9,7 +9,8 @@ client = TestClient(app)
 # Explicit business contract: unknown/new categories must not silently appear
 # in the standard showroom. Faction-only vehicles are never public inventory.
 SHOWROOM_CATEGORIES = {
-    "standard": {"family", "economy", "suv", "offroad", "pickup", "electric", "taxi", "delivery", "bus", "truck"},
+    "standard": {"family", "economy", "suv", "offroad", "pickup", "electric", "taxi"},
+    "commercial": {"delivery"},
     "luxury": {"luxury"},
     "sports": {"sports"},
     "motorcycles": {"motorcycle"},
