@@ -6431,6 +6431,7 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
     p.xp+=max(5,reward//10); run.status="completed"; run.completed_at=int(time.time()); run.reward=reward
     db.add(WalletTransaction(account_id=account.id,amount=reward,kind="job_reward",reason=f"v22:{run.job_id}:{run.id}"))
     # Return job-only buses and trucks to the depot as soon as the shift is settled.
+    fleet_returned_ids = []
     for fleet_vehicle in db.scalars(select(OwnedVehicle).where(
         OwnedVehicle.owner_account_id == account.id,
         OwnedVehicle.extras_json.like('%job_fleet%'),
@@ -6438,7 +6439,9 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
         fleet_vehicle.stored=True; fleet_vehicle.locked=True
         fleet_vehicle.lease_token=None; fleet_vehicle.lease_until=0
         fleet_vehicle.last_reported_speed=0.0
-    db.commit(); return {"success":True,"reward":reward,"cash":p.cash,"xp":p.xp,"rank":rank+1}
+        fleet_returned_ids.append(int(fleet_vehicle.id))
+    db.commit(); return {"success":True,"reward":reward,"cash":p.cash,"xp":p.xp,"rank":rank+1,
+                         "fleet_vehicles_returned":fleet_returned_ids}
 @app.post("/v22/jobs/abandon/{run_id}")
 def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     run=db.scalar(select(JobRun).where(JobRun.id==run_id).with_for_update())
@@ -6448,6 +6451,7 @@ def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Sessi
         raise HTTPException(409,"Only an active shift can be abandoned")
     run.status="cancelled"
     run.completed_at=int(time.time())
+    fleet_returned_ids = []
     for fleet_vehicle in db.scalars(select(OwnedVehicle).where(
         OwnedVehicle.owner_account_id == account.id,
         OwnedVehicle.extras_json.like('%job_fleet%'),
@@ -6455,8 +6459,11 @@ def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Sessi
         fleet_vehicle.stored=True; fleet_vehicle.locked=True
         fleet_vehicle.lease_token=None; fleet_vehicle.lease_until=0
         fleet_vehicle.last_reported_speed=0.0
+        fleet_returned_ids.append(int(fleet_vehicle.id))
     db.commit()
-    return {"success":True,"run_id":run.id,"status":"cancelled","message":"تم إلغاء الوردية دون مكافأة"}
+    return {"success":True,"run_id":run.id,"status":"cancelled",
+            "fleet_vehicles_returned":fleet_returned_ids,
+            "message":"تم إلغاء الوردية دون مكافأة"}
 
 @app.post("/v22/properties/{property_id}/rent")
 def v22_offer_rent(property_id:int,data:V22RentIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
