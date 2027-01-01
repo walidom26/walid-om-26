@@ -467,10 +467,10 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
                 or '"job_fleet"' in extras or '"driving_school"' in extras):
             raise HTTPException(409, "أخرج مركبتك المدنية السليمة من المرآب قبل التسجيل؛ مركبات الوظائف والتدريب غير مقبولة")
         license_row = db.execute(text("""SELECT id FROM v28_license_applications
-            WHERE account_id=:account AND server_id=:server AND license_type='car'
+            WHERE account_id=:account AND license_type='car'
               AND status='active' AND expires_at>:now
             ORDER BY id DESC LIMIT 1"""),
-            {"account": account.id, "server": account.server_id, "now": now}).first()
+            {"account": account.id, "now": now}).first()
         if not license_row:
             raise HTTPException(403, "تحتاج إلى رخصة سيارة سارية للمشاركة في البطولة")
         profile.cash = int(profile.cash) - int(championship.entry_fee)
