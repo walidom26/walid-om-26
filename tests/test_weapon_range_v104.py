@@ -46,7 +46,7 @@ assert "target_medical.health = max(0, int(target_medical.health) - amount)" in 
 assert "target_medical.is_down = target_medical.health == 0" in combat
 assert "لا يمكنك إطلاق النار أثناء حالة السقوط الطبي" in combat
 assert "اللاعب في حالة سقوط طبي؛ يجب أن يتولى الإسعاف علاجه" in combat
-assert 'INSERT INTO medical_states(account_id,health,is_down)' in combat
+assert 'INSERT INTO medical_states(account_id,health,is_down,updated_at)' in combat
 assert "PlayerLicense" in service
 
 assert "from app.v104_weapon_range import register_v104" in backend
