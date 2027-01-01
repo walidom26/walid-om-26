@@ -4129,6 +4129,11 @@ func _request_enter_landmark(display_name: String, role: String, target_position
             player_experience_ui.call("open_driving_school_terminal")
         _set_status("مدرسة وايز لتعليم السياقة • التسجيل والتدريب العملي والرخص من هذه الواجهة.")
         return true
+    if role == "Weapon Training Range":
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_weapon_training_terminal")
+        _set_status("مركز وايز لتدريب الرماية • دورة أهداف غير قتالية وإصدار تصريح حمل السلاح بعد النجاح.")
+        return true
     if delivery_active and role == "Trading Center":
         var elapsed := Time.get_unix_time_from_system() - delivery_started_at
         var reward := 450 + mini(int(elapsed), 300)
