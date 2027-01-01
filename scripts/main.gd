@@ -402,11 +402,11 @@ func _create_v97_training_markers() -> void:
     _create_city_marker("V97CivilianRangeGate", "ميدان الرماية المدني", "v97_weapon_range",
         Vector3(3450.0, 0.05, 2980.0), {}, Color("#D4AF37"), "R", false, 5.2)
     var checkpoints: Array[Vector3] = [
-        Vector3(-700.0, 0.05, 620.0),
-        Vector3(-610.0, 0.05, 710.0),
-        Vector3(-610.0, 0.05, 820.0),
-        Vector3(-730.0, 0.05, 900.0),
-        Vector3(-865.0, 0.05, 620.0)
+        Vector3(-1000.0, 0.05, 500.0),
+        Vector3(-250.0, 0.05, 0.0),
+        Vector3(750.0, 0.05, 1000.0),
+        Vector3(1500.0, 0.05, -750.0),
+        Vector3(-750.0, 0.05, 750.0)
     ]
     for index in range(checkpoints.size()):
         _create_city_marker("V97DrivingCheckpoint_%02d" % (index + 1),
