@@ -2169,7 +2169,7 @@ func fetch_v29_document_wallet() -> Error:
     return _send("v29_document_wallet", "/v29/documents/me", HTTPClient.METHOD_GET, {}, true)
 
 func present_v29_document(document_type: String, vehicle_id: int = 0) -> Error:
-    if not ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
+    if not ["identity", "driving_license", "weapon_permit", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
         return ERR_INVALID_PARAMETER
     if document_type == "vehicle_specs" and vehicle_id <= 0:
         return ERR_INVALID_PARAMETER
@@ -2179,7 +2179,7 @@ func present_v29_document(document_type: String, vehicle_id: int = 0) -> Error:
     return _send("v29_document_present", "/v29/documents/present", HTTPClient.METHOD_POST, body, true)
 
 func request_v29_document(target_account_id: int, document_type: String, vehicle_id: int = 0) -> Error:
-    if target_account_id <= 0 or not ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
+    if target_account_id <= 0 or not ["identity", "driving_license", "weapon_permit", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
         return ERR_INVALID_PARAMETER
     if document_type == "vehicle_specs" and vehicle_id <= 0:
         return ERR_INVALID_PARAMETER
