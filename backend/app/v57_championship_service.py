@@ -406,7 +406,7 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
             ),
             "status": championship.status,
             "capacity": championship.capacity,
-            "registered_players": sum(1 for row in entries if row.status == "registered"),
+            "registered_players": sum(1 for row in entries if row.status != "refunded"),
             "entry_fee": championship.entry_fee,
             "current_round": championship.current_round,
             "round_name": _round_rule(championship.current_round)["name"] if championship.current_round else None,
