@@ -88,7 +88,7 @@ job_state=c.get('/v22/jobs/me',headers=h(a)).json()
 assert job_state['active_run'] is None and job_state['active_stages']==0
 
 # Professional buses and cargo trucks are dispatched only to the matching active shift.
-main_module.JOB_STAGE_MIN_GAP_SECONDS_V22 = 0
+main_module.JOB_STAGE_MIN_GAP_SECONDS = 0
 vehicle_catalog={row["id"]:row for row in c.get("/vehicles/catalog").json()}
 assert vehicle_catalog["city_bus"]["job_only"] is True and vehicle_catalog["city_bus"]["available_to_players"] is False
 assert vehicle_catalog["cargo_truck"]["job_only"] is True and vehicle_catalog["cargo_truck"]["available_to_players"] is False
@@ -114,10 +114,20 @@ bus_lease=bus_spawn.json()["lease_token"]
 assert c.post(f"/vehicles/{bus_id}/customize",headers=h(a),json={"color":"#FF0000"}).status_code==403
 bus_first=c.get("/v22/jobs/me",headers=h(a)).json()["next_waypoint"]
 set_live_pose(aid,bus_first)
+with SessionLocal() as db:
+    bus_row=db.get(OwnedVehicle,bus_id)
+    bus_row.world_x=float(bus_first["x"]); bus_row.world_z=float(bus_first["z"])
+    bus_row.last_state_at=int(time.time())
+    db.commit()
 bus_route=c.post("/v22/jobs/progress",headers=h(a),json={"run_id":bus_run,"stage":"1","idempotency_key":"v22-bus-stage-000001"})
 assert bus_route.status_code==200,bus_route.text
 bus_final=bus_route.json()["next_waypoint"]
 set_live_pose(aid,bus_final)
+with SessionLocal() as db:
+    bus_row=db.get(OwnedVehicle,bus_id)
+    bus_row.world_x=float(bus_final["x"]); bus_row.world_z=float(bus_final["z"])
+    bus_row.last_state_at=int(time.time())
+    db.commit()
 bus_route2=c.post("/v22/jobs/progress",headers=h(a),json={"run_id":bus_run,"stage":"2","idempotency_key":"v22-bus-stage-000002"})
 assert bus_route2.status_code==200,bus_route2.text
 with SessionLocal() as db:
