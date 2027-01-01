@@ -22,8 +22,12 @@ var _footstep_timer := 0.0
 var _footstep_index := 0
 var _footstep_streams: Dictionary = {}
 var _world_expansion: Node3D
+var _fall_start_y := 0.0
+var _fall_damage_cooldown := 0.0
+const FALL_SAFE_HEIGHT := 4.5
 
 func _ready() -> void:
+    _fall_start_y = global_position.y
     _world_expansion = get_tree().get_first_node_in_group("world_expansion") as Node3D
     _footstep_streams = {
         "default": [
@@ -82,6 +86,10 @@ func _ready() -> void:
     add_child(_footstep_player)
 
 func _physics_process(delta: float) -> void:
+    _fall_damage_cooldown = maxf(0.0, _fall_damage_cooldown - delta)
+    var was_on_floor := is_on_floor()
+    if was_on_floor:
+        _fall_start_y = global_position.y
     var input_vec := mobile_input
     var keys := Vector2(
         float(Input.is_key_pressed(KEY_D)) - float(Input.is_key_pressed(KEY_A)),
@@ -131,7 +139,21 @@ func _physics_process(delta: float) -> void:
     if dir.length() > 0.01:
         rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), delta * 8.0)
     move_and_slide()
+    if was_on_floor and not is_on_floor():
+        _fall_start_y = global_position.y
+    elif not was_on_floor and is_on_floor():
+        _apply_fall_damage(_fall_start_y - global_position.y)
     _update_footstep_audio(delta)
+
+
+func _apply_fall_damage(drop_height: float) -> void:
+    if drop_height < FALL_SAFE_HEIGHT or _fall_damage_cooldown > 0.0:
+        return
+    if not ApiClient.has_authenticated_session():
+        return
+    var damage := clampi(int(round((drop_height - FALL_SAFE_HEIGHT) * 7.0)), 1, 50)
+    var request_error: Error = ApiClient.report_medical_damage(damage)
+    _fall_damage_cooldown = 2.0 if request_error == OK else 0.75
 
 
 func _update_footstep_audio(delta: float) -> void:

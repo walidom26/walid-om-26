@@ -5230,22 +5230,20 @@ def medical_status(account: Account = Depends(current_account), db: Session = De
     row = db.get(MedicalState, account.id)
     if not row:
         return {"health": 100, "is_down": False, "is_dead": False,
-                "remaining_seconds": 0, "ems_called": False}
+                "remaining_seconds": 0, "ems_called": False,
+                "respawn_available": False, "state": "stable"}
     timer = db.get(MedicalDownTimer, account.id)
     now_ts = int(time.time())
-    if row.is_down and timer and timer.state == "waiting" and now_ts >= timer.death_at:
-        timer.state = "dead"
-        row.is_down = False
-        row.health = 0
-        row.updated_at = datetime.now(timezone.utc)
-        db.commit()
-    dead = bool(timer and timer.state == "dead")
-    remaining = max(0, timer.death_at - now_ts) if row.is_down and timer and timer.state == "waiting" else 0
-    return {"health": row.health, "is_down": row.is_down, "is_dead": dead,
+    expired = bool(timer and timer.state == "waiting" and now_ts >= timer.death_at)
+    dead = bool(timer and (timer.state == "dead" or expired))
+    is_down = bool(row.is_down and not dead)
+    remaining = max(0, timer.death_at - now_ts) if is_down and timer and timer.state == "waiting" else 0
+    return {"health": 0 if dead else row.health, "is_down": is_down, "is_dead": dead,
             "remaining_seconds": remaining,
             "death_at": timer.death_at if timer else None,
             "ems_called": bool(timer and timer.ems_called_at),
-            "state": timer.state if timer else "stable"}
+            "respawn_available": dead,
+            "state": "dead" if expired else (timer.state if timer else "stable")}
 
 @app.post("/medical/damage")
 def medical_damage(amount: int = 10, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
@@ -5327,7 +5325,15 @@ def medical_choose_death(account: Account = Depends(current_account), db: Sessio
 
 @app.post("/medical/hospital")
 def hospital_treatment(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    # Wallet and medical state change together; repeated requests cannot double-charge a healthy player.
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    position = db.scalar(select(PlayerState).where(PlayerState.account_id == account.id).with_for_update())
+    if not position:
+        raise HTTPException(409, "موقعك الحالي غير متاح؛ اقترب من المستشفى وحاول مجدداً")
+    hospital_distance = math.sqrt((float(position.x) - 14.0) ** 2 + float(position.y) ** 2 + (float(position.z) + 14.0) ** 2)
+    inside_hospital_interior = abs(float(position.x)) <= 18.0 and -160.0 <= float(position.y) <= -140.0 and -15.0 <= float(position.z) <= 15.0
+    if hospital_distance > 30.0 and not inside_hospital_interior:
+        raise HTTPException(409, "يجب أن تكون داخل المستشفى أو عند مدخله لتلقي العلاج")
+
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if not profile:
         raise HTTPException(404, "Profile not found")
@@ -5335,6 +5341,10 @@ def hospital_treatment(account: Account = Depends(current_account), db: Session 
     if not row:
         row = MedicalState(account_id=account.id, health=100, is_down=False)
         db.add(row)
+    timer = db.scalar(select(MedicalDownTimer).where(MedicalDownTimer.account_id == account.id).with_for_update())
+    now_ts = int(time.time())
+    if timer and (timer.state == "dead" or (timer.state == "waiting" and now_ts >= timer.death_at)):
+        raise HTTPException(409, "انتهت مهلة الإنقاذ؛ استخدم زر العودة إلى المستشفى أولاً")
     if row.health >= 100 and not row.is_down:
         return {"success": True, "health": 100, "cost": 0, "cash": profile.cash}
     cost = 300
@@ -5344,7 +5354,6 @@ def hospital_treatment(account: Account = Depends(current_account), db: Session 
     row.health = 100
     row.is_down = False
     row.updated_at = datetime.now(timezone.utc)
-    timer = db.get(MedicalDownTimer, account.id)
     if timer:
         timer.state = "revived"
         timer.ems_called_at = None
@@ -5363,17 +5372,58 @@ def revive_player(data: HealIn, actor: Account = Depends(current_account), db: S
     row = db.scalar(select(MedicalState).where(MedicalState.account_id == target.id).with_for_update())
     if not row or not row.is_down:
         raise HTTPException(409, "Player is not down and does not need revival")
-    timer = db.get(MedicalDownTimer, target.id)
-    if timer and timer.state != "waiting":
+    timer = db.scalar(select(MedicalDownTimer).where(MedicalDownTimer.account_id == target.id).with_for_update())
+    now_ts = int(time.time())
+    if timer and (timer.state != "waiting" or now_ts >= timer.death_at):
         raise HTTPException(409, "انتهت مهلة إنقاذ اللاعب")
     row.health = 50
     row.is_down = False
     row.updated_at = datetime.now(timezone.utc)
     if timer:
         timer.state = "revived"
+        timer.ems_called_at = None
     db.add(AdminAudit(actor_account_id=actor.id, target_account_id=target.id, action="medical_revive", reason="EMS revive"))
     db.commit()
     return {"success": True, "target_account_id": target.id, "health": 50}
+
+@app.post("/medical/respawn")
+def medical_respawn(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    row = db.scalar(select(MedicalState).where(MedicalState.account_id == account.id).with_for_update())
+    timer = db.scalar(select(MedicalDownTimer).where(MedicalDownTimer.account_id == account.id).with_for_update())
+    now_ts = int(time.time())
+    expired = bool(timer and timer.state == "waiting" and now_ts >= timer.death_at)
+    if not row or not timer or not (timer.state == "dead" or expired):
+        raise HTTPException(409, "لا يمكن العودة إلى المستشفى قبل انتهاء حالة السقوط")
+    spawn = {"x": 14.0, "y": 0.15, "z": -14.0}
+    state = db.scalar(select(PlayerState).where(PlayerState.account_id == account.id).with_for_update())
+    if state:
+        state.x, state.y, state.z = spawn["x"], spawn["y"], spawn["z"]
+        state.updated_at = datetime.now(timezone.utc)
+    else:
+        db.add(PlayerState(account_id=account.id, x=spawn["x"], y=spawn["y"], z=spawn["z"]))
+    if profile:
+        profile.last_x, profile.last_y, profile.last_z = spawn["x"], spawn["y"], spawn["z"]
+    row.health = 75
+    row.is_down = False
+    row.updated_at = datetime.now(timezone.utc)
+    timer.state = "respawned"
+    timer.ems_called_at = None
+    incident = db.scalar(select(RpEmergencyIncident).where(
+        RpEmergencyIncident.caller_id == account.id,
+        RpEmergencyIncident.service == "ems",
+        RpEmergencyIncident.category == "medical",
+        RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
+    ).order_by(RpEmergencyIncident.id.desc()).with_for_update())
+    if incident:
+        incident.status = "cancelled"
+        incident.resolved_at = now_ts
+        incident.outcome = "Patient respawned after the rescue window expired"
+        db.add(RpEmergencyEvent(incident_id=incident.id, actor_id=account.id,
+            event="cancelled", details="Patient respawned after rescue timeout", created_at=now_ts))
+    db.commit()
+    return {"success": True, "health": 75, "position": spawn, "respawned_at": now_ts}
 
 # V61: roleplay law-enforcement actions. All actions are server-authoritative.
 POLICE_JAIL_CAPACITY = 20
@@ -7389,7 +7439,7 @@ class RpMedicalCareIn(BaseModel):
     treatment: str = Field(pattern="^(first_aid|stabilize|revive|medical_kit)$")
 
 @app.post("/rp/emergency/incidents/{incident_id}/treat")
-def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     row = db.get(RpEmergencyIncident, incident_id)
     if not row:
         raise HTTPException(404, "Emergency incident not found")
@@ -7401,11 +7451,16 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
         raise HTTPException(403, "Advanced resuscitation requires EMS rank 4 or higher")
     if _rp_incident_distance(db, row, account.id) > 20.0:
         raise HTTPException(409, "Medic must be within 20 metres of the patient")
-    patient = db.get(MedicalState, row.caller_id)
+    db.scalar(select(Account).where(Account.id == row.caller_id).with_for_update())
+    patient = db.scalar(select(MedicalState).where(MedicalState.account_id == row.caller_id).with_for_update())
     if not patient:
         patient = MedicalState(account_id=row.caller_id, health=100, is_down=False)
         db.add(patient)
         db.flush()
+    patient_timer = db.scalar(select(MedicalDownTimer).where(MedicalDownTimer.account_id == row.caller_id).with_for_update())
+    now = int(time.time())
+    if patient.is_down and patient_timer and (patient_timer.state != "waiting" or now >= patient_timer.death_at):
+        raise HTTPException(409, "انتهت مهلة إنقاذ المصاب")
     before = int(patient.health)
     previous_treatment = db.scalar(select(RpMedicalCareLog).where(
         RpMedicalCareLog.incident_id == row.id,
@@ -7438,13 +7493,17 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
             raise HTTPException(409, "Patient is not unconscious")
         patient.health = max(10, patient.health)
         patient.is_down = True
+        if patient_timer:
+            patient_timer.death_at = max(int(patient_timer.death_at), now + 90)
     elif data.treatment == "revive":
         if not patient.is_down:
             raise HTTPException(409, "Patient is not unconscious")
         patient.health = max(35, patient.health)
         patient.is_down = False
+        if patient_timer:
+            patient_timer.state = "revived"
+            patient_timer.ems_called_at = None
     patient.updated_at = datetime.now(timezone.utc)
-    now = int(time.time())
     db.add(RpMedicalCareLog(
         incident_id=row.id, patient_id=row.caller_id, medic_id=account.id,
         treatment=data.treatment, health_before=before, health_after=int(patient.health), created_at=now

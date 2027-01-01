@@ -5,6 +5,7 @@ var _timer_label: Label
 var _status_label: Label
 var _call_button: Button
 var _death_button: Button
+var _respawn_button: Button
 var _poll_elapsed := 0.0
 var _pending := false
 var _is_down := false
@@ -63,6 +64,12 @@ func _build() -> void:
     _death_button.custom_minimum_size = Vector2(0, 48)
     _death_button.pressed.connect(_choose_death)
     box.add_child(_death_button)
+    _respawn_button = Button.new()
+    _respawn_button.text = "🏥 العودة إلى المستشفى"
+    _respawn_button.custom_minimum_size = Vector2(0, 48)
+    _respawn_button.pressed.connect(_respawn)
+    box.add_child(_respawn_button)
+    _respawn_button.visible = false
     visible = false
 
 func _process(delta: float) -> void:
@@ -97,6 +104,17 @@ func _choose_death() -> void:
         _death_button.disabled = false
         _status_label.text = "تعذر تنفيذ الطلب. حاول مجددًا."
 
+ 
+func _respawn() -> void:
+    if _pending: return
+    _pending = true
+    _respawn_button.disabled = true
+    var err := ApiClient.respawn_medical_player()
+    if err != OK:
+        _pending = false
+        _respawn_button.disabled = false
+        _status_label.text = "تعذر العودة إلى المستشفى. تحقق من الاتصال وحاول مجدداً."
+
 func _on_api_result(operation: String, success: bool, payload: Dictionary) -> void:
     if operation == "medical_status":
         _pending = false
@@ -105,15 +123,20 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
         _is_down = bool(payload.get("is_down", false))
         _remaining = int(payload.get("remaining_seconds", 0))
         visible = _is_down or dead
+        _respawn_button.visible = dead
+        _respawn_button.disabled = not dead
+        _death_button.visible = _is_down
+        _call_button.visible = _is_down and not dead
         var local_player := get_tree().get_first_node_in_group("local_player")
         if is_instance_valid(local_player):
             local_player.set_physics_process(not _is_down and not dead)
             local_player.set_process(not _is_down and not dead)
         if dead:
             _timer_label.text = "00:00"
-            _status_label.text = "انتهت مهلة الإنقاذ. تم تسجيل الوفاة؛ انتظر إعادة الظهور."
+            _status_label.text = "انتهت مهلة الإنقاذ. يمكنك العودة إلى المستشفى واستئناف اللعب."
             _call_button.disabled = true
             _death_button.disabled = true
+            _respawn_button.disabled = false
         elif _is_down:
             _timer_label.text = "%02d:%02d" % [int(_remaining / 60.0), int(_remaining) % 60]
             _call_button.disabled = bool(payload.get("ems_called", false))
@@ -124,16 +147,35 @@ func _on_api_result(operation: String, success: bool, payload: Dictionary) -> vo
         else:
             _call_button.disabled = false
             _death_button.disabled = false
+            _respawn_button.disabled = true
     elif operation == "medical_call_ems":
         _pending = false
-        _call_button.disabled = not success
+        _call_button.disabled = success
         _status_label.text = "وصل نداءك إلى غرفة عمليات الإسعاف." if success else "فشل إرسال النداء. حاول مجددًا."
     elif operation == "medical_choose_death":
         _pending = false
         if success:
-            _is_down = false
-            _status_label.text = "تم اختيار الموت."
+            _status_label.text = "تم تسجيل الوفاة. جاري تجهيز العودة إلى المستشفى."
             ApiClient.fetch_medical_status()
         else:
             _death_button.disabled = false
             _status_label.text = "لا يمكن تنفيذ اختيار الموت الآن."
+    elif operation == "medical_respawn":
+        _pending = false
+        if success:
+            var position: Dictionary = payload.get("position", {})
+            var local_player := get_tree().get_first_node_in_group("local_player")
+            if local_player is CharacterBody3D and position.size() == 3:
+                var body := local_player as CharacterBody3D
+                body.global_position = Vector3(float(position.get("x",14.0)), float(position.get("y",0.15)), float(position.get("z",-14.0)))
+                body.velocity = Vector3.ZERO
+                body.set_physics_process(true)
+                body.set_process(true)
+            _is_down = false
+            _remaining = 0.0
+            visible = false
+            _respawn_button.disabled = true
+            _status_label.text = "عدت إلى المستشفى. صحتك 75٪؛ اطلب العلاج عند الحاجة."
+        else:
+            _respawn_button.disabled = false
+            _status_label.text = "تعذر العودة الآن؛ تحقق من حالة الإنقاذ."

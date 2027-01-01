@@ -1325,6 +1325,11 @@ func _save_config() -> void:
 func fetch_medical_status() -> Error:
     return _send("medical_status", "/medical/status", HTTPClient.METHOD_GET, {}, true)
 
+func report_medical_damage(amount: int) -> Error:
+    if amount < 1 or amount > 50: return ERR_INVALID_PARAMETER
+    if not has_authenticated_session(): return ERR_UNAUTHORIZED
+    return _send("medical_damage", "/medical/damage?amount=%d" % amount, HTTPClient.METHOD_POST, {}, true)
+
 func request_hospital_treatment() -> Error:
     return _send("hospital_treatment", "/medical/hospital", HTTPClient.METHOD_POST, {}, true)
 
@@ -1512,14 +1517,14 @@ func buy_v22_commercial_site(site_key: String, idempotency_key: String) -> Error
 
 
 # V28.4: authoritative emergency calls and EMS field-care workflow.
-func fetch_medical_status() -> Error:
-    return _send("medical_status", "/medical/status", HTTPClient.METHOD_GET, {}, true)
-
 func call_ems_from_down_state() -> Error:
     return _send("medical_call_ems", "/medical/call-ems", HTTPClient.METHOD_POST, {}, true)
 
 func choose_medical_death() -> Error:
     return _send("medical_choose_death", "/medical/choose-death", HTTPClient.METHOD_POST, {}, true)
+
+func respawn_medical_player() -> Error:
+    return _send("medical_respawn", "/medical/respawn", HTTPClient.METHOD_POST, {}, true)
 
 func create_rp_emergency_incident(service: String, category: String, description: String) -> Error:
     if not ["police", "ems", "mechanic", "security"].has(service): return ERR_INVALID_PARAMETER
