@@ -1283,7 +1283,7 @@ func _open_phone_app(app: String) -> void:
             if refresh_error != OK: _message("تعذر تحميل الأرصدة: " + str(refresh_error))
         "jobs":
             _button("تحميل الوظائف المتاحة", func(): ApiClient.fetch_jobs(), true)
-            _button("استلام مركبة مهام النقل — بعد بدء وردية سائق الحافلة أو الشاحنة", func():
+            _button("استلام الحافلة من المحطة أو الشاحنة من مستودع الميناء — بعد بدء الوردية", func():
                 var e := ApiClient.dispatch_job_fleet_vehicle()
                 _message("تعذر استلام مركبة المهمة: " + str(e) if e != OK else "جارٍ التحقق من ورديتك وتجهيز مركبة النقل.")
             )
