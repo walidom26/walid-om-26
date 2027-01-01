@@ -16,6 +16,9 @@ for method in ["fetch_v29_document_wallet", "present_v29_document", "request_v29
 assert "register_v29(app" in (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
 assert "DOCUMENT_WALLET_DASHBOARD" in main
 assert "work_record" in ui and "property_ownership" in ui and "vehicle_specs" in ui and "weapon_permit" in ui
+assert 'not_like(\'%"driving_school"%\')' in backend
+assert 'not_like(\'%"job_fleet"%\')' in backend
+assert '("city_bus", "cargo_truck")' in backend
 assert "On-duty Police, Army or Republican Guard" in backend
 assert "view_radius_m" in backend and "valid_for_seconds" in backend
 assert "PlayerState" in backend and "distance > 2.0" in backend
