@@ -382,7 +382,7 @@ func _render_document(document: Dictionary, kind: String) -> void:
                 _format_document_date(license_record.get("expires_at"))])
     elif kind == "weapon_permit":
         var permit: Dictionary = document.get("weapon_permit", {})
-        _add_label("رخصة حمل السلاح\\nالحالة: %s\\nتاريخ الإصدار: %s\\nتاريخ الانتهاء: %s" % [
+        _add_label("رخصة حمل السلاح\nالحالة: %s\nتاريخ الإصدار: %s\nتاريخ الانتهاء: %s" % [
             permit.get("status", "غير متوفرة"),
             _format_document_date(permit.get("issued_at")),
             _format_document_date(permit.get("expires_at"))])
