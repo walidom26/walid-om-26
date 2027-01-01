@@ -4642,26 +4642,32 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         and _is_at_driving_school(account)
     )
     if learner_dispatch:
+        live_pose = live_world.last_pose.get(int(account.id))
         live_session = live_world.by_account.get(int(account.id))
+        live_state = None
         if live_session:
             room, live_socket = live_session
             live_entry = live_world.rooms.get(room, {}).get(int(account.id))
             live_state = live_entry.get("state") if live_entry and live_entry.get("ws") is live_socket else None
-            if live_state:
-                if saved_position is None:
-                    saved_position = PlayerState(
-                        account_id=account.id,
-                        x=float(live_state.get("x", 0.0)),
-                        y=float(live_state.get("y", 0.15)),
-                        z=float(live_state.get("z", 0.0)),
-                        heading=float(live_state.get("heading", 0.0)),
-                    )
-                    db.add(saved_position)
-                else:
-                    saved_position.x = float(live_state.get("x", saved_position.x))
-                    saved_position.y = float(live_state.get("y", saved_position.y))
-                    saved_position.z = float(live_state.get("z", saved_position.z))
-                    saved_position.heading = float(live_state.get("heading", saved_position.heading))
+        if live_state is not None or (live_pose is not None and len(live_pose) >= 3):
+            learner_x = float(live_state.get("x", live_pose[0] if live_pose else 0.0)) if live_state is not None else float(live_pose[0])
+            learner_y = float(live_state.get("y", live_pose[1] if live_pose else 0.15)) if live_state is not None else float(live_pose[1])
+            learner_z = float(live_state.get("z", live_pose[2] if live_pose else 0.0)) if live_state is not None else float(live_pose[2])
+            learner_heading = float(live_state.get("heading", saved_position.heading if saved_position else 0.0)) if live_state is not None else float(saved_position.heading if saved_position else 0.0)
+            if saved_position is None:
+                saved_position = PlayerState(
+                    account_id=account.id,
+                    x=learner_x,
+                    y=learner_y,
+                    z=learner_z,
+                    heading=learner_heading,
+                )
+                db.add(saved_position)
+            else:
+                saved_position.x = learner_x
+                saved_position.y = learner_y
+                saved_position.z = learner_z
+                saved_position.heading = learner_heading
     requested_coordinates = (data.x, data.y, data.z) if data is not None else (None, None, None)
     if any(value is not None for value in requested_coordinates):
         if any(value is None for value in requested_coordinates) or not saved_position:
