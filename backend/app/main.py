@@ -4657,11 +4657,7 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
-    if str(row.model_id) in JOB_ONLY_VEHICLES:
-        if not _active_job_vehicle_run(db, row, account):
-            raise HTTPException(403, "انتهت الوردية؛ لا يمكن مواصلة قيادة الحافلة أو الشاحنة المهنية")
-    elif row.job_run_id is not None:
-        raise HTTPException(403, "عهدة المركبة المهنية غير صالحة")
+    _require_vehicle_driving_authority(db, row, account, now)
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
@@ -4692,11 +4688,7 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
-    if str(row.model_id) in JOB_ONLY_VEHICLES:
-        if not _active_job_vehicle_run(db, row, account):
-            raise HTTPException(403, "انتهت الوردية؛ لا يمكن تسجيل ضرر على مركبة مهنية خارج عهدة العمل")
-    elif row.job_run_id is not None:
-        raise HTTPException(403, "عهدة المركبة المهنية غير صالحة")
+    _require_vehicle_driving_authority(db, row, account, now)
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
