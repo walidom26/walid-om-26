@@ -6657,7 +6657,7 @@ register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
 
 # V97: practical driving school and civilian firearm-permit training.
 from app.v97_training import register_v97
-register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, live_world, authorize_vehicle_lease)
+register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, live_world, authorize_vehicle_lease, VEHICLE_CATALOG)
 
 # V39: playable mechanic workshop and taxi dispatch, billing and trip records.
 from app.v39_services import register_v39
