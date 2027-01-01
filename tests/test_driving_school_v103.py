@@ -44,6 +44,10 @@ assert "driving_school" in ui.lower()
 assert "func open_driving_school_terminal" in ui and '_open_phone_app("civic")' in ui
 assert 'if role == "Driving School":' in main and 'open_driving_school_terminal' in main
 assert "v103_job_fleet_dispatch" in main and "spawn_owned_vehicle(fleet_vehicle_id)" in main
+assert "fleet_vehicles_returned" in backend_main
+assert "completed_fleet_ids.has(active_server_vehicle_id)" in main
+assert "abandoned_fleet_ids.has(active_server_vehicle_id)" in main
+assert "_store_local_vehicle_after_server_return" in main
 
 spawn = backend_main.split("def spawn_owned_vehicle(", 1)[1].split("\n@app.post", 1)[0]
 assert 'row.model_id in {"city_bus", "cargo_truck"} and not is_job_fleet_vehicle' in spawn
