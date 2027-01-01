@@ -67,11 +67,18 @@ assert wallet.status_code==200 and wallet.json()['documents']['weapon_permit']['
 present=c.post('/v29/documents/present',headers=member,json={'document_type':'weapon_permit'})
 assert present.status_code==200 and present.json()['document']['weapon_permit']['active'] is True,present.text
 assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
-# Aim and firing both require an actual authorized loadout.
+# Aim and firing both require an actual authorized loadout and fresh same-room positions.
 assert c.post('/v24/combat/aim',headers=h(target['access_token']),
     json={'target_id':b['account_id'],'action':'fire'}).status_code==409
+target_state = live_world.rooms[combat_room][target['account_id']]['state']
+target_state['x'] = 100.0
+live_world.last_pose[target['account_id']] = (100.0,0.15,0.0,time.monotonic(),2)
+too_far = c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100})
+assert too_far.status_code==409,too_far.text
+target_state['x'] = 10.0
+live_world.last_pose[target['account_id']] = (10.0,0.15,0.0,time.monotonic(),3)
 fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100})
-assert fire.status_code==200 and fire.json()['damage']==20 and fire.json()['target_health']==80 and fire.json()['target_is_down'] is False and fire.json()['clamped'] is True,fire.text
+assert fire.status_code==200 and fire.json()['damage']==20 and fire.json()['ammo']==1 and fire.json()['target_health']==80 and fire.json()['target_is_down'] is False and fire.json()['clamped'] is True,fire.text
 assert c.get('/medical/status',headers=h(target['access_token'])).json()=={'health':80,'is_down':False}
 assert c.post('/v24/combat/reload',headers=member).status_code==200
 # The server stops reloads after the permit expires; non-lethal tools remain available.
