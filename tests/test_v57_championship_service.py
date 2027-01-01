@@ -87,6 +87,9 @@ for marker in (
     "func _install_v57_championship_button() -> void:",
     'call_deferred("_install_v57_championship_button")',
     "submit_v57_championship_checkpoint(event_id, next_key)",
+    "عرض سياراتي وأرقامها",
+    "ApiClient.fetch_my_vehicles()",
+    '"vehicle_mine":',
 ):
     assert marker in game
 
