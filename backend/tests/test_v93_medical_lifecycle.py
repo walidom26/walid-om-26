@@ -22,6 +22,13 @@ def test_medical_status_is_read_only_and_defaults_to_healthy():
 def test_damage_serializes_medical_state_creation_and_updates():
     source = source_for("medical_damage")
     assert "Depends(serialized_write_db_dep)" in source
+    assert "class MedicalDownTimer(Base):" in source
+    assert "death_at=now_ts + 40" in source
+    assert '"/medical/call-ems"' in source
+    assert '"/medical/choose-death"' in source
+    assert 'timer.state = "dead"' in source
+    assert "RpEmergencyIncident(" in source
+    assert 'timer.state = "revived"' in source
     assert "select(Account).where(Account.id == account.id).with_for_update()" in source
     assert "select(MedicalState).where(MedicalState.account_id == account.id).with_for_update()" in source
     assert "row.health = max(0, row.health - amount)" in source
