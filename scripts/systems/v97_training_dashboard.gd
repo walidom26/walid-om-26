@@ -12,6 +12,7 @@ var _course_id := ""
 var _session_id := 0
 var _step_index := 0
 var _hit_count := 0
+var _request_pending := false
 
 func configure(game_root: Node) -> void:
     _game_root = game_root
@@ -68,9 +69,14 @@ func _build_ui() -> void:
     var refresh := Button.new()
     refresh.text = "تحديث التراخيص"
     refresh.pressed.connect(func():
+        if _request_pending:
+            _set_status("هناك طلب تدريب قيد المعالجة؛ انتظر رد الخادم.")
+            return
+        _request_pending = true
         _action.disabled = true
         var err := ApiClient.fetch_v97_training_state()
         if err != OK:
+            _request_pending = false
             _action.disabled = false
             _set_status("تعذر التحديث: " + error_string(err))
         else:
@@ -81,6 +87,11 @@ func _build_ui() -> void:
 func open_course(course_id: String) -> void:
     if not course_id in ["driving", "weapon"]:
         return
+    if _request_pending:
+        _panel.visible = true
+        visible = true
+        _set_status("هناك طلب تدريب قيد المعالجة؛ انتظر رد الخادم قبل تغيير الدورة.")
+        return
     if _course_id != course_id:
         _session_id = 0
         _step_index = 0
@@ -90,8 +101,10 @@ func open_course(course_id: String) -> void:
     _action.disabled = true
     _panel.visible = true
     visible = true
+    _request_pending = true
     var state_error := ApiClient.fetch_v97_training_state()
     if state_error != OK:
+        _request_pending = false
         _action.disabled = false
         _set_status("تعذر تحميل سجل التدريب: " + error_string(state_error))
     if course_id == "driving":
@@ -104,12 +117,14 @@ func open_course(course_id: String) -> void:
         _action.text = "بدء اختبار الرماية"
 
 func _on_primary_action() -> void:
-    if _course_id.is_empty():
+    if _course_id.is_empty() or _request_pending:
         return
     if _session_id <= 0:
+        _request_pending = true
         _action.disabled = true
         var err := ApiClient.start_v97_training(_course_id)
         if err != OK:
+            _request_pending = false
             _action.disabled = false
             _set_status("تعذر بدء التدريب: " + error_string(err))
         else:
@@ -126,20 +141,28 @@ func _on_primary_action() -> void:
 func advance_checkpoint(index: int) -> Error:
     if _course_id != "driving" or _session_id <= 0:
         return ERR_UNCONFIGURED
+    if _request_pending:
+        return ERR_BUSY
     if index != _step_index:
         return ERR_INVALID_PARAMETER
+    _request_pending = true
     _action.disabled = true
     var request_error := ApiClient.advance_v97_training_checkpoint(_session_id, index)
     if request_error != OK:
+        _request_pending = false
         _action.disabled = false
     return request_error
 
 func record_target_hit(index: int) -> Error:
     if _course_id != "weapon" or _session_id <= 0:
         return ERR_UNCONFIGURED
+    if _request_pending:
+        return ERR_BUSY
+    _request_pending = true
     _action.disabled = true
     var request_error := ApiClient.record_v97_training_target_hit(_session_id, index)
     if request_error != OK:
+        _request_pending = false
         _action.disabled = false
     return request_error
 
@@ -158,6 +181,8 @@ func _set_route_waypoint(checkpoint: Variant) -> void:
     route_waypoint_requested.emit(true, target, str(checkpoint.get("title_ar", "نقطة القيادة التالية")))
 
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
+    if operation in ["v97_training_me", "v97_training_start", "v97_training_checkpoint", "v97_training_target_hit"]:
+        _request_pending = false
     if not visible and not _panel.visible:
         return
     if operation == "v97_training_start":
