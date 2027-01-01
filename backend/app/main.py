@@ -1631,7 +1631,9 @@ def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends
 @app.get("/vehicles/mine")
 def my_vehicles(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     rows = db.scalars(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == account.id)).all()
-    result = [vehicle_payload(v) for v in rows]
+    # School cars and transport-job fleet are temporary server equipment, never citizen inventory.
+    civilian_rows = [v for v in rows if not any(tag in (v.extras_json or "") for tag in ('"driving_school"', '"job_fleet"'))]
+    result = [vehicle_payload(v) for v in civilian_rows]
     owned_ids = {int(v.id) for v in rows}
     now = int(time.time())
     delegated = db.execute(text("""SELECT DISTINCT v.id AS vehicle_id,b.id AS booking_id,
@@ -2549,8 +2551,8 @@ VEHICLE_CATALOG = {
     "spectral_gt_rs":{"name":"Spectral GT RS","price":780000,"category":"legendary","seats":2,"max_speed":88,"acceleration":20.0,"fuel_rate":1.85},
     "taxi_sedan":{"name":"City Taxi","price":22000,"category":"taxi","seats":5,"max_speed":40,"acceleration":8.5,"fuel_rate":0.75},
     "delivery_van":{"name":"Delivery Van","price":29000,"category":"delivery","seats":3,"max_speed":34,"acceleration":7.0,"fuel_rate":0.95},
-    "city_bus":{"name":"City Bus","price":90000,"category":"bus","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55},
-    "cargo_truck":{"name":"Cargo Truck","price":110000,"category":"truck","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75},
+    "city_bus":{"name":"City Bus","price":0,"category":"bus","access":"job_only","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55},
+    "cargo_truck":{"name":"Cargo Truck","price":0,"category":"truck","access":"job_only","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75},
     "police_sedan":{"name":"Police Patrol","price":0,"category":"police","faction":"police","seats":5,"max_speed":48,"acceleration":11.0,"fuel_rate":0.9},
     "police_suv":{"name":"Police SUV","price":0,"category":"police","faction":"police","seats":5,"max_speed":46,"acceleration":10.0,"fuel_rate":1.0},
     "swat_van":{"name":"SWAT Tactical Van","price":0,"category":"swat","faction":"police","seats":8,"max_speed":39,"acceleration":8.0,"fuel_rate":1.2},
@@ -2634,9 +2636,9 @@ APPEARANCE_SERVICE_CATALOG = {
     "skin_tone": {"light": 400, "medium": 400, "dark": 400},
 }
 FACTION_CATALOG = {"police", "army", "republican_guard", "ems", "government", "mechanic", "taxi", "media", "gang"}
-JOB_REWARDS = {"delivery_driver": (100, 180), "taxi_driver": (90, 160), "mechanic": (120, 220), "trucker": (180, 300), "farmer": (80, 140),
+JOB_REWARDS = {"delivery_driver": (100, 180), "taxi_driver": (90, 160), "mechanic": (120, 220), "trucker": (180, 300), "bus_driver": (130, 240), "farmer": (80, 140),
                "quick_delivery": (850, 850), "quick_mechanic": (1100, 1100), "quick_taxi": (700, 700)}
-JOB_XP_REWARDS = {"quick_delivery": 90, "quick_mechanic": 120, "quick_taxi": 75}
+JOB_XP_REWARDS = {"quick_delivery": 90, "quick_mechanic": 120, "quick_taxi": 75, "bus_driver": 130, "trucker": 180}
 JOB_DESTINATIONS = {
     "quick_delivery": {"name": "مركز التداول", "x": 62.0, "z": -28.0, "radius": 18.0},
     "quick_taxi": {"name": "مركز سيارات الأجرة", "x": -82.0, "z": -48.0, "radius": 18.0},
@@ -2654,10 +2656,11 @@ def start_job(data: Optional[JobIn] = None, account: Account = Depends(current_a
         "Taxi Driver": {"taxi_driver", "quick_taxi"},
         "Mechanic": {"mechanic", "quick_mechanic"},
         "Trucker": {"trucker"},
+        "Bus Driver": {"bus_driver"},
         "Farmer": {"farmer"},
     }
     permitted = allowed_by_profile.get(profile.job, set())
-    default_job = {"Delivery Driver":"delivery_driver", "Taxi Driver":"taxi_driver", "Mechanic":"mechanic", "Trucker":"trucker", "Farmer":"farmer"}.get(profile.job)
+    default_job = {"Delivery Driver":"delivery_driver", "Taxi Driver":"taxi_driver", "Mechanic":"mechanic", "Trucker":"trucker", "Bus Driver":"bus_driver", "Farmer":"farmer"}.get(profile.job)
     job_id = data.job_id if data else default_job
     if not job_id or job_id not in permitted:
         raise HTTPException(403, "Requested job run does not match your accepted job")
@@ -2753,7 +2756,7 @@ def buy_vehicle(data: PurchaseIn, account: Account = Depends(current_account), d
     if data.item_id not in VEHICLE_CATALOG: raise HTTPException(404, "Vehicle not found")
     item = VEHICLE_CATALOG[data.item_id]
     name, price = item["name"], item["price"]
-    if price <= 0: raise HTTPException(403, "Faction vehicle is not sold to civilians")
+    if item.get("access") == "job_only" or price <= 0: raise HTTPException(403, "هذه المركبة مخصصة لمهام النقل ولا تباع للمواطنين")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
     profile.bank -= price
@@ -3493,6 +3496,7 @@ def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account)
     if data.item_type=="vehicle":
         item=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.item_id).with_for_update())
         if not item or item.owner_account_id!=account.id or not item.stored: raise HTTPException(404,"Stored owned vehicle not found")
+        if any(tag in (item.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or item.model_id in {"city_bus","cargo_truck"}: raise HTTPException(403,"Job and training vehicles cannot be auctioned")
         now=int(time.time()); ref=str(item.id)
         active=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==ref,AuctionListing.status=="open"))
         offer=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==item.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>now))
@@ -4490,6 +4494,39 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     if not row: raise HTTPException(404,"Owned vehicle not found")
     now=int(time.time())
     is_owner = int(row.owner_account_id) == int(account.id)
+    extras = row.extras_json or "[]"
+    is_training_vehicle = '"driving_school"' in extras
+    is_job_fleet_vehicle = '"job_fleet"' in extras
+    model_spec = VEHICLE_CATALOG.get(row.model_id, {})
+    model_category = str(model_spec.get("category", ""))
+    if row.model_id in {"city_bus", "cargo_truck"} and not is_job_fleet_vehicle:
+        raise HTTPException(403, "الحافلات والشاحنات متاحة لمهام النقل فقط")
+    if is_job_fleet_vehicle:
+        expected_job = "bus_driver" if row.model_id == "city_bus" else "trucker"
+        profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+        active_shift = db.scalar(select(JobRun).where(
+            JobRun.account_id == account.id, JobRun.job_id == expected_job,
+            JobRun.status == "active").with_for_update())
+        if not is_owner or not profile or profile.job != expected_job or not active_shift:
+            raise HTTPException(403, "استلام مركبات النقل يتطلب وردية نشطة في الوظيفة المطابقة")
+    elif is_training_vehicle:
+        training = db.execute(text("""
+            SELECT id FROM v103_driving_school_sessions
+            WHERE account_id=:account AND server_id=:server AND vehicle_id=:vehicle
+              AND status='active' AND expires_at>:now
+            ORDER BY id DESC LIMIT 1
+        """), {"account": account.id, "server": account.server_id, "vehicle": row.id, "now": now}).first()
+        if not is_owner or not training:
+            raise HTTPException(403, "سيارة التدريب لا تعمل إلا أثناء حصة قيادة نشطة")
+    elif model_category != "motorcycle":
+        licence = db.execute(text("""
+            SELECT id FROM v28_license_applications
+            WHERE account_id=:account AND license_type='car'
+              AND status='active' AND expires_at>:now
+            ORDER BY id DESC LIMIT 1
+        """), {"account": account.id, "now": now}).first()
+        if not licence:
+            raise HTTPException(403, "يلزم الحصول على رخصة قيادة سيارة من مدرسة السياقة أولاً")
     booking = None
     if not is_owner:
         booking = find_handover_booking(db, vehicle_id, account.id, row.owner_account_id, now, account.server_id)
@@ -4674,6 +4711,8 @@ def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depend
     now=int(time.time())
     vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.vehicle_id).with_for_update())
     if not vehicle or vehicle.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if any(tag in (vehicle.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or vehicle.model_id in {"city_bus","cargo_truck"}:
+        raise HTTPException(403,"مركبات التدريب ومركبات مهام النقل غير قابلة للبيع أو التداول")
     if not vehicle.stored: raise HTTPException(409,"Store the vehicle before listing it")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
     auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(vehicle.id),AuctionListing.status=="open"))
@@ -4708,6 +4747,7 @@ def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_acco
     seller=db.scalar(select(Profile).where(Profile.account_id==listing.seller_id).with_for_update())
     buyer=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
     if not vehicle or vehicle.owner_account_id!=listing.seller_id or not vehicle.stored: raise HTTPException(409,"Vehicle ownership or storage changed")
+    if any(tag in (vehicle.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or vehicle.model_id in {"city_bus","cargo_truck"}: raise HTTPException(403,"Job and training vehicles cannot be transferred")
     if not seller or not buyer or buyer.bank<listing.price: raise HTTPException(400,"Buyer has insufficient bank balance")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
     if impound: raise HTTPException(409,"Vehicle became impounded")
@@ -4729,6 +4769,7 @@ def cancel_used_vehicle_listing(listing_id:int,account:Account=Depends(current_a
 def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if any(tag in (row.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or row.model_id in {"city_bus","cargo_truck"}: raise HTTPException(403,"Job and training vehicles cannot be sold")
     buyer_account=db.get(Account,data.buyer_account_id)
     if data.buyer_account_id==account.id or not buyer_account or buyer_account.server_id!=account.server_id: raise HTTPException(400,"Buyer must be a different account on the same server")
     if not row.stored: raise HTTPException(409,"Store the vehicle before sale")
@@ -4763,6 +4804,7 @@ def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_acco
         seller=db.scalar(select(Profile).where(Profile.account_id==offer.seller_id).with_for_update())
         buyer=db.scalar(select(Profile).where(Profile.account_id==offer.buyer_id).with_for_update())
         if not vehicle or vehicle.owner_account_id!=offer.seller_id or not vehicle.stored: raise HTTPException(409,"Vehicle ownership or storage changed")
+        if any(tag in (vehicle.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or vehicle.model_id in {"city_bus","cargo_truck"}: raise HTTPException(403,"Job and training vehicles cannot be transferred")
         if not seller or not buyer or buyer.bank<offer.price: raise HTTPException(400,"Buyer has insufficient bank balance")
         vehicle.owner_account_id=offer.buyer_id; vehicle.stored=True; vehicle.locked=True; vehicle.lease_token=None; vehicle.lease_until=0
         buyer.bank-=offer.price; seller.bank+=offer.price; offer.status="completed"
@@ -6383,6 +6425,14 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
     _v22_money(db,p,"cash",reward,"job_salary",f"{run.job_id} run:{run.id}",account.id)
     p.xp+=max(5,reward//10); run.status="completed"; run.completed_at=int(time.time()); run.reward=reward
     db.add(WalletTransaction(account_id=account.id,amount=reward,kind="job_reward",reason=f"v22:{run.job_id}:{run.id}"))
+    # Return job-only buses and trucks to the depot as soon as the shift is settled.
+    for fleet_vehicle in db.scalars(select(OwnedVehicle).where(
+        OwnedVehicle.owner_account_id == account.id,
+        OwnedVehicle.extras_json.like('%job_fleet%'),
+    ).with_for_update()).all():
+        fleet_vehicle.stored=True; fleet_vehicle.locked=True
+        fleet_vehicle.lease_token=None; fleet_vehicle.lease_until=0
+        fleet_vehicle.last_reported_speed=0.0
     db.commit(); return {"success":True,"reward":reward,"cash":p.cash,"xp":p.xp,"rank":rank+1}
 @app.post("/v22/jobs/abandon/{run_id}")
 def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
@@ -6393,6 +6443,13 @@ def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Sessi
         raise HTTPException(409,"Only an active shift can be abandoned")
     run.status="cancelled"
     run.completed_at=int(time.time())
+    for fleet_vehicle in db.scalars(select(OwnedVehicle).where(
+        OwnedVehicle.owner_account_id == account.id,
+        OwnedVehicle.extras_json.like('%job_fleet%'),
+    ).with_for_update()).all():
+        fleet_vehicle.stored=True; fleet_vehicle.locked=True
+        fleet_vehicle.lease_token=None; fleet_vehicle.lease_until=0
+        fleet_vehicle.last_reported_speed=0.0
     db.commit()
     return {"success":True,"run_id":run.id,"status":"cancelled","message":"تم إلغاء الوردية دون مكافأة"}
 
@@ -6643,6 +6700,11 @@ def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:S
 # V28.5 additive civic identity, driver licensing, vehicle registration and police road checks.
 from app.v28_civic import register_v28
 register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
+
+# V103: practical driving-school sessions and shift-locked bus/truck fleet.
+from app.v103_driving_school import register_v103
+register_v103(app, engine, current_account, db_dep, serialized_write_db_dep,
+              Profile, WalletTransaction, OwnedVehicle, JobRun, VEHICLE_CATALOG)
 
 # V23 official faction catalog must populate the shared namespace before V29/V40.
 from . import factions_v23 as _factions_v23
