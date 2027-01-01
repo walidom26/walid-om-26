@@ -275,6 +275,12 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
                 or not vehicle.lease_token or vehicle.lease_until <= now \
                 or vehicle.last_state_at < now - 25:
             raise HTTPException(409, "انتهت مزامنة مركبة التدريب؛ أعد استدعاء مركبتك")
+        vehicle_position = (vehicle.world_x, vehicle.world_y, vehicle.world_z)
+        checkpoint_position = DRIVING_CHECKPOINTS[data.checkpoint_index]
+        if _distance(vehicle_position, checkpoint_position) > 16.0:
+            raise HTTPException(403, "يجب أن تصل بمركبتك إلى نقطة المسار؛ وجود اللاعب وحده لا يكفي")
+        if _distance(pose, vehicle_position) > 8.0:
+            raise HTTPException(403, "يجب أن تكون داخل المركبة أو بمحاذاتها عند اعتماد نقطة القيادة")
         next_index = data.checkpoint_index + 1
         completed = next_index >= len(DRIVING_CHECKPOINTS)
         changed = db.execute(text("""UPDATE v97_training_sessions SET step_index=:step,status=:status,
