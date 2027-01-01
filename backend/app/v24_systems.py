@@ -3,6 +3,7 @@ All mutations are account-scoped, transactional and auditable. Raw SQL keeps thi
 module compatible with the V23 SQLAlchemy model registry and both SQLite/PostgreSQL.
 """
 import time, secrets
+from datetime import datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -171,9 +172,17 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         target = one(db, "SELECT id FROM accounts WHERE id=:target AND server_id=:server", target=data.target_id, server=account.server_id)
         if not target:
             raise HTTPException(404,"Target not found on this server")
+        loadout_row = one(db, "SELECT * FROM v24_loadouts WHERE account_id=:a", a=account.id)
+        if not loadout_row:
+            raise HTTPException(409, "No authorized weapon loadout")
+        require_weapon_authority(db, account, str(loadout_row["weapon_id"]))
+        medical_model = __import__('app.main',fromlist=['MedicalState']).MedicalState
+        actor_medical = db.get(medical_model, account.id)
+        if actor_medical and actor_medical.is_down:
+            raise HTTPException(409, "لا يمكنك التصويب أثناء حالة السقوط الطبي")
         db.add(__import__('app.main',fromlist=['ZoneSecurityLog']).ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_id,action="v24_"+data.action,decision="logged",reason="server combat intent"))
         db.commit()
-        return {"authorized":True,"action":data.action,"anti_cheat":"server_logged"}
+        return {"authorized":True,"action":data.action,"weapon_id":str(loadout_row["weapon_id"]),"anti_cheat":"server_logged"}
     @router.post("/combat/fire")
     def fire(data:DamageIn,account=Depends(current_account),db=Depends(db_dep)):
         require_weapon_authority(db, account, data.weapon_id)
@@ -185,6 +194,21 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         loadout_row=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
         if not loadout_row or loadout_row["weapon_id"]!=data.weapon_id or int(loadout_row["ammo"])<1:
             raise HTTPException(409,"No authorized ammo or loadout")
+        medical_model = __import__('app.main',fromlist=['MedicalState']).MedicalState
+        actor_medical = db.get(medical_model, account.id)
+        if actor_medical and actor_medical.is_down:
+            raise HTTPException(409, "لا يمكنك إطلاق النار أثناء حالة السقوط الطبي")
+        # Create the target's health row atomically, then lock it before applying damage.
+        db.execute(text("""INSERT INTO medical_states(account_id,health,is_down)
+            VALUES(:account,100,FALSE) ON CONFLICT(account_id) DO NOTHING"""),
+            {"account": data.target_id})
+        target_medical = db.query(medical_model).filter(
+            medical_model.account_id == data.target_id
+        ).with_for_update().first()
+        if not target_medical:
+            raise HTTPException(500, "Medical state could not be initialized")
+        if target_medical.is_down:
+            raise HTTPException(409, "اللاعب في حالة سقوط طبي؛ يجب أن يتولى الإسعاف علاجه")
         max_damage = {"sidearm": 20, "smg": 12, "nonlethal": 5}[data.weapon_id]
         amount = min(data.amount, max_damage)
         consumed = db.execute(text("UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t WHERE account_id=:a AND weapon_id=:w AND ammo>0 RETURNING ammo"),
@@ -192,11 +216,16 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if not consumed:
             db.rollback()
             raise HTTPException(409,"No ammunition remains")
+        target_medical.health = max(0, int(target_medical.health) - amount)
+        target_medical.is_down = target_medical.health == 0
+        target_medical.updated_at = datetime.now(timezone.utc)
         db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_weapon_cap',:x)"),
             {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()})
         audit(db,account.id,"combat.fire",data.target_id,data.weapon_id)
         db.commit()
-        return {"damage":amount,"ammo":int(consumed[0]),"target_id":data.target_id,"clamped":amount!=data.amount}
+        return {"damage":amount,"ammo":int(consumed[0]),"target_id":data.target_id,
+                "target_health":int(target_medical.health),"target_is_down":bool(target_medical.is_down),
+                "clamped":amount!=data.amount}
     @router.post("/combat/reload")
     def reload(account=Depends(current_account),db=Depends(db_dep)):
         loadout_row=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
