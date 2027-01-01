@@ -4604,17 +4604,11 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         raise HTTPException(400, "Unknown vehicle model")
     if vehicle_spec.get("faction"):
         raise HTTPException(403, "مركبات الفصائل تُستدعى من مرآب الفصيل فقط")
-    # Motorcycle is a distinct civilian class: it does not require the car license.
-    # All regular civilian cars/vans require a current car license on this character's server.
-    if not job_only and vehicle_spec.get("category") != "motorcycle":
-        car_license = db.execute(text("""
-            SELECT id FROM v28_license_applications
-            WHERE account_id=:account AND server_id=:server AND license_type='car'
-              AND status='active' AND expires_at>:now
-            ORDER BY id DESC LIMIT 1
-        """), {"account": account.id, "server": account.server_id, "now": now}).first()
-        if not car_license:
-            raise HTTPException(403, "تحتاج إلى رخصة سياقة سيارة سارية لاستدعاء هذه المركبة؛ الدراجات النارية مستثناة")
+    if not job_only and vehicle_spec.get("category") != "motorcycle" and not _has_current_car_license(db, account, now):
+        # Learner vehicles may be spawned only at the academy gate, then movement
+        # is locked to an active V97 driving session bound to this exact vehicle.
+        if not _has_active_driving_training(db, account, int(row.id), now) and not _is_at_driving_school(account):
+            raise HTTPException(403, "تحتاج إلى رخصة سياقة سيارة سارية؛ يمكن للمتدرب استدعاء سيارته من مدرسة السياقة لبدء الاختبار")
     booking = None
     if not is_owner:
         booking = find_handover_booking(db, vehicle_id, account.id, row.owner_account_id, now, account.server_id)
