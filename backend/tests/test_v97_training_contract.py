@@ -39,6 +39,21 @@ def test_v97_driving_training_requires_live_owned_vehicle_lease_and_issues_exist
     assert "365 * 86400" in training
 
 
+def test_v97_driving_license_is_server_scoped_in_civic_wallet_and_racing():
+    civic = read("backend/app/v28_civic.py")
+    training = read("backend/app/v97_training.py")
+    documents = read("backend/app/documents_v29.py")
+    racing = read("backend/app/v52_racing.py")
+    assert "server_id VARCHAR(32) NOT NULL DEFAULT 'main'" in civic
+    assert "ALTER TABLE v28_license_applications ADD COLUMN server_id" in civic
+    assert "WHERE account_id=:a AND server_id=:s AND license_type=:t" in civic
+    assert "WHERE id=:i AND server_id=:s" in civic
+    assert "server_id=:server" in training
+    assert "(account_id,server_id,license_type,status,exam_attempts" in training
+    assert "WHERE account_id=:a AND server_id=:s ORDER BY id DESC" in documents
+    assert "server_id=:s AND license_type='car'" in racing
+
+
 def test_v97_range_issues_permit_only_after_five_distinct_range_targets():
     training = read("backend/app/v97_training.py")
     assert "RANGE_TARGETS = [" in training
