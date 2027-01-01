@@ -458,13 +458,15 @@ func _create_city_entry_markers() -> void:
             color = Color("#42C7FF")
         elif role in ["Police", "Mountain Military", "Republican Guard", "Hospital", "EMS"]:
             color = Color("#54D6A0")
-        if category == "beauty_clinic":
+        if category == "driving_school":
+            color = Color("#20C7B5")
+        elif category == "beauty_clinic":
             color = Color("#B89CFF")
         elif category == "barber_shop":
             color = Color("#E4B59B")
         var venue_action := "wardrobe_store" if category == "clothing_shop" else ("appearance_clinic" if category == "beauty_clinic" else ("barber_shop" if category == "barber_shop" else "landmark_entry"))
-        var marker_prefix := "تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • "))
-        var marker_icon := "W" if category == "clothing_shop" else ("C" if category == "beauty_clinic" else ("B" if category == "barber_shop" else "E"))
+        var marker_prefix := "تعليم • " if category == "driving_school" else ("تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • ")))
+        var marker_icon := "D" if category == "driving_school" else ("W" if category == "clothing_shop" else ("C" if category == "beauty_clinic" else ("B" if category == "barber_shop" else "E")))
         var marker := _create_city_marker("CityEntry_" + venue_id, marker_prefix + title,
             venue_action, entry, {"name":title,"role":role,"position":entry,"venue_id":venue_id,"category":category},
             color, marker_icon, false, 4.8)
@@ -4246,6 +4248,7 @@ func _interior_offset_for_role(role: String) -> Vector3:
         "Sports Dealership": offset_y = -1650.0
         "Legendary Dealership": offset_y = -1800.0
         "Commercial Dealership": offset_y = -3150.0
+        "Driving School": offset_y = -3300.0
         "Theatre": offset_y = -1950.0
         "Mosque": offset_y = -2100.0
         "Government": offset_y = -2250.0
@@ -4964,7 +4967,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
     # Every civilian model appears in exactly one dealership and faction fleets stay private.
     match role:
         "Standard Dealership":
-            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan","delivery_van","city_bus","cargo_truck"]
+            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan"]
         "Luxury Dealership":
             return ["luxury_sedan","luxury_limousine"]
         "Motorcycle Dealership":
@@ -4974,7 +4977,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
         "Legendary Dealership":
             return ["hypercar","spectral_gt_rs"]
         "Commercial Dealership":
-            return ["delivery_van","city_bus","cargo_truck"]
+            return ["delivery_van"]
     return []
 
 
