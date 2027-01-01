@@ -1175,6 +1175,32 @@
       "features": ["تغيير لون البشرة", "استشارات المظهر", "خدمات تجميل"],
       "building_position": [180, 0, -1362],
       "entry_position": [180, 0, -1346]
+    },
+    {
+      "id": "driving_school",
+      "name_ar": "مدرسة وايز لتعليم السياقة",
+      "role": "Driving School",
+      "district": "الحي الغربي",
+      "position": [-930, 0, 620],
+      "category": "driving_school",
+      "models": [],
+      "features": ["دروس القيادة العملية", "مسار إشارات المرور", "اختبار ميداني", "إصدار رخصة السياقة"],
+      "building_position": [-930, 0, 620],
+      "entry_position": [-820, 0, 620],
+      "asset": "external/cc0_buildings/modern_school_building.glb"
+    },
+    {
+      "id": "civilian_training_range",
+      "name_ar": "ميدان الرماية المدني",
+      "role": "Civilian Training Range",
+      "district": "الأطراف الشمالية الشرقية",
+      "position": [3600, 0, 2980],
+      "category": "training_range",
+      "models": [],
+      "features": ["تعليم قواعد السلامة", "خمسة أهداف تدريبية ثابتة", "اختبار دقة التصويب", "إصدار رخصة السلاح"],
+      "building_position": [3600, 0, 2980],
+      "entry_position": [3450, 0, 2980],
+      "asset": "external/cc0_buildings/industrial_metal_warehouse.glb"
     }
   ]
 }
