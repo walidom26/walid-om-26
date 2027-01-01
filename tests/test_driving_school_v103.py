@@ -73,4 +73,6 @@ assert '"commercial": [v for v in civilian if v["category"] == "delivery"]' in b
 assert 'v28_civic.py' in backend_main and 'register_v103' in backend_main
 civic = (ROOT / "backend/app/v28_civic.py").read_text(encoding="utf-8")
 assert "يجب اجتياز التدريب العملي في مدرسة تعليم السياقة" in civic
+assert 'licence_days = 365 if row["license_type"] == "car" else 30' in civic
+assert "fleet_vehicles_returned" in backend_main
 print("PASS: V103 practical driving school, car licence enforcement, motorcycle exemption and job-only bus/truck fleet")
