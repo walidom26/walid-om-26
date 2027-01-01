@@ -3225,6 +3225,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 _store_local_vehicle_after_driving_school()
                 _set_status("مبروك! اجتزت التدريب العملي وحصلت على رخصة قيادة سيارة لمدة سنة.")
                 ApiClient.fetch_v28_civic_identity()
+        "v103_driving_school_cancel":
+            _store_local_vehicle_after_driving_school(int(payload.get("vehicle_id", 0)))
+            _set_status("أُلغيت الحصة وأُعيدت سيارة التدريب إلى المدرسة.")
         "vehicle_spawn":
             var saved_vehicle: Dictionary = payload.get("vehicle", {})
             var spawn_position: Dictionary = saved_vehicle.get("position", {})
@@ -6106,8 +6109,10 @@ func _on_driving_school_waypoint_changed(active: bool, position: Vector3, label:
     _set_status("مدرسة القيادة • GPS إلى: " + label)
 
 
-func _store_local_vehicle_after_driving_school() -> void:
+func _store_local_vehicle_after_driving_school(expected_vehicle_id: int = 0) -> void:
     if not is_instance_valid(vehicle) or active_server_vehicle_id <= 0:
+        return
+    if expected_vehicle_id > 0 and active_server_vehicle_id != expected_vehicle_id:
         return
     vehicle.set("drive_enabled", false)
     vehicle.set_physics_process(false)
