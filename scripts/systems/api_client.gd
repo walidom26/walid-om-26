@@ -19,6 +19,10 @@ signal driving_school_waypoint_changed(active: bool, position: Vector3, label: S
 var driving_school_session_id := 0
 var driving_school_session_token := ""
 var active_driving_school_vehicle_id := 0
+var weapon_range_session_id := 0
+var weapon_range_session_token := ""
+var weapon_range_shots_fired := 0
+var weapon_range_next_target_index := 0
 const CONFIG_PATH := "user://wise_city_connection.cfg"
 var api_base_url := ""
 var access_token := ""
@@ -1182,6 +1186,29 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         driving_school_session_token = ""
         active_driving_school_vehicle_id = 0
         driving_school_waypoint_changed.emit(false, Vector3.ZERO, "")
+    if success and _pending_operation in ["v104_weapon_range_state", "v104_weapon_range_start", "v104_weapon_range_shot"]:
+        var range_session: Dictionary = payload.get("session", payload) if payload.get("session", payload) is Dictionary else {}
+        var has_range_session := payload.get("session", null) is Dictionary and not range_session.is_empty()
+        if _pending_operation == "v104_weapon_range_state" and not has_range_session:
+            weapon_range_session_id = 0
+            weapon_range_session_token = ""
+            weapon_range_shots_fired = 0
+            weapon_range_next_target_index = 0
+        elif not range_session.is_empty():
+            weapon_range_session_id = int(range_session.get("session_id", weapon_range_session_id))
+            weapon_range_session_token = str(range_session.get("session_token", weapon_range_session_token))
+            weapon_range_shots_fired = int(range_session.get("shots_fired", weapon_range_shots_fired))
+            weapon_range_next_target_index = int(range_session.get("next_target_index", weapon_range_next_target_index))
+        if bool(payload.get("completed", false)) or str(range_session.get("status", "")) in ["passed", "failed", "cancelled", "expired"]:
+            weapon_range_session_id = 0
+            weapon_range_session_token = ""
+            weapon_range_shots_fired = 0
+            weapon_range_next_target_index = 0
+    if success and _pending_operation == "v104_weapon_range_cancel":
+        weapon_range_session_id = 0
+        weapon_range_session_token = ""
+        weapon_range_shots_fired = 0
+        weapon_range_next_target_index = 0
     if not success and _pending_operation == "v85_gang_hq_heartbeat":
         active_gang_hq_session_token = ""
     if success and _pending_operation == "multiplayer_servers":
@@ -1517,6 +1544,35 @@ func cancel_driving_school() -> Error:
         return ERR_INVALID_PARAMETER
     return _send("v103_driving_school_cancel", "/rp/driving-school/cancel", HTTPClient.METHOD_POST,
         {"session_id":driving_school_session_id,"session_token":driving_school_session_token}, true)
+
+# V104: public non-lethal target course and server-issued one-year permit.
+func fetch_weapon_range_state() -> Error:
+    return _send("v104_weapon_range_state", "/rp/weapon-range/state", HTTPClient.METHOD_GET, {}, true)
+
+func enroll_weapon_range() -> Error:
+    return _send("v104_weapon_range_enroll", "/rp/weapon-range/enroll", HTTPClient.METHOD_POST, {}, true)
+
+func start_weapon_range() -> Error:
+    return _send("v104_weapon_range_start", "/rp/weapon-range/start", HTTPClient.METHOD_POST, {}, true)
+
+func submit_weapon_range_shot(target_index: int, zone: String) -> Error:
+    if weapon_range_session_id <= 0 or weapon_range_session_token.length() < 32:
+        return ERR_INVALID_PARAMETER
+    if target_index < 0 or target_index > 3 or not zone in ["center","inner","outer","miss"]:
+        return ERR_INVALID_PARAMETER
+    return _send("v104_weapon_range_shot", "/rp/weapon-range/shot", HTTPClient.METHOD_POST, {
+        "session_id":weapon_range_session_id,
+        "session_token":weapon_range_session_token,
+        "shot_index":weapon_range_shots_fired,
+        "target_index":target_index,
+        "zone":zone
+    }, true)
+
+func cancel_weapon_range() -> Error:
+    if weapon_range_session_id <= 0 or weapon_range_session_token.length() < 32:
+        return ERR_INVALID_PARAMETER
+    return _send("v104_weapon_range_cancel", "/rp/weapon-range/cancel", HTTPClient.METHOD_POST,
+        {"session_id":weapon_range_session_id,"session_token":weapon_range_session_token}, true)
 
 func dispatch_job_fleet_vehicle() -> Error:
     return _send("v103_job_fleet_dispatch", "/rp/job-fleet/dispatch", HTTPClient.METHOD_POST, {}, true)
