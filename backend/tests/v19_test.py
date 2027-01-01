@@ -5,14 +5,22 @@ _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v19.db")
 os.environ["JWT_SECRET"] = "test-only-v19-secret-do-not-use-in-production"
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, VehicleSaleOffer, UsedVehicleListing
 client = TestClient(app)
 
 def register(email: str, display: str):
     response = client.post('/auth/register', json={"email":email,"password":"StrongPass123!","display_name":display})
     assert response.status_code == 200, response.text
-    return response.json()["access_token"], response.json()["account_id"]
+    account_id = int(response.json()["account_id"])
+    now = int(time.time())
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO v28_license_applications
+            (account_id,license_type,status,exam_attempts,exam_score,applied_at,decided_at,expires_at)
+            VALUES(:account,'car','active',1,100,:now,:now,:expires)"""),
+            {"account":account_id,"now":now,"expires":now + 365 * 86400})
+        db.commit()
+    return response.json()["access_token"], account_id
 
 def headers(token: str):
     return {"Authorization":"Bearer " + token}
