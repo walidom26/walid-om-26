@@ -3,6 +3,7 @@ extends Node
 signal request_finished(operation: String, success: bool, payload: Dictionary)
 signal request_started(operation: String)
 signal live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String)
+signal live_player_vehicle_update(account_id: int, in_vehicle: bool, vehicle_id: int, model_id: String, color: String, position: Vector3, heading: float)
 signal live_player_avatar(account_id: int, avatar: Dictionary)
 signal world_connection_changed(connected: bool)
 signal admin_notification(action: String, reason: String, duration_seconds: int)
@@ -984,7 +985,18 @@ func _process(_delta: float) -> void:
         var kind := str(parsed.get("type", ""))
         if kind == "player_position":
             var account_id := int(parsed.get("account_id", 0))
-            live_player_update.emit(account_id, Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0))), float(parsed.get("heading",0)), str(parsed.get("animation_state", "")))
+            var world_position := Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0)))
+            var world_heading := float(parsed.get("heading",0))
+            live_player_update.emit(account_id, world_position, world_heading, str(parsed.get("animation_state", "")))
+            live_player_vehicle_update.emit(
+                account_id,
+                bool(parsed.get("in_vehicle", false)),
+                int(parsed.get("vehicle_id", 0)),
+                str(parsed.get("vehicle_model_id", "")),
+                str(parsed.get("vehicle_color", "#20252b")),
+                world_position,
+                world_heading
+            )
             if parsed.get("avatar", {}) is Dictionary:
                 live_player_avatar.emit(account_id, parsed.get("avatar", {}))
         elif kind == "player_left":
