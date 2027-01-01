@@ -2,6 +2,7 @@
 """Structural checks for the Medéa-inspired commercial district and dealerships."""
 import ast
 import json
+import re
 import unittest
 from pathlib import Path
 
@@ -17,6 +18,20 @@ class CityVenueTests(unittest.TestCase):
         cls.main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
         cls.world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
         cls.backend = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+
+    def assert_gltf_asset_or_lfs_pointer(self, asset: Path, minimum_size: int = 100_000):
+        self.assertTrue(asset.is_file(), asset)
+        content = asset.read_bytes()
+        if content.startswith(b"glTF"):
+            self.assertGreater(len(content), minimum_size, asset)
+            return
+        pointer = content.decode("utf-8", errors="strict")
+        self.assertIn("version https://git-lfs.github.com/spec/v1", pointer, asset)
+        digest = re.search(r"(?m)^oid sha256:([0-9a-f]{64})$", pointer)
+        object_size = re.search(r"(?m)^size ([0-9]+)$", pointer)
+        self.assertIsNotNone(digest, asset)
+        self.assertIsNotNone(object_size, asset)
+        self.assertGreater(int(object_size.group(1)), minimum_size, asset)
 
     def test_venue_ids_and_entrances_are_unique(self):
         venues = self.catalog["venues"]
@@ -88,8 +103,8 @@ class CityVenueTests(unittest.TestCase):
         self.assertEqual(school["building_position"], [320, 0, -1350])
         self.assertEqual(school["entry_position"], [320, 0, -1370])
         school_asset = ROOT / "assets/models" / school["asset"]
-        self.assertTrue(school_asset.is_file(), school_asset)
-        self.assertTrue(school_asset.read_bytes().startswith(b"glTF"))
+        self.assert_gltf_asset_or_lfs_pointer(school_asset, minimum_size=1_000_000)
+        self.assertIn("modern_school_building.glb", school_asset.as_posix())
         world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
         self.assertIn("_create_driving_school_campus()", world)
         self.assertIn("modern_school_building.glb", world)
@@ -112,9 +127,7 @@ class CityVenueTests(unittest.TestCase):
             record = records[model_id]
             asset = ROOT / record["path"].replace("res://", "")
             license_path = ROOT / record["source_license"].replace("res://", "")
-            self.assertTrue(asset.is_file(), model_id)
-            self.assertGreater(asset.stat().st_size, 100_000, model_id)
-            self.assertEqual(asset.read_bytes()[:4], b"glTF", model_id)
+            self.assert_gltf_asset_or_lfs_pointer(asset, minimum_size=100_000)
             self.assertTrue(license_path.is_file(), model_id)
             notice = license_path.read_text(encoding="utf-8")
             self.assertIn("vinish.dev", notice)
@@ -197,7 +210,10 @@ class CityVenueTests(unittest.TestCase):
         dashboard = (ROOT / "scripts/systems/vehicle_dealership_dashboard.gd").read_text(encoding="utf-8")
         self.assertIn("func open_dealership(dealer_id: String) -> void:", dashboard)
         self.assertIn('"Commercial Dealership"', self.main)
-        self.assertIn('return ["delivery_van","city_bus","cargo_truck"]', self.main)
+        self.assertIn('return ["delivery_van"]', self.main)
+        self.assertNotIn('return ["delivery_van","city_bus","cargo_truck"]', self.main)
+        self.assertNotIn('"city_bus"', self.main.split('func _showroom_models_for_role', 1)[1].split('func _showroom_model_label', 1)[0])
+        self.assertNotIn('"cargo_truck"', self.main.split('func _showroom_models_for_role', 1)[1].split('func _showroom_model_label', 1)[0])
         venue_to_dealer = {
             "standard_dealership": "regular",
             "luxury_dealership": "luxury",
