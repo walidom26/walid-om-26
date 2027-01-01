@@ -11,6 +11,7 @@ import time
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 
 DRIVING_SCHOOL = (-820.0, 0.0, 620.0)
@@ -226,15 +227,19 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
             db.execute(text("""UPDATE v97_training_sessions
                 SET status='cancelled',updated_at=:now WHERE id=:id"""),
                 {"now": now, "id": active[0]})
-        result = db.execute(text("""INSERT INTO v97_training_sessions
-            (account_id,server_id,course_id,vehicle_id,status,step_index,hit_targets,
-             started_at,updated_at,last_action_at,expires_at)
-            VALUES(:account,:server,:course,:vehicle,'active',0,'',:now,:now,0,:expires)
-            RETURNING id"""),
-            {"account": account.id, "server": account.server_id, "course": data.course_id,
-             "vehicle": vehicle_id, "now": now, "expires": expires}).first()
-        session_id = int(result[0])
-        db.commit()
+        try:
+            result = db.execute(text("""INSERT INTO v97_training_sessions
+                (account_id,server_id,course_id,vehicle_id,status,step_index,hit_targets,
+                 started_at,updated_at,last_action_at,expires_at)
+                VALUES(:account,:server,:course,:vehicle,'active',0,'',:now,:now,0,:expires)
+                RETURNING id"""),
+                {"account": account.id, "server": account.server_id, "course": data.course_id,
+                 "vehicle": vehicle_id, "now": now, "expires": expires}).first()
+            session_id = int(result[0])
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, "لديك جلسة تدريب أخرى بدأت بالتزامن؛ حدّث الأكاديمية ثم تابع")
         if data.course_id == "driving":
             return {"success": True, "session_id": session_id, "course_id": "driving",
                     "step_index": 0, "checkpoint_count": len(DRIVING_CHECKPOINTS),
