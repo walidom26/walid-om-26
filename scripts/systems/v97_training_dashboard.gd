@@ -107,8 +107,13 @@ func _on_primary_action() -> void:
     if _course_id.is_empty():
         return
     if _session_id <= 0:
+        _action.disabled = true
         var err := ApiClient.start_v97_training(_course_id)
-        _set_status("جارٍ التحقق من موقعك وبدء الجلسة..." if err == OK else "تعذر بدء التدريب: " + error_string(err))
+        if err != OK:
+            _action.disabled = false
+            _set_status("تعذر بدء التدريب: " + error_string(err))
+        else:
+            _set_status("جارٍ التحقق من موقعك وبدء الجلسة...")
         return
     if _course_id == "weapon":
         if is_instance_valid(_game_root) and _game_root.has_method("fire_v97_training_shot"):
@@ -123,12 +128,20 @@ func advance_checkpoint(index: int) -> Error:
         return ERR_UNCONFIGURED
     if index != _step_index:
         return ERR_INVALID_PARAMETER
-    return ApiClient.advance_v97_training_checkpoint(_session_id, index)
+    _action.disabled = true
+    var request_error := ApiClient.advance_v97_training_checkpoint(_session_id, index)
+    if request_error != OK:
+        _action.disabled = false
+    return request_error
 
 func record_target_hit(index: int) -> Error:
     if _course_id != "weapon" or _session_id <= 0:
         return ERR_UNCONFIGURED
-    return ApiClient.record_v97_training_target_hit(_session_id, index)
+    _action.disabled = true
+    var request_error := ApiClient.record_v97_training_target_hit(_session_id, index)
+    if request_error != OK:
+        _action.disabled = false
+    return request_error
 
 func has_active_weapon_course() -> bool:
     return _course_id == "weapon" and _session_id > 0 and _hit_count < 5
@@ -149,9 +162,11 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         return
     if operation == "v97_training_start":
         if not success:
+            _action.disabled = false
             _set_status(str(payload.get("detail", "تعذر بدء التدريب.")))
             return
         _session_id = int(payload.get("session_id", 0))
+        _action.disabled = false
         _step_index = int(payload.get("step_index", 0))
         if _course_id == "driving":
             _progress.text = "الجلسة #%d — توجه إلى نقطة القيادة 1 من 5." % _session_id
@@ -165,8 +180,10 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         return
     if operation == "v97_training_checkpoint":
         if not success:
+            _action.disabled = false
             _set_status(str(payload.get("detail", "لم تُقبل نقطة المسار.")))
             return
+        _action.disabled = false
         _step_index = int(payload.get("step_index", _step_index))
         if bool(payload.get("completed", false)):
             _set_status("ممتاز! أكملت التدريب العملي. رخصة السياقة أصبحت في محفظة وثائقك.")
@@ -182,8 +199,10 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         return
     if operation == "v97_training_target_hit":
         if not success:
+            _action.disabled = false
             _set_status(str(payload.get("detail", "لم يتم اعتماد الإصابة.")))
             return
+        _action.disabled = false
         _hit_count = int(payload.get("hits", _hit_count))
         if bool(payload.get("completed", false)):
             _set_status("أحسنت! اجتزت ميدان الرماية. رخصة السلاح أضيفت إلى وثائقك.")
