@@ -797,6 +797,13 @@ func toggle_phone() -> void:
     _show_phone()
     _root.visible = true
 
+func open_driving_school_terminal() -> void:
+    if not _is_entered:
+        return
+    _show_phone()
+    _root.visible = true
+    _open_phone_app("civic")
+
 func _phone_panel_style(accent: Color = Color("#45d6bd")) -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
     style.bg_color = Color("#17252d")
