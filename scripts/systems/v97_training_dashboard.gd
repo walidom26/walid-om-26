@@ -74,12 +74,15 @@ func _build_ui() -> void:
 func open_course(course_id: String) -> void:
     if not course_id in ["driving", "weapon"]:
         return
+    if _course_id != course_id:
+        _session_id = 0
+        _step_index = 0
+        _hit_count = 0
     _course_id = course_id
-    _session_id = 0
-    _step_index = 0
-    _hit_count = 0
+    _action.disabled = false
     _panel.visible = true
     visible = true
+    ApiClient.fetch_v97_training_state()
     if course_id == "driving":
         _status.text = "مدرسة تعليم السياقة — أكمل مسار المدينة بالمركبة. اجتز العلامات بالترتيب."
         _progress.text = "5 نقاط قيادة • احترام التقاطعات وممر المشاة والعودة إلى المدرسة."
@@ -172,8 +175,27 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
         var weapon: Variant = payload.get("weapon_permit", null)
         var car_status := "غير متوفرة" if not car is Dictionary else str(car.get("status", "غير متوفرة"))
         var weapon_status := "غير متوفرة" if not weapon is Dictionary else str(weapon.get("status", "غير متوفرة"))
-        _progress.text = "رخصة السياقة: %s\nرخصة السلاح: %s" % [car_status, weapon_status]
-        _set_status("تم تحديث سجل التراخيص من الخادم.")
+        var sessions: Array = payload.get("sessions", [])
+        var active_session: Dictionary = {}
+        for session_data in sessions:
+            if session_data is Dictionary and str(session_data.get("status", "")) == "active":
+                if str(session_data.get("course_id", "")) == _course_id:
+                    active_session = session_data
+                    break
+        if not active_session.is_empty():
+            _session_id = int(active_session.get("id", 0))
+            _step_index = int(active_session.get("step_index", 0))
+            if _course_id == "weapon":
+                var recorded_hits := str(active_session.get("hit_targets", ""))
+                _hit_count = recorded_hits.split(",", false).size() if not recorded_hits.is_empty() else 0
+                _progress.text = "جلسة قائمة — إصابات مؤكدة: %d من 5\\nرخصة السياقة: %s" % [_hit_count, car_status]
+            else:
+                _progress.text = "جلسة قائمة — نقاط القيادة: %d من 5\\nرخصة السلاح: %s" % [_step_index, weapon_status]
+            _set_status("استعدنا جلستك النشطة من الخادم؛ أكمل من حيث توقفت.")
+            _action.disabled = false
+        else:
+            _progress.text = "رخصة السياقة: %s\\nرخصة السلاح: %s" % [car_status, weapon_status]
+            _set_status("تم تحديث سجل التراخيص من الخادم.")
 
 func _set_status(value: String) -> void:
     if is_instance_valid(_status):
