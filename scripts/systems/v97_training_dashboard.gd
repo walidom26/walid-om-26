@@ -68,8 +68,13 @@ func _build_ui() -> void:
     var refresh := Button.new()
     refresh.text = "تحديث التراخيص"
     refresh.pressed.connect(func():
+        _action.disabled = true
         var err := ApiClient.fetch_v97_training_state()
-        _set_status("جارٍ تحديث سجل التدريب..." if err == OK else "تعذر التحديث: " + error_string(err))
+        if err != OK:
+            _action.disabled = false
+            _set_status("تعذر التحديث: " + error_string(err))
+        else:
+            _set_status("جارٍ تحديث سجل التدريب...")
     )
     column.add_child(refresh)
 
@@ -82,10 +87,13 @@ func open_course(course_id: String) -> void:
         _hit_count = 0
     _course_id = course_id
     route_waypoint_requested.emit(false, Vector3.ZERO, "")
-    _action.disabled = false
+    _action.disabled = true
     _panel.visible = true
     visible = true
-    ApiClient.fetch_v97_training_state()
+    var state_error := ApiClient.fetch_v97_training_state()
+    if state_error != OK:
+        _action.disabled = false
+        _set_status("تعذر تحميل سجل التدريب: " + error_string(state_error))
     if course_id == "driving":
         _status.text = "مدرسة تعليم السياقة — أكمل مسار المدينة بالمركبة. اجتز العلامات بالترتيب."
         _progress.text = "5 نقاط قيادة • احترام التقاطعات وممر المشاة والعودة إلى المدرسة."
@@ -187,7 +195,11 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _progress.text = "الجلسة #%d — إصابات مؤكدة: %d من 5." % [_session_id, _hit_count]
             _set_status("تم تسجيل الإصابة. انتقل إلى هدف مختلف.")
         return
-    if operation == "v97_training_me" and success:
+    if operation == "v97_training_me":
+        if not success:
+            _action.disabled = false
+            _set_status(str(payload.get("detail", "تعذر تحميل سجل التدريب من الخادم.")))
+            return
         var car: Variant = payload.get("driving_license", null)
         var weapon: Variant = payload.get("weapon_permit", null)
         var car_status := "غير متوفرة" if not car is Dictionary else str(car.get("status", "غير متوفرة"))
