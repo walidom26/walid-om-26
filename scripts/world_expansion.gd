@@ -1804,6 +1804,7 @@ func _create_commercial_venues() -> void:
 	for venue in venues:
 		_add_commercial_venue(str(venue["id"]), str(venue["asset"]),
 			venue["position"] as Vector3, float(venue["scale"]))
+	_create_driving_school_campus()
 	_create_six_gang_headquarters()
 	_create_city_retail_and_fuel_network()
 	_create_vehicle_market_plaza()
@@ -1821,6 +1822,39 @@ func set_diamond_facility_state(facility_payload: Dictionary, bag_payload: Dicti
 	if not is_instance_valid(facility):
 		return
 	DIAMOND_FACILITY_WORLD.set_facility_state(facility, facility_payload, bag_payload)
+
+
+func _create_driving_school_campus() -> void:
+	# A real school building anchors the practical driving course beside the medical district.
+	var school := _add_city_asset("external/cc0_buildings/modern_school_building.glb",
+		Vector3(320.0, 0.0, -1350.0), 0.0, 0.46)
+	if school == null:
+		push_warning("[DrivingSchool] School building asset could not be loaded.")
+		return
+	school.name = "WISE_CITY_DrivingSchool"
+	school.add_to_group("wise_city_driving_school")
+	school.set_meta("venue_id", "driving_school")
+	school.set_meta("training_mode", "server_validated_practical_route")
+	school.set_meta("practical_route_stages", 4)
+	var sign := Label3D.new()
+	sign.name = "DrivingSchoolCampusSign"
+	sign.text = "WISE CITY • DRIVING SCHOOL\nمدرسة تعليم السياقة"
+	sign.position = Vector3(0.0, 13.0, 0.0)
+	sign.font_size = 38
+	sign.outline_size = 6
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign.modulate = Color("#e6d2a0")
+	school.add_child(sign)
+	# Mark a low-speed practice apron with painted bays; collision and road truth remain world-owned.
+	_ground_patch("DrivingSchoolPracticeApron", Vector3(320.0, -0.035, -1255.0),
+		Vector2(92.0, 48.0), ASPHALT)
+	for bay in range(5):
+		var bay_x := 286.0 + float(bay) * 17.0
+		_add_box(PAINT, Vector3(bay_x, 0.045, -1255.0), Vector3(0.12, 0.04, 18.0))
+	_add_box(PAINT, Vector3(320.0, 0.045, -1270.0), Vector3(76.0, 0.04, 0.12))
+	_add_box(PAINT, Vector3(320.0, 0.045, -1240.0), Vector3(76.0, 0.04, 0.12))
+	_add_city_asset("props/city_furniture/signs/stop-sign.glb",
+		Vector3(274.0, 0.0, -1278.0), 0.0, 0.78)
 
 
 func _create_vehicle_market_plaza() -> void:
