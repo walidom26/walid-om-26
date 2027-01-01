@@ -3141,6 +3141,14 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v23_armory_change":
             _online_feedback("تم تحديث مخزون الجيش والعهدة على الخادم.")
             ApiClient.fetch_v23_armory()
+        "v57_championship_current": _show_v57_championship(payload)
+        "v57_championship_join":
+            _online_feedback("تم تسجيلك في البطولة. رسوم الاشتراك محفوظة في سجل البطولة.")
+            ApiClient.fetch_v57_championship()
+        "v57_championship_checkpoint":
+            _online_feedback("تم اعتماد نقطة المسار من خادم المدينة.")
+            ApiClient.fetch_v57_championship()
+        "v57_championship_leaderboard": _show_v57_championship_leaderboard(payload)
         "v68_faction_armory": _show_v68_faction_armory(payload)
         "v68_faction_armory_collect_all":
             var weapons_collected: Array = payload.get("granted_weapons", []) if payload.get("granted_weapons", []) is Array else []
@@ -7575,6 +7583,120 @@ func _show_army_armory_window() -> void:
     var err: Error = ApiClient.fetch_v23_armory()
     if err != OK: _set_status("تعذر تحميل المستودع: " + str(err))
     ui.window.popup_centered()
+
+func _v57_local_datetime(unix_time: int) -> String:
+    var date := Time.get_datetime_dict_from_unix_time(unix_time + 3600)
+    return "%02d/%02d/%04d — %02d:%02d" % [
+        int(date.get("day", 0)), int(date.get("month", 0)),
+        int(date.get("year", 0)), int(date.get("hour", 0)),
+        int(date.get("minute", 0))
+    ]
+
+
+func _show_v57_championship(payload: Dictionary) -> void:
+    var ui := _army_window("بطولة WISE CITY الأسبوعية", Vector2i(680, 700))
+    var column: VBoxContainer = ui.column
+    var championship_id := int(payload.get("id", 0))
+    var status_text := {
+        "registration": "التسجيل",
+        "running": "جارية — الجولة الحالية",
+        "intermission": "استراحة بين الجولات",
+        "awaiting_verification": "انتهى النهائي — بانتظار اعتماد الإدارة",
+        "completed": "اكتملت وتم صرف الجوائز",
+        "cancelled": "أُلغيت وأُعيدت رسوم الاشتراك",
+    }
+    _army_label(column, "موعد الانطلاق: %s بتوقيت اللعبة" % _v57_local_datetime(int(payload.get("scheduled_start_at", 0))))
+    _army_label(column, "الحالة: %s" % str(status_text.get(str(payload.get("status", "")), "غير معروف")))
+    _army_label(column, "المشاركون: %d / %d | رسوم الدخول: $%s" % [
+        int(payload.get("registered_players", 0)), int(payload.get("capacity", 100)),
+        str(payload.get("entry_fee", 30000))
+    ])
+    _army_label(column, "التسجيل يفتح قبل الانطلاق بـ15 دقيقة. يتطلب رخصة سيارة سارية ومركبة مدنية مملوكة ومخرجة من المرآب.")
+    var my_entry: Dictionary = payload.get("my_entry", {}) if payload.get("my_entry", {}) is Dictionary else {}
+    if my_entry.is_empty() and bool(payload.get("registration_open", false)):
+        var vehicle_input := LineEdit.new()
+        vehicle_input.placeholder_text = "رقم مركبتك المدنية من المرآب"
+        vehicle_input.custom_minimum_size = Vector2(0, 42)
+        column.add_child(vehicle_input)
+        var join_button := Button.new()
+        join_button.text = "دخول البطولة — 30,000$"
+        var selected_championship := championship_id
+        join_button.pressed.connect(func():
+            var selected_vehicle_id := int(vehicle_input.text)
+            var join_error: Error = ApiClient.join_v57_championship(selected_championship, selected_vehicle_id)
+            if join_error != OK: _set_status("تعذر إرسال طلب التسجيل: " + str(join_error))
+        )
+        column.add_child(join_button)
+    elif not my_entry.is_empty():
+        _army_label(column, "حالة تسجيلك: %s | مركبتك: #%s" % [
+            str(my_entry.get("status", "—")), str(my_entry.get("vehicle_id", "—"))
+        ])
+    if str(payload.get("status", "")) == "running":
+        _army_label(column, "الجولة %d: %s | أنهى %d من أصل %d المطلوب %d للتأهل." % [
+            int(payload.get("current_round", 0)), str(payload.get("round_name", "")),
+            int(payload.get("finished_players", 0)), int(payload.get("round_entrants", 0)),
+            int(payload.get("qualified_required", 0))
+        ])
+        var my_round: Dictionary = payload.get("my_round_entry", {}) if payload.get("my_round_entry", {}) is Dictionary else {}
+        if str(my_round.get("status", "")) == "racing":
+            var checkpoint_keys := ["start", "north_bend", "east_turn", "south_curve", "finish"]
+            var checkpoint_index := int(my_round.get("next_checkpoint", 0))
+            if checkpoint_index < checkpoint_keys.size():
+                _army_label(column, "النقطة التالية: %s — اقترب منها بسيارتك ثم سجّل الوصول." % checkpoint_keys[checkpoint_index])
+                var checkpoint_button := Button.new()
+                checkpoint_button.text = "تسجيل الوصول إلى النقطة التالية"
+                var event_id := championship_id
+                var next_key := checkpoint_keys[checkpoint_index]
+                checkpoint_button.pressed.connect(func():
+                    var checkpoint_error: Error = ApiClient.submit_v57_championship_checkpoint(event_id, next_key)
+                    if checkpoint_error != OK: _set_status("لم يُرسل تسجيل النقطة: " + str(checkpoint_error))
+                )
+                column.add_child(checkpoint_button)
+            else:
+                _army_label(column, "أكملت نقاط هذه الجولة. انتظر إعلان المتأهلين.")
+        elif str(my_round.get("status", "")) == "qualified":
+            _army_label(column, "تأهلت إلى الجولة التالية. استعد بعد استراحة 3 دقائق.")
+        elif str(my_round.get("status", "")) == "eliminated":
+            _army_label(column, "انتهت مشاركتك في هذه البطولة. راجع لوحة الترتيب.")
+    var leaderboard_button := Button.new()
+    leaderboard_button.text = "عرض لوحة الترتيب"
+    leaderboard_button.pressed.connect(func():
+        var leaderboard_error: Error = ApiClient.fetch_v57_championship_leaderboard(championship_id)
+        if leaderboard_error != OK: _set_status("تعذر تحميل الترتيب: " + str(leaderboard_error))
+    )
+    column.add_child(leaderboard_button)
+    var refresh_button := Button.new()
+    refresh_button.text = "تحديث حالة البطولة"
+    refresh_button.pressed.connect(func():
+        var refresh_error: Error = ApiClient.fetch_v57_championship()
+        if refresh_error != OK: _set_status("تعذر تحديث البطولة: " + str(refresh_error))
+    )
+    column.add_child(refresh_button)
+    var rounds: Array = payload.get("round_rules", []) if payload.get("round_rules", []) is Array else []
+    _army_label(column, "مراحل التصفية")
+    for rule in rounds:
+        if rule is Dictionary:
+            _army_label(column, "%s — %s متسابقًا، يتأهل %s" % [
+                str(rule.get("name", "")), str(rule.get("entrants", "")), str(rule.get("advance", ""))
+            ])
+    ui.window.popup_centered()
+
+
+func _show_v57_championship_leaderboard(payload: Dictionary) -> void:
+    var ui := _army_window("ترتيب بطولة WISE CITY", Vector2i(620, 560))
+    var column: VBoxContainer = ui.column
+    _army_label(column, "الحالة: %s | الجولة: %s | المنتهون: %s / %s" % [
+        str(payload.get("status", "")), str(payload.get("current_round", "")),
+        str(payload.get("finished_players", "")), str(payload.get("qualified_required", ""))
+    ])
+    var rows: Array = payload.get("leaderboard", []) if payload.get("leaderboard", []) is Array else []
+    for row in rows:
+        if row is Dictionary:
+            _army_label(column, "المركز %s — اللاعب #%s — الزمن %s ms" % [
+                str(row.get("place", "")), str(row.get("account_id", "")), str(row.get("elapsed_ms", ""))
+            ])
+    ui.window.popup_centered()
+
 
 func _show_v68_faction_armory(payload: Dictionary) -> void:
     var ui := _army_window("مستودع عتاد الفصيل الموحد", Vector2i(640, 620))
