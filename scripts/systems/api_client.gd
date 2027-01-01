@@ -1157,9 +1157,15 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
     if success and _pending_operation in ["v103_driving_school_state", "v103_driving_school_start", "v103_driving_school_checkpoint"]:
         var school_session: Dictionary = payload.get("session", payload) if payload.get("session", payload) is Dictionary else {}
         var school_status := str(school_session.get("status", ""))
-        driving_school_session_id = int(school_session.get("session_id", driving_school_session_id))
-        driving_school_session_token = str(school_session.get("session_token", driving_school_session_token))
-        active_driving_school_vehicle_id = int(school_session.get("training_vehicle_id", active_driving_school_vehicle_id))
+        var state_has_session := payload.get("session", null) is Dictionary and not school_session.is_empty()
+        if _pending_operation == "v103_driving_school_state" and not state_has_session:
+            driving_school_session_id = 0
+            driving_school_session_token = ""
+            active_driving_school_vehicle_id = 0
+        else:
+            driving_school_session_id = int(school_session.get("session_id", 0))
+            driving_school_session_token = str(school_session.get("session_token", ""))
+            active_driving_school_vehicle_id = int(school_session.get("training_vehicle_id", 0))
         if bool(payload.get("completed", false)) or school_status in ["completed", "cancelled", "expired"]:
             driving_school_session_id = 0
             driving_school_session_token = ""
