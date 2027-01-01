@@ -3137,6 +3137,12 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v23_armory_change":
             _online_feedback("تم تحديث مخزون الجيش والعهدة على الخادم.")
             ApiClient.fetch_v23_armory()
+        "v68_faction_armory": _show_v68_faction_armory(payload)
+        "v68_faction_armory_collect_all":
+            var weapons_collected: Array = payload.get("granted_weapons", []) if payload.get("granted_weapons", []) is Array else []
+            var supplies_collected: Array = payload.get("granted_supplies", []) if payload.get("granted_supplies", []) is Array else []
+            _online_feedback("تم تحديث عهدتك: %d سلاحًا و%d نوعًا من الإمدادات. راجع المخزون والمهل لكل نوع." % [weapons_collected.size(), supplies_collected.size()])
+            _show_v68_faction_armory(payload.get("inventory", {}) if payload.get("inventory", {}) is Dictionary else {})
         "v23_faction_records": _show_army_records(payload)
         "v41_faction_service_points_ledger": _show_army_service_points(payload)
         "v23_police_equipment_catalog": _show_police_equipment(payload)
@@ -7561,6 +7567,52 @@ func _show_army_armory_window() -> void:
     var err: Error = ApiClient.fetch_v23_armory()
     if err != OK: _set_status("تعذر تحميل المستودع: " + str(err))
     ui.window.popup_centered()
+
+func _show_v68_faction_armory(payload: Dictionary) -> void:
+    var ui := _army_window("مستودع عتاد الفصيل الموحد", Vector2i(640, 620))
+    var column: VBoxContainer = ui.column
+    var faction_name := str(payload.get("faction", "—"))
+    var rank := int(payload.get("rank", 0))
+    _army_label(column, "الفصيل: %s | الرتبة: %d | الأسلحة والذخيرة مرتبطة بالدوام والرتبة." % [faction_name, rank])
+    var refresh := Button.new()
+    refresh.text = "تحديث المخزون"
+    refresh.pressed.connect(func():
+        var err: Error = ApiClient.fetch_v68_faction_armory()
+        if err != OK: _set_status("تعذر تحديث مستودع الفصيل: " + str(err))
+    )
+    column.add_child(refresh)
+    var collect := Button.new()
+    collect.text = "جمع كل الأسلحة والذخيرة والعتاد المتاح"
+    collect.pressed.connect(func():
+        var err: Error = ApiClient.collect_all_v68_faction_armory()
+        if err != OK: _set_status("تعذر جمع العتاد: " + str(err))
+    )
+    column.add_child(collect)
+    _army_label(column, "الأسلحة المفتوحة حسب الرتبة")
+    var unlocks: Array = payload.get("weapon_unlocks", []) if payload.get("weapon_unlocks", []) is Array else []
+    for item in unlocks:
+        if item is Dictionary:
+            var status := "مفتوح ومستلم" if bool(item.get("owned", false)) else ("مفتوح — اضغط جمع الكل" if bool(item.get("unlocked", false)) else "مقفل حتى الرتبة المطلوبة")
+            _army_label(column, "%s — %s" % [str(item.get("item_id", "—")), status])
+    _army_label(column, "المخزون الفعلي")
+    var assets: Array = payload.get("assets", []) if payload.get("assets", []) is Array else []
+    for asset in assets:
+        if asset is Dictionary:
+            _army_label(column, "%s | %s | الكمية: %d" % [
+                str(asset.get("item_id", "—")), str(asset.get("kind", "—")), int(asset.get("quantity", 0))
+            ])
+    _army_label(column, "مواعيد تجدد الإمدادات")
+    var supplies: Array = payload.get("supplies", []) if payload.get("supplies", []) is Array else []
+    for supply in supplies:
+        if supply is Dictionary:
+            var ready_text := "جاهز" if bool(supply.get("ready", false)) else "متبقي %d ثانية" % int(supply.get("cooldown_remaining", 0))
+            _army_label(column, "%s | %s | %s" % [
+                str(supply.get("item_id", "—")),
+                "متاح" if bool(supply.get("unlocked", false)) else "مقفل بالرتبة",
+                ready_text
+            ])
+    ui.window.popup_centered()
+
 
 func _show_army_records_window() -> void:
     var ui := _army_window("سجل الخدمة والمخالفات والعقوبات", Vector2i(650, 620))
