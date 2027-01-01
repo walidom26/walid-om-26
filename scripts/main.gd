@@ -523,6 +523,7 @@ func _create_city_parking_markers() -> void:
         {"id":"theatre_front","name":"موقف مسرح جزيرة الملاهي","pos":Vector3(1470,0,3810)},
         {"id":"downtown_theatre_front","name":"موقف المسرح وسط المدينة","pos":Vector3(110,0,48)},
         {"id":"lounge_front","name":"موقف الحانة","pos":Vector3(1940,0,3925)},
+        {"id":"driving_school_students","name":"موقف متدربي مدرسة تعليم السياقة","pos":Vector3(-808,0,632)},
         {"id":"downtown_public_01","name":"موقف وسط المدينة 1","pos":Vector3(-650,0,-650)},
         {"id":"downtown_public_02","name":"موقف وسط المدينة 2","pos":Vector3(650,0,-650)},
         {"id":"downtown_public_03","name":"موقف وسط المدينة 3","pos":Vector3(-650,0,650)},
