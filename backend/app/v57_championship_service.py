@@ -691,26 +691,29 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
             ))
             gold_amount = int(prize["gold"])
             if gold_amount:
-                from app.v57_economy_and_race_prizes import GoldWallet
-                wallet_columns = set(GoldWallet.__table__.columns.keys())
-                balance_column = next((name for name in (
-                    "gold", "balance", "gold_balance", "amount",
-                ) if name in wallet_columns), None)
-                if balance_column is None:
-                    raise HTTPException(500, "Gold wallet schema has no supported balance column")
+                from app.v57_economy_and_race_prizes import GoldWallet, EconomyLedger
                 wallet = db.scalar(select(GoldWallet).where(
                     GoldWallet.account_id == account_id,
                 ).with_for_update())
                 if wallet is None:
-                    wallet = GoldWallet(**{"account_id": account_id, balance_column: 0})
+                    wallet = GoldWallet(account_id=account_id, gold=0)
                     db.add(wallet)
                     db.flush()
-                setattr(wallet, balance_column, int(getattr(wallet, balance_column)) + gold_amount)
+                wallet.gold = int(wallet.gold) + gold_amount
+                gold_reference = f"v57:championship:{championship.id}:account:{account_id}:gold"
+                db.add(EconomyLedger(
+                    account_id=account_id,
+                    currency="GOLD",
+                    amount=gold_amount,
+                    reason=f"v57_championship_place_{place}",
+                    reference=gold_reference,
+                    created_at=_epoch(),
+                ))
                 db.add(ChampionshipGoldLedger(
                     championship_id=championship.id,
                     account_id=account_id,
                     amount=gold_amount,
-                    reference=f"v57:championship:{championship.id}:account:{account_id}:gold",
+                    reference=gold_reference,
                     created_at=_epoch(),
                 ))
             db.add(ChampionshipPrize(
