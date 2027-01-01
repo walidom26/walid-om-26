@@ -138,10 +138,53 @@ def test_driving_course_requires_a_civilian_car_and_issues_server_scoped_license
         vehicle_id = _create_vehicle(
             account_id, clock, "economy_hatch", *v97_module.DRIVING_SCHOOL
         )
+        with SessionLocal() as db:
+            learner_vehicle = db.get(OwnedVehicle, vehicle_id)
+            assert learner_vehicle is not None
+            learner_vehicle.stored = True
+            learner_vehicle.locked = True
+            learner_vehicle.lease_token = None
+            learner_vehicle.lease_until = 0
+            learner_vehicle.last_state_at = 0
+            db.commit()
+
+        # Without a car license, the player can dispatch their owned car only
+        # from the school parking area as a learner vehicle.
+        learner_spawn = client.post(f"/vehicles/{vehicle_id}/spawn", headers=headers)
+        assert learner_spawn.status_code == 200, learner_spawn.text
+        learner_lease = learner_spawn.json()["lease_token"]
+        learner_position = learner_spawn.json()["vehicle"]["position"]
+        blocked_drive = client.post(
+            f"/vehicles/{vehicle_id}/state",
+            headers=headers,
+            json={
+                "lease_token": learner_lease,
+                "x": float(learner_position["x"]) + 1.0,
+                "y": float(learner_position["y"]),
+                "z": float(learner_position["z"]),
+                "heading": 0,
+                "speed": 1,
+            },
+        )
+        assert blocked_drive.status_code == 403, blocked_drive.text
+
         started = client.post(
             "/v97/training/start", headers=headers, json={"course_id": "driving"}
         )
         assert started.status_code == 200, started.text
+        learner_move = client.post(
+            f"/vehicles/{vehicle_id}/state",
+            headers=headers,
+            json={
+                "lease_token": learner_lease,
+                "x": float(learner_position["x"]) + 1.0,
+                "y": float(learner_position["y"]),
+                "z": float(learner_position["z"]),
+                "heading": 0,
+                "speed": 1,
+            },
+        )
+        assert learner_move.status_code == 200, learner_move.text
         session_id = int(started.json()["session_id"])
         assert started.json()["vehicle_id"] == vehicle_id
 
