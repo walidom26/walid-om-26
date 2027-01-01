@@ -74,5 +74,13 @@ def test_v97_world_sites_match_server_course_markers_and_targets():
     assert "V97DrivingCheckpoint_%02d" in main
     assert "fire_v97_training_shot" in main
     assert 'v97_driving_checkpoint' in main
+    assert "(-1000.0, 0.0, 500.0)" in training
+    assert "(-250.0, 0.0, 0.0)" in training
+    assert "(750.0, 0.0, 1000.0)" in training
+    assert "(1500.0, 0.0, -750.0)" in training
     assert "(-750.0, 0.0, 750.0)" in training
     assert "Vector3(-750.0, 0.05, 750.0)" in main
+    dashboard = read("scripts/systems/v97_training_dashboard.gd")
+    assert "signal route_waypoint_requested" in dashboard
+    assert "_set_route_waypoint(payload.get(\"next_checkpoint\", {}))" in dashboard
+    assert 'connect("route_waypoint_requested", _on_live_event_waypoint_requested)' in main
