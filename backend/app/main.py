@@ -6932,6 +6932,18 @@ register_v66_voice(app, current_account, livekit_access_token, configured_liveki
 from app.faction_radio_v67 import register_v67_radio
 register_v67_radio(app, current_account, db_dep, FactionMembership, livekit_access_token, configured_livekit_public_url, account_server_id)
 
+# V68: cumulative on-duty armory unlocks and independently cooled-down ammunition/armor supplies.
+from app.faction_armory_v68 import register_v68_armory
+_v68_armory = register_v68_armory(app, {
+    "Base": Base,
+    "engine": engine,
+    "current_account": current_account,
+    "db_dep": db_dep,
+    "serialized_write_db_dep": serialized_write_db_dep,
+    "FactionMembership": FactionMembership,
+    "FactionActionLog": FactionActionLog,
+})
+
 
 # V56: fixed weekly Friday 20:00 race schedule (+01:00 game clock).
 from app.v56_weekly_race_schedule import register_v56_weekly_race
