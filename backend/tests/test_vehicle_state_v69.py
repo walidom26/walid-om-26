@@ -2,7 +2,7 @@
 import time
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.main import app, SessionLocal, Account, OwnedVehicle
 
@@ -17,7 +17,16 @@ def _register(email: str, name: str) -> tuple[dict, int]:
     })
     assert response.status_code == 200, response.text
     payload = response.json()
-    return payload, int(payload["account_id"])
+    account_id = int(payload["account_id"])
+    now = int(time.time())
+    with SessionLocal() as db:
+        db.execute(text("""INSERT INTO v28_license_applications
+            (account_id,server_id,license_type,status,exam_attempts,exam_score,
+             applied_at,decided_at,expires_at)
+            VALUES(:account,'main','car','active',0,5,:now,:now,:expires)"""),
+            {"account": account_id, "now": now, "expires": now + 365 * 86400})
+        db.commit()
+    return payload, account_id
 
 
 def _vehicle(account_id: int, *, token: str, model_id: str = "compact_sedan", last_state_at: int | None = None) -> int:
