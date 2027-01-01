@@ -123,6 +123,7 @@ var admin_target_input: LineEdit
 var admin_reason_input: LineEdit
 var admin_action_select: OptionButton
 var remote_players: Dictionary = {}
+var remote_vehicle_nodes: Dictionary = {}
 var ticket_subject_input: LineEdit
 var ticket_message_input: LineEdit
 var chat_message_input: LineEdit
@@ -334,6 +335,7 @@ func _ready() -> void:
     if not RPChatService.chat_request_rejected.is_connected(_on_rp_chat_request_rejected):
         RPChatService.chat_request_rejected.connect(_on_rp_chat_request_rejected)
     ApiClient.live_player_update.connect(_on_live_player_update)
+    ApiClient.live_player_vehicle_update.connect(_on_live_player_vehicle_update)
     ApiClient.live_player_avatar.connect(_on_live_player_avatar)
     ApiClient.world_player_left.connect(_on_world_player_left)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
@@ -6305,7 +6307,7 @@ func _on_world_chat_bubble_received(channel: String, account_id: int, message: S
         RPChatService.show_overhead(speaker, str(decoded.get("kind", "chat")), str(decoded.get("text", message)))
 
 func _on_live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String = "") -> void:
-    if account_id <= 0: return
+    if account_id <= 0 or account_id == ApiClient.current_account_id: return
     var remote: Node3D = remote_players.get(account_id)
     if not is_instance_valid(remote):
         remote = Node3D.new()
@@ -6329,8 +6331,49 @@ func _on_live_player_update(account_id: int, position: Vector3, heading: float, 
         if not animation_state.is_empty():
             remote.set_meta("remote_animation_state", animation_state)
 
+func _on_live_player_vehicle_update(account_id: int, in_vehicle: bool, vehicle_id: int,
+        model_id: String, color: String, position: Vector3, heading: float) -> void:
+    if account_id <= 0 or account_id == ApiClient.current_account_id:
+        return
+    _on_live_player_update(account_id, position, heading, "")
+    var remote: Node3D = remote_players.get(account_id)
+    if not is_instance_valid(remote):
+        return
+    var character := remote.get_node_or_null("CharacterVisual") as Node3D
+    var remote_vehicle: Node3D = remote_vehicle_nodes.get(account_id)
+    if not in_vehicle or model_id.strip_edges().is_empty():
+        if is_instance_valid(remote_vehicle):
+            remote_vehicle.queue_free()
+        remote_vehicle_nodes.erase(account_id)
+        if is_instance_valid(character):
+            character.visible = true
+        return
+    if is_instance_valid(character):
+        character.visible = false
+    var safe_model_id := model_id.strip_edges().to_lower()
+    if not is_instance_valid(remote_vehicle) or str(remote_vehicle.get_meta("remote_model_id", "")) != safe_model_id:
+        if is_instance_valid(remote_vehicle):
+            remote_vehicle.queue_free()
+        remote_vehicle = Node3D.new()
+        remote_vehicle.name = "RemoteVehicle_" + str(account_id)
+        remote_vehicle.set_process(false)
+        remote_vehicle.set_physics_process(false)
+        remote_vehicle.set_meta("remote_model_id", safe_model_id)
+        add_child(remote_vehicle)
+        if not VEHICLE_VISUAL_FACTORY.apply_model(remote_vehicle, safe_model_id, color):
+            remote_vehicle.queue_free()
+            return
+        remote_vehicle_nodes[account_id] = remote_vehicle
+    remote_vehicle.global_position = position if remote_vehicle_nodes.get(account_id) != remote_vehicle else remote_vehicle.global_position
+    remote_vehicle.rotation.y = heading
+    remote_vehicle.set_meta("remote_target_position", position)
+    remote_vehicle.set_meta("remote_target_heading", heading)
+    remote_vehicle.set_meta("remote_vehicle_id", vehicle_id)
+    remote_vehicle.set_meta("remote_last_update", Time.get_ticks_msec() / 1000.0)
+
+
 func _on_live_player_avatar(account_id: int, avatar: Dictionary) -> void:
-    if account_id <= 0 or avatar.is_empty():
+    if account_id <= 0 or account_id == ApiClient.current_account_id or avatar.is_empty():
         return
     var remote: Node3D = remote_players.get(account_id)
     if not is_instance_valid(remote):
@@ -6390,6 +6433,23 @@ func _update_remote_nameplate(remote: Node3D, metadata: Dictionary) -> void:
 
 func _update_remote_players(delta: float) -> void:
     var now := Time.get_ticks_msec() / 1000.0
+    for account_id in remote_vehicle_nodes.keys():
+        var remote_vehicle: Node3D = remote_vehicle_nodes[account_id]
+        if not is_instance_valid(remote_vehicle):
+            remote_vehicle_nodes.erase(account_id)
+            continue
+        var vehicle_target: Vector3 = remote_vehicle.get_meta("remote_target_position", remote_vehicle.global_position)
+        var vehicle_heading := float(remote_vehicle.get_meta("remote_target_heading", remote_vehicle.rotation.y))
+        var vehicle_error := remote_vehicle.global_position.distance_to(vehicle_target)
+        if vehicle_error > 30.0:
+            remote_vehicle.global_position = vehicle_target
+        else:
+            remote_vehicle.global_position = remote_vehicle.global_position.lerp(
+                vehicle_target, 1.0 - exp(-delta / 0.085)
+            )
+        remote_vehicle.rotation.y = lerp_angle(
+            remote_vehicle.rotation.y, vehicle_heading, 1.0 - exp(-delta / 0.085)
+        )
     for account_id in remote_players.keys():
         var remote: Node3D = remote_players[account_id]
         if not is_instance_valid(remote):
@@ -6422,6 +6482,10 @@ func _on_world_player_left(account_id: int) -> void:
     if is_instance_valid(remote):
         remote.queue_free()
     remote_players.erase(account_id)
+    var remote_vehicle: Node3D = remote_vehicle_nodes.get(account_id)
+    if is_instance_valid(remote_vehicle):
+        remote_vehicle.queue_free()
+    remote_vehicle_nodes.erase(account_id)
 
 func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
     if kind == "gang_threat":
