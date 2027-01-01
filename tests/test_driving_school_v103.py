@@ -1,0 +1,62 @@
+"""V103 practical driving-school and transport-job fleet regression checks."""
+from pathlib import Path
+import json
+
+ROOT = Path(__file__).resolve().parents[1]
+backend_main = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+school = (ROOT / "backend/app/v103_driving_school.py").read_text(encoding="utf-8")
+api = (ROOT / "scripts/systems/api_client.gd").read_text(encoding="utf-8")
+main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
+ui = (ROOT / "scripts/systems/player_experience_ui.gd").read_text(encoding="utf-8")
+world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
+vehicle_data = json.loads((ROOT / "data/vehicles_catalog.json").read_text(encoding="utf-8"))
+venue_data = json.loads((ROOT / "data/city_venues_catalog.json").read_text(encoding="utf-8"))
+
+for route in (
+    "/rp/driving-school/state",
+    "/rp/driving-school/enroll",
+    "/rp/driving-school/start",
+    "/rp/driving-school/checkpoint",
+    "/rp/driving-school/cancel",
+    "/rp/job-fleet/dispatch",
+):
+    assert route in school, route
+
+assert "DRIVING_ROUTE = [" in school
+assert '"world_x"' in school and '"world_z"' in school
+assert 'float(vehicle.world_x)' in school and 'float(vehicle.world_z)' in school
+assert 'float(checkpoint["max_speed"])' in school
+assert "min_seconds" in school
+assert 'license_type='car'' in school
+assert "'bus_driver', 'trucker'" in school or '("bus_driver", "trucker")' in school
+assert 'run.job_id == job_id' in school and 'run.status == "active"' in school
+assert '"driving_school"' in school and '"job_fleet"' in school
+
+for action in (
+    "fetch_driving_school_state", "enroll_driving_school", "start_driving_school",
+    "complete_driving_school_checkpoint", "cancel_driving_school", "dispatch_job_fleet_vehicle",
+):
+    assert f"func {action}" in api, action
+assert "driving_school_waypoint_changed" in api
+assert "set_gps_destination_world" in main
+assert "_on_driving_school_waypoint_changed" in main
+assert "driving_school" in ui.lower()
+assert "v103_job_fleet_dispatch" in main and "spawn_owned_vehicle(fleet_vehicle_id)" in main
+
+spawn = backend_main.split("def spawn_owned_vehicle(", 1)[1].split("\n@app.post", 1)[0]
+assert 'row.model_id in {"city_bus", "cargo_truck"} and not is_job_fleet_vehicle' in spawn
+assert 'model_category != "motorcycle"' in spawn
+assert "v28_license_applications" in spawn
+assert 'status=="active"' in spawn or 'status == "active"' in spawn
+
+for model_id in ("city_bus", "cargo_truck"):
+    item = next(v for v in vehicle_data["models"] if v["id"] == model_id)
+    assert item["price"] == 0 and item["access"] == "job_only"
+commercial = next(v for v in venue_data["venues"] if v["id"] == "commercial_dealership")
+assert commercial["models"] == ["delivery_van"]
+assert not ({"city_bus", "cargo_truck"} & set(commercial["models"]))
+assert "_create_driving_school_campus()" in world
+assert "modern_school_building.glb" in world
+assert 'extras_json.like(\'%job_fleet%\')' in backend_main
+assert 'Job and training vehicles cannot be auctioned' in backend_main
+print("PASS: V103 practical driving school, car licence enforcement, motorcycle exemption and job-only bus/truck fleet")
