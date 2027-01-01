@@ -74,5 +74,5 @@ def test_v97_world_sites_match_server_course_markers_and_targets():
     assert "V97DrivingCheckpoint_%02d" in main
     assert "fire_v97_training_shot" in main
     assert 'v97_driving_checkpoint' in main
-    assert "(-865.0, 0.0, 620.0)" in training
-    assert "Vector3(-865.0, 0.05, 620.0)" in main
+    assert "(-750.0, 0.0, 750.0)" in training
+    assert "Vector3(-750.0, 0.05, 750.0)" in main
