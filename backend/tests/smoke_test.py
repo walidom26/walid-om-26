@@ -5,7 +5,7 @@ _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "test.db")
 os.environ["JWT_SECRET"] = "test-only-secret-not-for-production-000000000000"
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from app.main import app, SessionLocal, Account, Profile, PlayerState
 
 client = TestClient(app)
@@ -297,6 +297,23 @@ with SessionLocal() as db:
     fresh_vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == player_id))
     fresh_vehicle.health = 500; fresh_vehicle.fuel = 20.0
     fresh_vehicle_id = fresh_vehicle.id
+    db.commit()
+# This legacy smoke path represents a character who has already completed the
+# V103 school route and received a current V28 car licence from the registry.
+with SessionLocal() as db:
+    now = int(time.time())
+    application_id = db.execute(text("""INSERT INTO v28_license_applications
+        (account_id,license_type,status,exam_attempts,exam_score,applied_at,decided_at,expires_at)
+        VALUES(:account,'car','active',1,100,:now,:now,:expires) RETURNING id"""),
+        {"account":player_id,"now":now,"expires":now + 365 * 86400}).scalar_one()
+    db.execute(text("""INSERT INTO v103_driving_school_sessions
+        (account_id,server_id,application_id,vehicle_id,session_token,stage,status,
+         started_at,updated_at,expires_at,completed_at)
+        VALUES(:account,'main',:application,:vehicle,:token,4,'completed',
+               :started,:now,:expires,:now)"""),
+        {"account":player_id,"application":application_id,"vehicle":fresh_vehicle_id,
+         "token":"smoke-driving-school-session-token-000000000000",
+         "started":now - 600,"now":now,"expires":now + 3600})
     db.commit()
 vehicle_headers = {"Authorization":"Bearer "+player_token}
 assert client.patch(f'/vehicles/{fresh_vehicle_id}/garage?stored=false', headers=vehicle_headers).status_code == 409
