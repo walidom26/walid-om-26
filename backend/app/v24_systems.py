@@ -57,6 +57,18 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if not g: raise HTTPException(403, "Gang membership required")
         if ranks and g["rank"] not in ranks: raise HTTPException(403, "Gang rank required")
         return g
+    def require_weapon_authority(db, account, weapon_id):
+        # Non-lethal training equipment is available without a civilian permit.
+        if weapon_id == "nonlethal":
+            return
+        membership = one(db, "SELECT faction_id,on_duty FROM faction_memberships WHERE account_id=:a", a=account.id)
+        if membership and membership["faction_id"] in ("police", "army", "republican_guard") and bool(membership["on_duty"]):
+            return
+        permit = one(db, """SELECT id FROM v104_weapon_permits
+            WHERE account_id=:a AND server_id=:s AND status='active' AND expires_at>:n
+            ORDER BY id DESC LIMIT 1""", a=account.id, s=account.server_id, n=now())
+        if not permit:
+            raise HTTPException(403, "رخصة حمل السلاح السارية مطلوبة قبل تجهيز هذا السلاح")
     class GangCreate(BaseModel): name:str=Field(min_length=3,max_length=48); tag:str=Field(min_length=2,max_length=8); headquarters_key:str=Field(default="safehouse_1",max_length=48)
     class InviteIn(BaseModel): account_id:int=Field(gt=0)
     class AcceptIn(BaseModel): invite_id:int=Field(gt=0)
@@ -68,9 +80,9 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     class ReportIn(BaseModel): target_id:Optional[int]=Field(default=None,gt=0); crime_id:Optional[int]=Field(default=None,gt=0); description:str=Field(min_length=5,max_length=1000)
     class OffenseIn(BaseModel): target_id:int=Field(gt=0); category:str=Field(min_length=2,max_length=32); description:str=Field(min_length=5,max_length=500); fine:int=Field(default=0,ge=0,le=1000000)
     class ConfiscateIn(BaseModel): target_id:int=Field(gt=0); item_id:str=Field(min_length=2,max_length=48); quantity:int=Field(gt=0,le=1000); reason:str=Field(min_length=5,max_length=240)
-    class LoadoutIn(BaseModel): weapon_id:str=Field(min_length=2,max_length=40); ammo:int=Field(default=12,ge=0,le=200); reserve_ammo:int=Field(default=48,ge=0,le=1000)
+    class LoadoutIn(BaseModel): weapon_id:str=Field(pattern="^(sidearm|smg|nonlethal)$"); ammo:int=Field(default=12,ge=0,le=30); reserve_ammo:int=Field(default=48,ge=0,le=120)
     class AimIn(BaseModel): target_id:int=Field(gt=0); action:str=Field(pattern="^(aim|fire)$")
-    class DamageIn(BaseModel): target_id:int=Field(gt=0); amount:int=Field(gt=0,le=200); weapon_id:str=Field(default="sidearm",max_length=40)
+    class DamageIn(BaseModel): target_id:int=Field(gt=0); amount:int=Field(gt=0,le=200); weapon_id:str=Field(default="sidearm",pattern="^(sidearm|smg|nonlethal)$")
     class ReviveIn(BaseModel): target_id:int=Field(gt=0)
     class RoleIn(BaseModel): account_id:int=Field(gt=0); role:str=Field(pattern="^(judge|lawyer)$"); license_no:str=Field(min_length=3,max_length=48)
     class CourtFileIn(BaseModel): defendant_id:int=Field(gt=0); charge:str=Field(min_length=3,max_length=160); details:str=Field(min_length=5,max_length=2000)
@@ -144,21 +156,62 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def cases(account=Depends(current_account),db=Depends(db_dep)): return [dict(x) for x in many(db,"SELECT * FROM v24_offenses WHERE account_id=:a OR filed_by=:a ORDER BY id DESC",a=account.id)]
     @router.put("/combat/loadout")
     def loadout(data:LoadoutIn,account=Depends(current_account),db=Depends(db_dep)):
-        db.execute(text("INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at) VALUES(:a,:w,:m,:r,:t) ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"), {'a': account.id, 'w': data.weapon_id, 'm': data.ammo, 'r': data.reserve_ammo, 't': now()}); audit(db,account.id,"combat.loadout",None,data.weapon_id); db.commit(); return {"weapon_id":data.weapon_id,"ammo":data.ammo,"reserve_ammo":data.reserve_ammo}
+        require_weapon_authority(db, account, data.weapon_id)
+        magazine_capacity = {"sidearm": 12, "smg": 30, "nonlethal": 6}[data.weapon_id]
+        if data.ammo > magazine_capacity or data.reserve_ammo > magazine_capacity * 4:
+            raise HTTPException(422, "كمية الذخيرة تتجاوز سعة مخزن السلاح")
+        db.execute(text("INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at) VALUES(:a,:w,:m,:r,:t) ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"), {'a': account.id, 'w': data.weapon_id, 'm': data.ammo, 'r': data.reserve_ammo, 't': now()})
+        audit(db,account.id,"combat.loadout",None,data.weapon_id)
+        db.commit()
+        return {"weapon_id":data.weapon_id,"ammo":data.ammo,"reserve_ammo":data.reserve_ammo}
     @router.post("/combat/aim")
     def aim(data:AimIn,account=Depends(current_account),db=Depends(db_dep)):
-        if data.target_id==account.id or not db.get(Account,data.target_id): raise HTTPException(400,"Invalid target")
-        db.add(__import__('app.main',fromlist=['ZoneSecurityLog']).ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_id,action="v24_"+data.action,decision="logged",reason="server combat intent")); db.commit(); return {"authorized":True,"action":data.action,"anti_cheat":"server_logged"}
+        if data.target_id == account.id:
+            raise HTTPException(400,"Invalid target")
+        target = db.scalar(select(Account).where(Account.id==data.target_id, Account.server_id==account.server_id))
+        if not target:
+            raise HTTPException(404,"Target not found on this server")
+        db.add(__import__('app.main',fromlist=['ZoneSecurityLog']).ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_id,action="v24_"+data.action,decision="logged",reason="server combat intent"))
+        db.commit()
+        return {"authorized":True,"action":data.action,"anti_cheat":"server_logged"}
     @router.post("/combat/fire")
     def fire(data:DamageIn,account=Depends(current_account),db=Depends(db_dep)):
-        l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
-        if not l or l["weapon_id"]!=data.weapon_id or l["ammo"]<1: raise HTTPException(409,"No authorized ammo or loadout")
-        lmax=30 if data.weapon_id=="smg" else 12; amount=min(data.amount,50); db.execute(text("UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t WHERE account_id=:a"), {'t': now(), 'a': account.id}); db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_clamped',:x)"), {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()}); audit(db,account.id,"combat.fire",data.target_id,data.weapon_id); db.commit(); return {"damage":amount,"ammo":l["ammo"]-1,"target_id":data.target_id,"clamped":amount!=data.amount}
+        require_weapon_authority(db, account, data.weapon_id)
+        if data.target_id == account.id:
+            raise HTTPException(400,"Invalid target")
+        target = db.scalar(select(Account).where(Account.id==data.target_id, Account.server_id==account.server_id))
+        if not target:
+            raise HTTPException(404,"Target not found on this server")
+        loadout_row=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
+        if not loadout_row or loadout_row["weapon_id"]!=data.weapon_id or int(loadout_row["ammo"])<1:
+            raise HTTPException(409,"No authorized ammo or loadout")
+        max_damage = {"sidearm": 20, "smg": 12, "nonlethal": 5}[data.weapon_id]
+        amount = min(data.amount, max_damage)
+        consumed = db.execute(text("UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t WHERE account_id=:a AND weapon_id=:w AND ammo>0 RETURNING ammo"),
+            {'t': now(), 'a': account.id, 'w': data.weapon_id}).first()
+        if not consumed:
+            db.rollback()
+            raise HTTPException(409,"No ammunition remains")
+        db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_weapon_cap',:x)"),
+            {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()})
+        audit(db,account.id,"combat.fire",data.target_id,data.weapon_id)
+        db.commit()
+        return {"damage":amount,"ammo":int(consumed[0]),"target_id":data.target_id,"clamped":amount!=data.amount}
     @router.post("/combat/reload")
     def reload(account=Depends(current_account),db=Depends(db_dep)):
-        l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
-        if not l: raise HTTPException(404,"Loadout not found")
-        cap=30 if l["weapon_id"]=="smg" else 12; need=max(0,cap-l["ammo"]); moved=min(need,l["reserve_ammo"]); db.execute(text("UPDATE v24_loadouts SET ammo=ammo+:m,reserve_ammo=reserve_ammo-:m,updated_at=:t WHERE account_id=:a"), {'m': moved, 't': now(), 'a': account.id}); audit(db,account.id,"combat.reload"); db.commit(); return {"ammo":l["ammo"]+moved,"reserve_ammo":l["reserve_ammo"]-moved}
+        loadout_row=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
+        if not loadout_row:
+            raise HTTPException(404,"Loadout not found")
+        weapon_id = str(loadout_row["weapon_id"])
+        require_weapon_authority(db, account, weapon_id)
+        capacity = {"sidearm": 12, "smg": 30, "nonlethal": 6}[weapon_id]
+        need = max(0, capacity-int(loadout_row["ammo"]))
+        moved = min(need, int(loadout_row["reserve_ammo"]))
+        db.execute(text("UPDATE v24_loadouts SET ammo=ammo+:m,reserve_ammo=reserve_ammo-:m,updated_at=:t WHERE account_id=:a"),
+            {'m': moved, 't': now(), 'a': account.id})
+        audit(db,account.id,"combat.reload")
+        db.commit()
+        return {"ammo":int(loadout_row["ammo"])+moved,"reserve_ammo":int(loadout_row["reserve_ammo"])-moved}
     @router.post("/combat/revive")
     def revive(data:ReviveIn,account=Depends(current_account),db=Depends(db_dep)):
         if not is_staff(db,account.id,"judge") and not gang_for(db,account.id): raise HTTPException(403,"EMS or authorized staff required")
