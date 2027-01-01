@@ -140,6 +140,7 @@ def test_v97_world_sites_match_server_course_markers_and_targets():
     assert 'wise_city_civilian_range_targets' in world
     assert "Vector3(-820.0, 0.05, 620.0)" in main
     assert "Vector3(3450.0, 0.05, 2980.0)" in main
+    assert 'if category in ["driving_school", "training_range"]:' in main
     assert "V97DrivingCheckpoint_%02d" in main
     assert "fire_v97_training_shot" in main
     assert 'v97_driving_checkpoint' in main
