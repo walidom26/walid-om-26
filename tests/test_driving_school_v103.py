@@ -72,7 +72,10 @@ assert '"Standard Dealership":\n            return ["compact_sedan","economy_hat
 assert '"Commercial Dealership":\n            return ["delivery_van"]' in showroom
 assert '"city_bus"' not in showroom and '"cargo_truck"' not in showroom
 assert '"commercial": [v for v in civilian if v["category"] == "delivery"]' in backend_main
-assert 'v28_civic.py' in backend_main and 'register_v103' in backend_main
+assert "from app.v28_civic import register_v28" in backend_main
+assert "register_v28(" in backend_main
+assert "from app.v103_driving_school import register_v103" in backend_main
+assert "register_v103(" in backend_main
 civic = (ROOT / "backend/app/v28_civic.py").read_text(encoding="utf-8")
 assert "يجب اجتياز التدريب العملي في مدرسة تعليم السياقة" in civic
 assert 'licence_days = 365 if row["license_type"] == "car" else 30' in civic
