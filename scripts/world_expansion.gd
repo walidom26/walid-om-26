@@ -1884,10 +1884,9 @@ func _create_weapon_training_range() -> void:
 		facility.add_child(sign)
 	_ground_patch("WeaponRangeTrainingLanes", Vector3(920.0, -0.035, -1418.0),
 		Vector2(62.0, 112.0), ASPHALT)
-	for lane in range(3):
-		var lane_x := 908.0 + float(lane) * 12.0
-		_add_box(PAINT, Vector3(lane_x, 0.045, -1415.0), Vector3(0.12, 0.04, 92.0))
-		_add_box(PAINT, Vector3(lane_x + 10.8, 0.045, -1415.0), Vector3(0.12, 0.04, 92.0))
+	for boundary in range(4):
+		var boundary_x := 902.0 + float(boundary) * 18.0
+		_add_box(PAINT, Vector3(boundary_x, 0.045, -1415.0), Vector3(0.12, 0.04, 92.0))
 	_add_box(PAINT, Vector3(920.0, 0.045, -1372.0), Vector3(36.0, 0.04, 0.16))
 	_add_box(CONCRETE, Vector3(920.0, 4.0, -1470.0), Vector3(58.0, 8.0, 2.0))
 	_add_box(METAL, Vector3(920.0, 1.6, -1360.0), Vector3(36.0, 0.16, 0.16))
@@ -1911,10 +1910,10 @@ func _create_weapon_training_range() -> void:
 		target_board.material_override = target_material
 		target_root.add_child(target_board)
 		for ring in [
-			{"radius": 0.78, "color": Color("#252b35"), "z": -0.085},
-			{"radius": 0.53, "color": Color("#bd4b43"), "z": -0.14},
-			{"radius": 0.28, "color": Color("#252b35"), "z": -0.195},
-			{"radius": 0.13, "color": Color("#d8b16c"), "z": -0.25}
+			{"radius": 0.78, "color": Color("#252b35"), "z": 0.085},
+			{"radius": 0.53, "color": Color("#bd4b43"), "z": 0.14},
+			{"radius": 0.28, "color": Color("#252b35"), "z": 0.195},
+			{"radius": 0.13, "color": Color("#d8b16c"), "z": 0.25}
 		]:
 			var ring_mesh := MeshInstance3D.new()
 			var ring_cylinder := CylinderMesh.new()
@@ -1944,7 +1943,7 @@ func _create_weapon_training_range() -> void:
 		target_root.add_child(hitbox)
 		var number := Label3D.new()
 		number.text = str(target_index + 1)
-		number.position = Vector3(0.0, 1.35, -0.22)
+		number.position = Vector3(0.0, 1.35, 0.22)
 		number.font_size = 26
 		number.outline_size = 4
 		target_root.add_child(number)
