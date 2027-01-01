@@ -66,7 +66,9 @@ verify = service[service.index('def v57_admin_verify'):service.index('app.includ
 assert "Depends(admin_account)" in verify
 assert "final_prizes(" in verify
 assert "GoldWallet" in verify
+assert "EconomyLedger(" in verify
 assert "ChampionshipGoldLedger(" in verify
+assert "currency=\"GOLD\"" in verify
 assert "ChampionshipPrize(" in verify
 assert '"championship_prize"' in verify
 
