@@ -214,6 +214,52 @@ class JobRun(Base):
     reward: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="active")
 
+def _active_job_fleet_session(db: Session, vehicle: OwnedVehicle, account: Account, now: int):
+    """Require a government transport vehicle to belong to this exact live job shift."""
+    if '"job_fleet"' not in (vehicle.extras_json or ""):
+        return None
+    if int(vehicle.owner_account_id) != int(account.id):
+        raise HTTPException(403, "مركبة الوظيفة ليست بعهدتك")
+    session = db.execute(text("""
+        SELECT * FROM v103_job_fleet_sessions
+        WHERE vehicle_id=:vehicle AND account_id=:account AND server_id=:server
+          AND status='active' AND expires_at>:now
+        ORDER BY id DESC LIMIT 1
+    """), {"vehicle": vehicle.id, "account": account.id,
+           "server": account.server_id, "now": now}).mappings().first()
+    if not session:
+        raise HTTPException(403, "انتهت عهدة مركبة الوردية أو لم تُخصص لهذه المهمة")
+    expected_job = "bus_driver" if vehicle.model_id == "city_bus" else "trucker"
+    run = db.get(JobRun, int(session["job_run_id"]))
+    profile = db.get(Profile, account.id)
+    if (not run or run.account_id != account.id or run.status != "active"
+            or run.job_id != expected_job or str(session["job_id"]) != expected_job
+            or not profile or profile.job != expected_job):
+        raise HTTPException(403, "وردية النقل المرتبطة بالمركبة لم تعد نشطة")
+    return session
+
+
+def _close_job_fleet_session(db: Session, job_run_id: int, final_status: str, now: int) -> list[int]:
+    rows = db.execute(text("""
+        SELECT vehicle_id FROM v103_job_fleet_sessions
+        WHERE job_run_id=:run AND status='active'
+    """), {"run": job_run_id}).mappings().all()
+    vehicle_ids = [int(row["vehicle_id"]) for row in rows]
+    db.execute(text("""
+        UPDATE v103_job_fleet_sessions
+        SET status=:status,returned_at=:now
+        WHERE job_run_id=:run AND status='active'
+    """), {"status": final_status, "now": now, "run": job_run_id})
+    for vehicle_id in vehicle_ids:
+        vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.id == vehicle_id).with_for_update())
+        if vehicle:
+            vehicle.stored = True
+            vehicle.locked = True
+            vehicle.lease_token = None
+            vehicle.lease_until = 0
+            vehicle.last_reported_speed = 0.0
+    return vehicle_ids
+
 class FactionApplication(Base):
     __tablename__ = "faction_applications"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -4514,13 +4560,9 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     if row.model_id in {"city_bus", "cargo_truck"} and not is_job_fleet_vehicle:
         raise HTTPException(403, "الحافلات والشاحنات متاحة لمهام النقل فقط")
     if is_job_fleet_vehicle:
-        expected_job = "bus_driver" if row.model_id == "city_bus" else "trucker"
-        profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
-        active_shift = db.scalar(select(JobRun).where(
-            JobRun.account_id == account.id, JobRun.job_id == expected_job,
-            JobRun.status == "active").with_for_update())
-        if not is_owner or not profile or profile.job != expected_job or not active_shift:
-            raise HTTPException(403, "استلام مركبات النقل يتطلب وردية نشطة في الوظيفة المطابقة")
+        if not is_owner:
+            raise HTTPException(403, "مركبات الوظائف الحكومية لا تُعَار ولا تُنقل بين اللاعبين")
+        fleet_session = _active_job_fleet_session(db, row, account, now)
         player_state = db.get(PlayerState, account.id)
         if not player_state:
             raise HTTPException(409, "اتصل بعالم المدينة قبل استلام مركبة النقل")
@@ -4592,6 +4634,8 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
+    if '"job_fleet"' in (row.extras_json or ""):
+        _active_job_fleet_session(db, row, account, now)
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog: raise HTTPException(400,"Unknown vehicle model")
     max_speed=float(catalog["max_speed"])*(1.0+0.06*row.engine_level+0.05*row.performance_level)
@@ -4622,6 +4666,8 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
+    if '"job_fleet"' in (row.extras_json or ""):
+        _active_job_fleet_session(db, row, account, now)
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog or data.impact_speed<8.0 or data.impact_speed>min(80.0,float(catalog["max_speed"])*1.1): raise HTTPException(400,"Impact speed exceeds the vehicle model limit")
     maximum=int(max(1.0,min(100.0,(data.impact_speed-7.0)*1.8)))
