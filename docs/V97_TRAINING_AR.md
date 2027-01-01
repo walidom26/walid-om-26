@@ -35,7 +35,7 @@
 ## الاختبار
 تحتوي الاختبارات على عقود العالم والواجهة، إضافة إلى اختبار تكامل يبدّل الشخصية بين `main` و`elite` ويتحقق من منع قراءة/اعتماد الرخصة عبر الخوادم. من مجلد `backend`:
 ```bash
-python -m pytest -q tests/test_v97_training_contract.py tests/test_v28_license_server_isolation.py
+python -m pytest -q tests/test_v97_training_contract.py tests/test_v28_license_server_isolation.py tests/test_v97_training_api.py
 python tests/v24_test.py
 ```
 يجب اعتماد نتائج GitHub Actions وبناء Android على أحدث commit قبل دمج الدفعة.
