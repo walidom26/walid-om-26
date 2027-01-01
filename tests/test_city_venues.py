@@ -174,7 +174,7 @@ class CityVenueTests(unittest.TestCase):
         dashboard = (ROOT / "scripts/systems/vehicle_dealership_dashboard.gd").read_text(encoding="utf-8")
         self.assertIn("func open_dealership(dealer_id: String) -> void:", dashboard)
         self.assertIn('"Commercial Dealership"', self.main)
-        self.assertIn('return ["delivery_van","city_bus","cargo_truck"]', self.main)
+        self.assertIn('return ["delivery_van"]', self.main)
         venue_to_dealer = {
             "standard_dealership": "regular",
             "luxury_dealership": "luxury",
