@@ -225,9 +225,9 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if actor_medical and actor_medical.is_down:
             raise HTTPException(409, "لا يمكنك إطلاق النار أثناء حالة السقوط الطبي")
         # Create the target's health row atomically, then lock it before applying damage.
-        db.execute(text("""INSERT INTO medical_states(account_id,health,is_down)
-            VALUES(:account,100,FALSE) ON CONFLICT(account_id) DO NOTHING"""),
-            {"account": data.target_id})
+        db.execute(text("""INSERT INTO medical_states(account_id,health,is_down,updated_at)
+            VALUES(:account,100,FALSE,:updated_at) ON CONFLICT(account_id) DO NOTHING"""),
+            {"account": data.target_id, "updated_at": datetime.now(timezone.utc)})
         target_medical = db.query(medical_model).filter(
             medical_model.account_id == data.target_id
         ).with_for_update().first()
