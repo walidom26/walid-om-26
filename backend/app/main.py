@@ -2349,7 +2349,150 @@ async def world_socket(websocket: WebSocket, room: str):
                     break
                 await live_world.send(websocket,{"type":"pong","nonce":str(packet.get("nonce",""))[:48],"server_time_ms":int(time.time()*1000)})
                 continue
+            if kind in {"vehicle_pose", "faction_vehicle_pose"}:
+                try:
+                    seq = int(packet.get("seq", current["last_seq"] + 1))
+                    xyz = [float(packet[k]) for k in ("x", "y", "z")]
+                    heading = float(packet.get("heading", 0.0))
+                    reported_speed = float(packet.get("speed", 0.0))
+                    lease_token = str(packet.get("lease_token", ""))
+                    vehicle_id = int(packet.get("vehicle_id", 0)) if kind == "vehicle_pose" else 0
+                    if (seq <= current["last_seq"] or seq > current["last_seq"] + 1000
+                            or len(lease_token) < 32 or len(lease_token) > 64
+                            or not all(math.isfinite(v) for v in xyz + [heading, reported_speed])
+                            or max(map(abs, xyz)) > 10000 or abs(heading) > 3600
+                            or reported_speed < 0.0 or vehicle_id < 0
+                            or (kind == "vehicle_pose" and vehicle_id <= 0)):
+                        raise ValueError()
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    live_world.metrics["rejected"] += 1
+                    continue
+                now_mono = time.monotonic()
+                if now_mono - float(current.get("last_pose_at", 0.0)) < live_world.POSE_INTERVAL:
+                    live_world.metrics["rejected"] += 1
+                    continue
+                jailed_until = refresh_socket_custody(account_id, current)
+                if jailed_until > int(time.time()) or refresh_socket_restraint(account_id, current):
+                    live_world.metrics["rejected"] += 1
+                    await live_world.send(websocket, {
+                        "type": "pose_rejected", "seq": seq, "reason": "vehicle_driving_forbidden"
+                    })
+                    continue
+
+                auth_cache = current.get("vehicle_auth_cache", {})
+                cache_valid = (
+                    isinstance(auth_cache, dict)
+                    and auth_cache.get("kind") == kind
+                    and int(auth_cache.get("vehicle_id", 0)) == vehicle_id
+                    and auth_cache.get("lease_token") == lease_token
+                    and now_mono < float(auth_cache.get("valid_until", 0.0))
+                )
+                if not cache_valid:
+                    try:
+                        now_wall = int(time.time())
+                        with SessionLocal() as vehicle_db:
+                            vehicle_account = vehicle_db.get(Account, account_id)
+                            if not vehicle_account or vehicle_account.server_id != character_server_id:
+                                raise HTTPException(403, "character_server_mismatch")
+                            if kind == "vehicle_pose":
+                                owned = vehicle_db.get(OwnedVehicle, vehicle_id)
+                                actor = authorize_vehicle_lease(
+                                    vehicle_db, owned, account_id, lease_token, now_wall, character_server_id
+                                )
+                                if not actor or not owned:
+                                    raise HTTPException(403, "vehicle_lease_invalid")
+                                _require_vehicle_driving_authority(vehicle_db, owned, vehicle_account, now_wall)
+                                vehicle_model_id = str(owned.model_id)
+                            else:
+                                faction_lease = vehicle_db.scalar(select(FactionVehicleLease).where(
+                                    FactionVehicleLease.account_id == account_id,
+                                    FactionVehicleLease.lease_token == lease_token,
+                                    FactionVehicleLease.active == True,
+                                    FactionVehicleLease.expires_at > now_wall,
+                                ))
+                                membership = vehicle_db.get(FactionMembership, account_id)
+                                if (not faction_lease or not membership or not membership.on_duty
+                                        or membership.faction_id != faction_lease.faction_id):
+                                    raise HTTPException(403, "faction_vehicle_lease_invalid")
+                                vehicle_model_id = str(faction_lease.model_id)
+                                allowed_fleet = FACTION_FLEET.get(str(membership.faction_id), [])
+                                model_spec = VEHICLE_CATALOG.get(vehicle_model_id, {})
+                                if vehicle_model_id not in allowed_fleet or model_spec.get("faction") != membership.faction_id:
+                                    raise HTTPException(403, "faction_vehicle_not_authorized")
+                            model_spec = VEHICLE_CATALOG.get(vehicle_model_id, {})
+                            if not model_spec:
+                                raise HTTPException(403, "vehicle_model_unknown")
+                            max_speed = min(
+                                80.0,
+                                float(model_spec["max_speed"]) *
+                                (1.0 + 0.06 * int(getattr(owned, "engine_level", 0) if kind == "vehicle_pose" else 0)
+                                 + 0.05 * int(getattr(owned, "performance_level", 0) if kind == "vehicle_pose" else 0))
+                            )
+                        auth_cache = {
+                            "kind": kind,
+                            "vehicle_id": vehicle_id,
+                            "lease_token": lease_token,
+                            "model_id": vehicle_model_id,
+                            "max_speed": max_speed,
+                            "valid_until": now_mono + 0.75,
+                        }
+                        current["vehicle_auth_cache"] = auth_cache
+                    except HTTPException as exc:
+                        current.pop("vehicle_auth_cache", None)
+                        live_world.metrics["rejected"] += 1
+                        await live_world.send(websocket, {
+                            "type": "pose_rejected", "seq": seq,
+                            "reason": str(exc.detail)[:80],
+                        })
+                        continue
+
+                max_speed = float(auth_cache.get("max_speed", 0.0))
+                if max_speed <= 0.0 or reported_speed > max_speed * 1.35 + 0.5:
+                    live_world.metrics["rejected"] += 1
+                    await live_world.send(websocket, {
+                        "type": "pose_rejected", "seq": seq, "reason": "vehicle_speed_limit"
+                    })
+                    continue
+                prior = live_world.last_pose.get(account_id)
+                dt = max(0.02, now_mono - float(current.get("last_vehicle_pose_at", current.get("last_pose_at", now_mono))))
+                if prior:
+                    distance = math.sqrt(sum((xyz[i] - prior[i]) ** 2 for i in range(3)))
+                    movement_limit = max_speed * 1.35 * dt + (12.0 if not current.get("vehicle_pose_seen", False) else 2.5)
+                    if distance > min(650.0, movement_limit):
+                        live_world.metrics["rejected"] += 1
+                        await live_world.send(websocket, {
+                            "type": "pose_rejected", "seq": seq, "reason": "vehicle_movement_envelope"
+                        })
+                        continue
+
+                current["last_seq"] = seq
+                current["last_pose_at"] = now_mono
+                current["last_vehicle_pose_at"] = now_mono
+                current["vehicle_mode_active"] = True
+                current["vehicle_pose_seen"] = True
+                state = {
+                    "x": round(xyz[0], 3), "y": round(xyz[1], 3),
+                    "z": round(xyz[2], 3), "heading": round(heading % 360.0, 2),
+                }
+                current["state"] = state
+                live_world._index_pose(safe_room, account_id, current, state)
+                live_world.last_pose[account_id] = (xyz[0], xyz[1], xyz[2], now_mono, seq)
+                ack = {
+                    "type": "player_position", "account_id": account_id, "seq": seq,
+                    **state, "server_time_ms": int(time.time() * 1000),
+                    "vehicle_id": vehicle_id, "in_vehicle": True,
+                }
+                ack["avatar"] = current.get("avatar", {})
+                await live_world.send(websocket, ack)
+                await live_world.broadcast_pose(safe_room, account_id, ack)
+                if now_mono - live_world.last_persist_at.get(account_id, 0.0) >= 5.0:
+                    live_world._queue_persist(account_id, state, current.get("session_epoch"))
+                    live_world.last_persist_at[account_id] = now_mono
+                continue
             if kind=="input":
+                current["vehicle_mode_active"] = False
+                current.pop("vehicle_auth_cache", None)
+                current["vehicle_pose_seen"] = False
                 jailed_until=refresh_socket_custody(account_id,current)
                 if jailed_until>int(time.time()):
                     cell=pin_socket_to_custody(safe_room,account_id,current)
@@ -2399,6 +2542,13 @@ async def world_socket(websocket: WebSocket, room: str):
                 await live_world.send(websocket, {"type":"pose_rejected", "reason":"legacy_position_disabled"})
                 continue
             if kind == "pose":
+                if current.get("vehicle_mode_active"):
+                    live_world.metrics["rejected"] += 1
+                    await live_world.send(websocket, {
+                        "type": "pose_rejected", "seq": int(packet.get("seq", -1)),
+                        "reason": "vehicle_pose_required",
+                    })
+                    continue
                 try:
                     xyz=[float(packet[k]) for k in ("x","y","z")]; heading=float(packet.get("heading",0)); seq=int(packet.get("seq",current["last_seq"]+1))
                     if not all(math.isfinite(v) for v in xyz+[heading]) or max(map(abs,xyz))>10000 or abs(heading)>3600 or seq<=current["last_seq"]: raise ValueError()
@@ -2414,10 +2564,11 @@ async def world_socket(websocket: WebSocket, room: str):
                     xyz=[float(previous.get("x",xyz[0])),float(previous.get("y",xyz[1])),float(previous.get("z",xyz[2]))]
                     heading=float(previous.get("heading",heading))
                 prior=live_world.last_pose.get(account_id)
-                # V66 pose packets are bounded for the fastest supported vehicle movement; legacy position packets are rejected.
+                # Generic pose packets represent an on-foot character only. Vehicle movement
+                # must use a lease-validated vehicle_pose packet with its speed envelope.
                 if prior:
                     dt=max(0.02,now-prior[3]); distance=math.sqrt(sum((xyz[i]-prior[i])**2 for i in range(3)))
-                    if distance>65.0*dt+2.0: live_world.metrics["rejected"]+=1; await live_world.send(websocket,{"type":"pose_rejected","seq":seq,"reason":"movement_envelope"}); continue
+                    if distance>8.5*dt+2.0: live_world.metrics["rejected"]+=1; await live_world.send(websocket,{"type":"pose_rejected","seq":seq,"reason":"movement_envelope"}); continue
                 current["last_seq"]=seq; current["last_pose_at"]=now
                 state={"x":round(xyz[0],3),"y":round(xyz[1],3),"z":round(xyz[2],3),"heading":round((heading%360),2)}
                 current["state"]=state; live_world._index_pose(safe_room,account_id,current,state); live_world.last_pose[account_id]=(*xyz,now,seq)
