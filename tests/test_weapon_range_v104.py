@@ -38,6 +38,10 @@ assert "SELECT id FROM v104_weapon_permits" in combat
 assert "require_weapon_authority(db, account, data.weapon_id)" in combat
 assert '"sidearm": 20, "smg": 12, "nonlethal": 5' in combat
 assert "Target not found on this server" in combat
+assert "def require_combat_range(account, target_id, weapon_id):" in combat
+assert "_v22_current_world_position(account.id)" in combat
+assert "_v22_current_world_position(int(target_id))" in combat
+assert '"sidearm": 45.0, "smg": 60.0, "nonlethal": 18.0' in combat
 assert "target_medical.health = max(0, int(target_medical.health) - amount)" in combat
 assert "target_medical.is_down = target_medical.health == 0" in combat
 assert "لا يمكنك إطلاق النار أثناء حالة السقوط الطبي" in combat
