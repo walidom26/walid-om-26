@@ -54,6 +54,8 @@ assert 'row.model_id in {"city_bus", "cargo_truck"} and not is_job_fleet_vehicle
 assert 'model_category != "motorcycle"' in spawn
 assert "v28_license_applications" in spawn
 assert 'status=="active"' in spawn or 'status == "active"' in spawn
+assert 'استلام الحافلة أو الشاحنة مسموح من مستودع الوظيفة فقط' in spawn
+assert "depot_distance > 45.0" in spawn
 
 for model_id in ("city_bus", "cargo_truck"):
     item = next(v for v in vehicle_data["models"] if v["id"] == model_id)
