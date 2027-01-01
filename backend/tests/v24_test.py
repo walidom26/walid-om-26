@@ -2,7 +2,7 @@ import os,tempfile,time
 fd,path=tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL']='sqlite:///'+path; os.environ['JWT_SECRET']='v24-test-secret'
 from fastapi.testclient import TestClient
-from app.main import app,SessionLocal,Account,Profile
+from app.main import app,SessionLocal,Account,Profile,live_world
 from sqlalchemy import text
 c=TestClient(app)
 def reg(email,name):
@@ -11,6 +11,15 @@ def h(t): return {'Authorization':'Bearer '+t}
 a=reg('gang-v24@example.com','GangLeader'); b=reg('gang-member-v24@example.com','GangMember'); target=reg('target-v24@example.com','Target'); judge=reg('judge-v24@example.com','Judge'); admin=reg('admin-v24@example.com','Admin')
 with SessionLocal() as db: db.get(Account,admin['account_id']).role='owner'; db.commit()
 leader=h(a['access_token']); member=h(b['access_token']); jh=h(judge['access_token']); ah=h(admin['access_token'])
+# Combat authority comes from the live world gateway, never from caller-supplied coordinates.
+combat_room = 'main:combat-test'
+for account_id, x in ((b['account_id'], 0.0), (target['account_id'], 10.0)):
+    ws = object()
+    live_world.by_account[account_id] = (combat_room, ws)
+    live_world.rooms.setdefault(combat_room, {})[account_id] = {
+        'ws': ws, 'state': {'x': x, 'y': 0.15, 'z': 0.0}
+    }
+    live_world.last_pose[account_id] = (x, 0.15, 0.0, time.monotonic(), 1)
 assert c.get('/v24/catalog').status_code==200
 r=c.post('/v24/gangs',headers=leader,json={'name':'Night Watch','tag':'NW','headquarters_key':'safehouse_1'}); assert r.status_code==200,r.text
 inv=c.post('/v80/gangs/invites',headers=leader,json={'account_id':b['account_id']}); assert inv.status_code==200,inv.text
