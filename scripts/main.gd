@@ -406,7 +406,7 @@ func _create_v97_training_markers() -> void:
         Vector3(-610.0, 0.05, 710.0),
         Vector3(-610.0, 0.05, 820.0),
         Vector3(-730.0, 0.05, 900.0),
-        Vector3(-860.0, 0.05, 820.0)
+        Vector3(-865.0, 0.05, 620.0)
     ]
     for index in range(checkpoints.size()):
         _create_city_marker("V97DrivingCheckpoint_%02d" % (index + 1),
