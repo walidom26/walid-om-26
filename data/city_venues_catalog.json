@@ -1186,7 +1186,7 @@
       "models": [],
       "features": ["دروس القيادة العملية", "مسار إشارات المرور", "اختبار ميداني", "إصدار رخصة السياقة"],
       "building_position": [-930, 0, 620],
-      "entry_position": [-820, 0, 620],
+      "entry_position": [-930, 0, 638],
       "asset": "external/cc0_buildings/modern_school_building.glb"
     },
     {
@@ -1199,7 +1199,7 @@
       "models": [],
       "features": ["تعليم قواعد السلامة", "خمسة أهداف تدريبية ثابتة", "اختبار دقة التصويب", "إصدار رخصة السلاح"],
       "building_position": [3600, 0, 2980],
-      "entry_position": [3450, 0, 2980],
+      "entry_position": [3600, 0, 2998],
       "asset": "external/cc0_buildings/industrial_metal_warehouse.glb"
     }
   ]
