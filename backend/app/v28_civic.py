@@ -112,6 +112,16 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
         row = db.execute(text("SELECT * FROM v28_license_applications WHERE id=:i"), {"i": application_id}).mappings().first()
         if not row: raise HTTPException(404, "License application not found")
         if row["status"] != "written_passed": raise HTTPException(409, "Applicant must pass the written exam first")
+        if row["license_type"] == "car":
+            practical = db.execute(text("""
+                SELECT id FROM v103_driving_school_sessions
+                WHERE application_id=:application AND account_id=:account
+                  AND server_id=:server AND status='completed'
+                ORDER BY id DESC LIMIT 1
+            """), {"application": application_id, "account": row["account_id"],
+                    "server": account.server_id}).first()
+            if not practical:
+                raise HTTPException(409, "يجب اجتياز التدريب العملي في مدرسة تعليم السياقة قبل إصدار رخصة السيارة")
         now = int(time.time())
         status = "active" if data.decision == "approve" else "rejected"
         expires = now + 30 * 86400 if status == "active" else 0
