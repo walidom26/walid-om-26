@@ -48,4 +48,4 @@ jobs:
       - name: Install pytest
         run: python -m pip install --disable-pip-version-check pytest
       - name: Validate V97 training integration
-        run: python -m pytest -q backend/tests/test_v97_training_contract.py
+        run: python -m pytest -q backend/tests/test_v97_training_contract.py backend/tests/v24_test.py
