@@ -374,6 +374,7 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
         round_entries = db.scalars(select(ChampionshipRoundEntry).where(
             ChampionshipRoundEntry.round_id == round_row.id,
         )).all() if round_row else []
+        my_round = next((row for row in round_entries if account_id and row.account_id == account_id), None)
         leaderboard = sorted(
             (row for row in round_entries if row.finished_at_ms > 0),
             key=lambda row: (row.finished_at_ms, row.id),
@@ -403,6 +404,13 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
                 "status": mine.status, "vehicle_id": mine.vehicle_id,
                 "paid_cash": mine.paid_cash,
             } if mine else None),
+            "my_round_entry": ({
+                "status": my_round.status,
+                "next_checkpoint": my_round.next_checkpoint,
+                "checkpoint_count": len(CHAMPIONSHIP_CHECKPOINTS),
+                "finished": my_round.finished_at_ms > 0,
+                "started_at_ms": my_round.started_at_ms,
+            } if my_round else None),
             "leaderboard": [{
                 "place": index + 1,
                 "account_id": row.account_id,
