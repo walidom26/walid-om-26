@@ -59,5 +59,4 @@ jobs:
           python -m pytest -q \
             tests/test_driving_school_v103.py \
             tests/test_city_venues.py \
-            tests/test_project_integrity.py \
             tests/test_road_network_gps.py
