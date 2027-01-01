@@ -2991,10 +2991,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم اعتماد المرحلة: " + str(payload.get("stage_name", "")) + " (" + str(payload.get("completed_stages", 0)) + "/" + str(payload.get("required_stages", 0)) + ").")
             ApiClient.fetch_v22_job_state()
         "v22_job_complete":
+            var completed_fleet_ids: Array = payload.get("fleet_vehicles_returned", []) if payload.get("fleet_vehicles_returned", []) is Array else []
+            if completed_fleet_ids.has(active_server_vehicle_id):
+                _store_local_vehicle_after_server_return(active_server_vehicle_id)
             _online_feedback("اكتملت الوردية! استلمت " + str(payload.get("reward", 0)) + " نقداً و " + str(payload.get("xp", 0)) + " خبرة.")
             ApiClient.fetch_v22_job_state()
         "v22_job_abandon":
-            _online_feedback("تم إلغاء الوردية دون مكافأة.")
+            var abandoned_fleet_ids: Array = payload.get("fleet_vehicles_returned", []) if payload.get("fleet_vehicles_returned", []) is Array else []
+            if abandoned_fleet_ids.has(active_server_vehicle_id):
+                _store_local_vehicle_after_server_return(active_server_vehicle_id)
+            _online_feedback("تم إلغاء الوردية دون مكافأة، وأُعيدت مركبة النقل إلى مستودعها.")
             ApiClient.fetch_v22_job_state()
         "faction_apply": _online_feedback("تم إرسال طلب الانضمام للفصيل للإدارة.")
         "v27_faction_duty_start":
@@ -3224,11 +3230,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 if fleet_spawn_error != OK: _set_status("تعذر إخراج مركبة المهمة: " + str(fleet_spawn_error))
         "v103_driving_school_checkpoint":
             if bool(payload.get("completed", false)):
-                _store_local_vehicle_after_driving_school()
+                _store_local_vehicle_after_server_return()
                 _set_status("مبروك! اجتزت التدريب العملي وحصلت على رخصة قيادة سيارة لمدة سنة.")
                 ApiClient.fetch_v28_civic_identity()
         "v103_driving_school_cancel":
-            _store_local_vehicle_after_driving_school(int(payload.get("vehicle_id", 0)))
+            _store_local_vehicle_after_server_return(int(payload.get("vehicle_id", 0)))
             _set_status("أُلغيت الحصة وأُعيدت سيارة التدريب إلى المدرسة.")
         "vehicle_spawn":
             var saved_vehicle: Dictionary = payload.get("vehicle", {})
@@ -6112,7 +6118,7 @@ func _on_driving_school_waypoint_changed(active: bool, position: Vector3, label:
     _set_status("مدرسة القيادة • GPS إلى: " + label)
 
 
-func _store_local_vehicle_after_driving_school(expected_vehicle_id: int = 0) -> void:
+func _store_local_vehicle_after_server_return(expected_vehicle_id: int = 0) -> void:
     if not is_instance_valid(vehicle) or active_server_vehicle_id <= 0:
         return
     if expected_vehicle_id > 0 and active_server_vehicle_id != expected_vehicle_id:
