@@ -46,4 +46,6 @@ jobs:
           PYTHONPATH: backend
         run: python backend/tests/v57_championship_test.py
       - name: Run V57 backend and Godot integration contracts
-        run: python -m pytest -q tests/test_v57_championship_service.py tests/test_weapon_range_v104.py
+        run: |
+          python tests/test_v57_championship_service.py
+          python tests/test_weapon_range_v104.py
