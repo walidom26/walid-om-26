@@ -418,6 +418,20 @@ def register_v103(
         ).with_for_update())
         if not run:
             raise HTTPException(409, "Start your transport shift before collecting its vehicle")
+        player_state = db.get(PlayerState, account.id)
+        if not player_state:
+            raise HTTPException(409, "اتصل بعالم المدينة قبل استلام مركبة الوردية")
+        depot = {"bus_driver": {"x": -82.0, "z": -18.0, "name": "محطة الحافلات المركزية"},
+                 "trucker": {"x": -4200.0, "z": 0.0, "name": "مستودع الميناء"}}[job_id]
+        depot_distance = ((float(player_state.x) - depot["x"]) ** 2
+                          + (float(player_state.z) - depot["z"]) ** 2) ** 0.5
+        if depot_distance > 45.0:
+            raise HTTPException(409, detail={
+                "message": f"توجه إلى {depot['name']} لاستلام مركبة الوردية.",
+                "depot": depot,
+                "distance_m": round(depot_distance, 1),
+                "required_radius_m": 45.0,
+            })
         model_id = "city_bus" if job_id == "bus_driver" else "cargo_truck"
         vehicle = db.scalars(select(OwnedVehicle).where(
             OwnedVehicle.owner_account_id == account.id,
