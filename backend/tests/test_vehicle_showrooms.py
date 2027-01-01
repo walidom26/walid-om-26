@@ -9,7 +9,7 @@ client = TestClient(app)
 # Explicit business contract: unknown/new categories must not silently appear
 # in the standard showroom. Faction-only vehicles are never public inventory.
 SHOWROOM_CATEGORIES = {
-    "standard": {"family", "economy", "suv", "offroad", "pickup", "electric", "taxi", "delivery", "bus", "truck"},
+    "standard": {"family", "economy", "suv", "offroad", "pickup", "electric", "taxi", "delivery"},
     "luxury": {"luxury"},
     "sports": {"sports"},
     "motorcycles": {"motorcycle"},
@@ -38,7 +38,7 @@ def test_showrooms_keep_public_categories_separate():
     expected_public = {
         vehicle_id
         for vehicle_id, vehicle in VEHICLE_CATALOG.items()
-        if vehicle.get("price", 0) > 0 and not vehicle.get("faction")
+        if vehicle.get("price", 0) > 0 and not vehicle.get("faction") and not vehicle.get("job_only", False)
     }
     actual_ids = [vehicle_id for group in actual.values() for vehicle_id in group]
 
@@ -57,8 +57,15 @@ def test_showrooms_keep_public_categories_separate():
     assert "hypercar" in actual["legendary"]
     assert "sport_coupe" in actual["sports"]
     assert not (actual["standard"] & (actual["sports"] | actual["legendary"]))
+    catalog_response = client.get("/vehicles/catalog")
+    assert catalog_response.status_code == 200
+    catalog = {row["id"]: row for row in catalog_response.json()}
+    for model_id in ("city_bus", "cargo_truck"):
+        assert catalog[model_id]["job_only"] is True
+        assert catalog[model_id]["available_to_players"] is False
+        assert model_id not in actual_ids
     assert not any(
         vehicle_id in actual_ids
         for vehicle_id, vehicle in VEHICLE_CATALOG.items()
-        if vehicle.get("faction") or vehicle.get("price", 0) <= 0
+        if vehicle.get("faction") or vehicle.get("price", 0) <= 0 or vehicle.get("job_only", False)
     )
