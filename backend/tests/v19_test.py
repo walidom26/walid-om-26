@@ -5,7 +5,7 @@ _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v19.db")
 os.environ["JWT_SECRET"] = "test-only-v19-secret-do-not-use-in-production"
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, VehicleSaleOffer, UsedVehicleListing
 client = TestClient(app)
 
@@ -20,10 +20,18 @@ def headers(token: str):
 seller_token, seller_id = register("seller-v19@test.invalid", "SellerV19")
 buyer_token, buyer_id = register("buyer-v19@test.invalid", "BuyerV19")
 outsider_token, outsider_id = register("outsider-v19@test.invalid", "OutsiderV19")
+unlicensed_token, unlicensed_id = register("unlicensed-v19@test.invalid", "UnlicensedV19")
 with SessionLocal() as db:
-    for account_id in (seller_id, buyer_id, outsider_id):
+    for account_id in (seller_id, buyer_id, outsider_id, unlicensed_id):
         profile = db.scalar(select(Profile).where(Profile.account_id==account_id))
         profile.bank = 500000
+    now = int(time.time())
+    for account_id in (seller_id, buyer_id, outsider_id):
+        db.execute(text("""INSERT INTO v28_license_applications
+            (account_id,server_id,license_type,status,exam_attempts,exam_score,
+             applied_at,decided_at,expires_at)
+            VALUES(:account,'main','car','active',0,5,:now,:now,:expires)"""),
+            {"account": account_id, "now": now, "expires": now + 365 * 86400})
     db.commit()
 
 # Catalog contains materially different categories, while official fleet models cannot be bought by civilians.
@@ -41,14 +49,20 @@ assert bought.status_code==200,bought.text
 vehicle_id=bought.json()["vehicle_id"]
 assert len(client.get('/vehicles/mine',headers=headers(seller_token)).json())==1
 
-# Motorcycle dispatch is legal without a car-driving license.
-bike_purchase=client.post('/vehicles/buy',headers=headers(buyer_token),json={"item_id":"scooter_motorcycle"})
+# A civilian car is not dispatchable before the car-driving license is issued.
+unlicensed_car=client.post('/vehicles/buy',headers=headers(unlicensed_token),json={"item_id":"compact_sedan"})
+assert unlicensed_car.status_code==200,unlicensed_car.text
+unlicensed_car_id=unlicensed_car.json()["vehicle_id"]
+assert client.post(f'/vehicles/{unlicensed_car_id}/spawn',headers=headers(unlicensed_token)).status_code==403
+
+# Motorcycles remain legal to dispatch without a car-driving license.
+bike_purchase=client.post('/vehicles/buy',headers=headers(unlicensed_token),json={"item_id":"scooter_motorcycle"})
 assert bike_purchase.status_code==200,bike_purchase.text
 bike_id=bike_purchase.json()["vehicle_id"]
-bike_spawn=client.post(f'/vehicles/{bike_id}/spawn',headers=headers(buyer_token))
+bike_spawn=client.post(f'/vehicles/{bike_id}/spawn',headers=headers(unlicensed_token))
 assert bike_spawn.status_code==200,bike_spawn.text
 assert bike_spawn.json()["vehicle"]["model_id"]=="scooter_motorcycle"
-bike_store=client.post(f'/vehicles/{bike_id}/store',headers=headers(buyer_token),json={"lease_token":bike_spawn.json()["lease_token"]})
+bike_store=client.post(f'/vehicles/{bike_id}/store',headers=headers(unlicensed_token),json={"lease_token":bike_spawn.json()["lease_token"]})
 assert bike_store.status_code==200,bike_store.text
 
 # A legacy bus/truck row is not exposed as citizen property and cannot be dispatched
