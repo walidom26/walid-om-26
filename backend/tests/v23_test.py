@@ -188,14 +188,14 @@ pass_course(ems,"ems_advanced")
 revive=c.post("/v23/ems/revive",headers=h(ems),json={"target_account_id":tid,"details":"إنعاش مؤهل"})
 assert revive.status_code==200 and revive.json()["health"]==50,revive.text
 assert c.post("/v23/ems/transport",headers=h(ems),json={"target_account_id":tid,"details":"نقل إلى جناح الطوارئ"}).status_code==200
-# Automatic 30-minute payroll: no repeat payout before the interval, rank 0 values are exact.
+# Automatic 30-minute payroll: no repeat payout before the interval; this fixture is public rank 6.
 first_payroll=c.post("/factions/salary",headers=h(police)); assert first_payroll.status_code==200,first_payroll.text
 if first_payroll.json().get("paid"):
     second_payroll=c.post("/factions/salary",headers=h(police)); assert second_payroll.status_code==200 and second_payroll.json()["paid"] is False
 else:
     with SessionLocal() as db:
         membership=db.get(FactionMembership,pid); membership.last_salary=int(time.time())-1801; db.commit()
-    paid=c.post("/factions/salary",headers=h(police)); assert paid.status_code==200 and paid.json()["paid"] is True and paid.json()["amount"]==3500 and paid.json()["xp_awarded"]==85 and paid.json()["faction_xp"]==85 and paid.json()["xp_required_for_next_rank"]==6000,paid.text
+    paid=c.post("/factions/salary",headers=h(police)); assert paid.status_code==200 and paid.json()["paid"] is True and paid.json()["rank"]==6 and paid.json()["amount"]==16000 and paid.json()["xp_awarded"]==250 and paid.json()["faction_xp"]==250 and paid.json()["xp_required_for_next_rank"]==145000,paid.text
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 attendance=c.get("/v23/factions/attendance",headers=h(police)); assert attendance.status_code==200 and len(attendance.json())>=1
