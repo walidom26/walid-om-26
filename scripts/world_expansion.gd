@@ -1805,6 +1805,7 @@ func _create_commercial_venues() -> void:
 		_add_commercial_venue(str(venue["id"]), str(venue["asset"]),
 			venue["position"] as Vector3, float(venue["scale"]))
 	_create_driving_school_campus()
+	_create_weapon_training_range()
 	_create_six_gang_headquarters()
 	_create_city_retail_and_fuel_network()
 	_create_vehicle_market_plaza()
@@ -1855,6 +1856,101 @@ func _create_driving_school_campus() -> void:
 	_add_box(PAINT, Vector3(320.0, 0.045, -1410.0), Vector3(76.0, 0.04, 0.12))
 	_add_city_asset("props/city_furniture/signs/stop-sign.glb",
 		Vector3(274.0, 0.0, -1453.0), 0.0, 0.78)
+
+
+func _create_weapon_training_range() -> void:
+	# Civilian, non-lethal marksmanship course: dedicated targets never enter gang or combat hit groups.
+	var facility := _add_city_asset("external/cc0_buildings/industrial_metal_warehouse.glb",
+		Vector3(920.0, 0.0, -1320.0), 0.0, 0.42)
+	if facility == null:
+		push_warning("[WeaponRange] Training pavilion asset could not be loaded.")
+		return
+	facility.name = "WISE_CITY_WeaponTrainingRange"
+	facility.add_to_group("wise_city_weapon_training_range")
+	facility.set_meta("venue_id", "weapon_training_range")
+	facility.set_meta("training_mode", "non_lethal_target_course")
+	var sign := Label3D.new()
+	sign.name = "WeaponRangeCampusSign"
+	sign.text = "WISE CITY • TRAINING RANGE\nمركز تدريب الرماية"
+	sign.position = Vector3(0.0, 11.0, 0.0)
+	sign.font_size = 32
+	sign.outline_size = 6
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign.modulate = Color("#e6d2a0")
+	facility.add_child(sign)
+	_ground_patch("WeaponRangeTrainingLanes", Vector3(920.0, -0.035, -1418.0),
+		Vector2(62.0, 112.0), ASPHALT)
+	for lane in range(3):
+		var lane_x := 908.0 + float(lane) * 12.0
+		_add_box(PAINT, Vector3(lane_x, 0.045, -1415.0), Vector3(0.12, 0.04, 92.0))
+		_add_box(PAINT, Vector3(lane_x + 10.8, 0.045, -1415.0), Vector3(0.12, 0.04, 92.0))
+	_add_box(PAINT, Vector3(920.0, 0.045, -1372.0), Vector3(36.0, 0.04, 0.16))
+	_add_box(CONCRETE, Vector3(920.0, 4.0, -1470.0), Vector3(58.0, 8.0, 2.0))
+	_add_box(METAL, Vector3(920.0, 1.6, -1360.0), Vector3(36.0, 0.16, 0.16))
+	for target_index in range(3):
+		var target_root := Node3D.new()
+		target_root.name = "WeaponRangeTarget_%02d" % (target_index + 1)
+		target_root.add_to_group("weapon_range_training_target")
+		target_root.set_meta("target_index", target_index + 1)
+		target_root.position = Vector3(908.0 + float(target_index) * 12.0, 2.65, -1450.0)
+		add_child(target_root)
+		var target_material := StandardMaterial3D.new()
+		target_material.albedo_color = Color("#e9e7df")
+		target_material.roughness = 0.82
+		var target_board := MeshInstance3D.new()
+		var board_mesh := CylinderMesh.new()
+		board_mesh.top_radius = 1.05
+		board_mesh.bottom_radius = 1.05
+		board_mesh.height = 0.14
+		target_board.mesh = board_mesh
+		target_board.rotation.x = PI * 0.5
+		target_board.material_override = target_material
+		target_root.add_child(target_board)
+		for ring in [
+			{"radius": 0.78, "color": Color("#252b35"), "z": -0.085},
+			{"radius": 0.53, "color": Color("#bd4b43"), "z": -0.14},
+			{"radius": 0.28, "color": Color("#252b35"), "z": -0.195},
+			{"radius": 0.13, "color": Color("#d8b16c"), "z": -0.25}
+		]:
+			var ring_mesh := MeshInstance3D.new()
+			var ring_cylinder := CylinderMesh.new()
+			ring_cylinder.top_radius = float(ring.radius)
+			ring_cylinder.bottom_radius = float(ring.radius)
+			ring_cylinder.height = 0.045
+			ring_mesh.mesh = ring_cylinder
+			ring_mesh.rotation.x = PI * 0.5
+			ring_mesh.position.z = float(ring.z)
+			var ring_material := StandardMaterial3D.new()
+			ring_material.albedo_color = ring.color
+			ring_material.roughness = 0.68
+			ring_mesh.material_override = ring_material
+			target_root.add_child(ring_mesh)
+		var hitbox := StaticBody3D.new()
+		hitbox.name = "WeaponRangeTargetHitbox"
+		hitbox.collision_layer = 4
+		hitbox.collision_mask = 0
+		hitbox.add_to_group("weapon_range_training_target_hitbox")
+		var shape := CollisionShape3D.new()
+		var cylinder := CylinderShape3D.new()
+		cylinder.radius = 1.05
+		cylinder.height = 0.18
+		shape.shape = cylinder
+		shape.rotation.x = PI * 0.5
+		hitbox.add_child(shape)
+		target_root.add_child(hitbox)
+		var number := Label3D.new()
+		number.text = str(target_index + 1)
+		number.position = Vector3(0.0, 1.35, -0.22)
+		number.font_size = 26
+		number.outline_size = 4
+		target_root.add_child(number)
+	var lane_label := Label3D.new()
+	lane_label.text = "8 SHOTS • 3 TARGET LANES • CIVILIAN PERMIT COURSE"
+	lane_label.position = Vector3(0.0, 4.2, -1372.0)
+	lane_label.font_size = 22
+	lane_label.outline_size = 5
+	lane_label.modulate = Color("#e6d2a0")
+	add_child(lane_label)
 
 
 func _create_vehicle_market_plaza() -> void:
