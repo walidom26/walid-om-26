@@ -3146,6 +3146,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v57_championship_join":
             _online_feedback("تم تسجيلك في البطولة. رسوم الاشتراك محفوظة في سجل البطولة.")
             ApiClient.fetch_v57_championship()
+        "v57_championship_leave":
+            _online_feedback("تم الانسحاب من البطولة واسترداد الرسوم وفق سجل الخادم.")
+            ApiClient.fetch_v57_championship()
         "v57_championship_checkpoint":
             _online_feedback("تم اعتماد نقطة المسار من خادم المدينة.")
             ApiClient.fetch_v57_championship()
@@ -7677,6 +7680,15 @@ func _show_v57_championship(payload: Dictionary) -> void:
         _army_label(column, "حالة تسجيلك: %s | مركبتك: #%s" % [
             str(my_entry.get("status", "—")), str(my_entry.get("vehicle_id", "—"))
         ])
+        if str(my_entry.get("status", "")) == "registered" and bool(payload.get("registration_open", false)):
+            var leave_button := Button.new()
+            leave_button.text = "الانسحاب واسترداد 30,000$"
+            var leave_championship_id := championship_id
+            leave_button.pressed.connect(func():
+                var leave_error: Error = ApiClient.leave_v57_championship(leave_championship_id)
+                if leave_error != OK: _set_status("تعذر الانسحاب من البطولة: " + str(leave_error))
+            )
+            column.add_child(leave_button)
     if str(payload.get("status", "")) == "running":
         _army_label(column, "الجولة %d: %s | أنهى %d من أصل %d المطلوب %d للتأهل." % [
             int(payload.get("current_round", 0)), str(payload.get("round_name", "")),
