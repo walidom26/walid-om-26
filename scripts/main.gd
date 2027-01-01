@@ -3238,8 +3238,18 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             var owned_list: Array = payload.get("items", [])
             if not owned_list.is_empty():
                 var first_vehicle: Dictionary = owned_list[0]
-                if is_instance_valid(vehicle_id_input) and vehicle_id_input.text.is_empty(): vehicle_id_input.text = str(first_vehicle.get("id", ""))
-            _online_feedback("مرآبي: " + str(owned_list))
+                if is_instance_valid(vehicle_id_input) and vehicle_id_input.text.is_empty():
+                    vehicle_id_input.text = str(first_vehicle.get("id", ""))
+            var vehicle_choices: Array[String] = []
+            for owned_vehicle in owned_list:
+                if owned_vehicle is Dictionary:
+                    var vehicle_state := "خارج المرآب" if not bool(owned_vehicle.get("stored", true)) else "في المرآب"
+                    vehicle_choices.append("#%s %s — %s" % [
+                        str(owned_vehicle.get("id", "?")),
+                        str(owned_vehicle.get("model_id", owned_vehicle.get("display_name", "مركبة"))),
+                        vehicle_state
+                    ])
+            _online_feedback("سياراتك: " + (" | ".join(vehicle_choices) if not vehicle_choices.is_empty() else "لا توجد سيارات شخصية مسجلة."))
         "v103_driving_school_start":
             if not bool(payload.get("vehicle_is_out", false)):
                 var school_vehicle_id := int(payload.get("training_vehicle_id", 0))
@@ -7643,6 +7653,13 @@ func _show_v57_championship(payload: Dictionary) -> void:
     _army_label(column, "التسجيل يفتح قبل الانطلاق بـ15 دقيقة. يتطلب رخصة سيارة سارية ومركبة مدنية مملوكة ومخرجة من المرآب.")
     var my_entry: Dictionary = payload.get("my_entry", {}) if payload.get("my_entry", {}) is Dictionary else {}
     if my_entry.is_empty() and bool(payload.get("registration_open", false)):
+        var garage_button := Button.new()
+        garage_button.text = "عرض سياراتي وأرقامها"
+        garage_button.pressed.connect(func():
+            var garage_error: Error = ApiClient.fetch_my_vehicles()
+            if garage_error != OK: _set_status("تعذر تحميل سياراتك: " + str(garage_error))
+        )
+        column.add_child(garage_button)
         var vehicle_input := LineEdit.new()
         vehicle_input.placeholder_text = "رقم مركبتك المدنية من المرآب"
         vehicle_input.custom_minimum_size = Vector2(0, 42)
