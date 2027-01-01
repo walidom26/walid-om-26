@@ -54,6 +54,21 @@ def test_v97_driving_license_is_server_scoped_in_civic_wallet_and_racing():
     assert "server_id=:s AND license_type='car'" in racing
 
 
+def test_v97_start_preserves_any_active_course_instead_of_cancelling_progress():
+    training = read("backend/app/v97_training.py")
+    dashboard = read("scripts/systems/v97_training_dashboard.gd")
+    start = training.split('@app.post("/v97/training/start")', 1)[1].split(
+        '@app.post("/v97/training/checkpoint")', 1
+    )[0]
+    assert "SELECT id,course_id,expires_at FROM v97_training_sessions" in start
+    assert "لديك جلسة" in start
+    assert "SET status='expired'" in start
+    assert "SET status='cancelled'" not in start
+    assert "other_active_session" in dashboard
+    assert "جلسة تدريب أخرى نشطة" in dashboard
+    assert "_action.disabled = true" in dashboard
+
+
 def test_v97_range_issues_permit_only_after_five_distinct_range_targets():
     training = read("backend/app/v97_training.py")
     assert "RANGE_TARGETS = [" in training
