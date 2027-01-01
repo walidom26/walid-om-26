@@ -44,7 +44,7 @@ assert "if finished_count >= int(round_row.qualifiers_needed):" in service
 assert "if championship.status == \"intermission\":" in service
 
 # Finish order is generated only from server timestamps and server world positions.
-assert "def server_position" in service
+assert 'server_position = context["server_position"]' in service
 assert "server_position(account.id)" in service
 assert "CHAMPIONSHIP_CHECKPOINTS[expected]" in service
 assert "finished_at_ms = now_ms" in service
