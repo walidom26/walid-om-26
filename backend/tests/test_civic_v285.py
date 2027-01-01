@@ -18,6 +18,7 @@ gov = make('gov@civic.invalid', 'Registry Officer')
 police = make('police@civic.invalid', 'Traffic Officer')
 with SessionLocal() as db:
     c = db.scalar(select(Account).where(Account.email == 'citizen@civic.invalid'))
+    citizen_account_id = int(c.id)
     g = db.scalar(select(Account).where(Account.email == 'gov@civic.invalid'))
     po = db.scalar(select(Account).where(Account.email == 'police@civic.invalid'))
     db.add(FactionMembership(account_id=g.id, faction_id='government', rank=2, on_duty=True))
@@ -68,8 +69,7 @@ with SessionLocal() as db:
          started_at,updated_at,expires_at,completed_at)
         VALUES(:account,'main',:application,:vehicle,:token,4,'completed',
                :started,:now,:expires,:now)"""),
-        {"account": int(client.get('/rp/civic/identity', headers=hc).json()['citizen_id'].split('-')[1]),
-         "application": app_id, "vehicle": vehicle_id,
+        {"account": citizen_account_id, "application": app_id, "vehicle": vehicle_id,
          "token":"civic-completed-driving-school-session-0000000000",
          "started":now - 600, "now":now, "expires":now + 3600})
     db.commit()
