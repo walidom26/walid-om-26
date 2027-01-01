@@ -39,9 +39,10 @@ def install(engine):
             conn.execute(text("ALTER TABLE v24_gang_members ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 1"))
 
 
-def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account):
+def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account, serialized_write_db_dep=None):
     install(engine)
     router = APIRouter(prefix="/v24", tags=["V24 Crime and Justice"])
+    write_db_dep = serialized_write_db_dep or db_dep
     now = lambda: int(time.time())
     def one(db, sql, **p): return db.execute(text(sql), p).mappings().first()
     def many(db, sql, **p): return db.execute(text(sql), p).mappings().all()
@@ -73,7 +74,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             float(actor_position["x"]) - float(target_position["x"]),
             float(actor_position["z"]) - float(target_position["z"]),
         )
-        max_range = {"sidearm": 45.0, "smg": 60.0, "nonlethal": 18.0}[weapon_id]
+        max_range = WEAPON_RANGE[weapon_id]
         if distance > max_range:
             raise HTTPException(409, detail={
                 "message": "الهدف خارج مدى السلاح الفعلي.",
@@ -82,18 +83,63 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             })
         return distance
 
+    FACTION_WEAPON_ASSETS = {
+        "sidearm": ("pistol_standard", "pistol_ammo"),
+        "smg": ("smg_advanced", "smg_ammo"),
+        "nonlethal": ("taser", "taser_cartridges"),
+        "m4": ("m4", "m4_ammo"),
+        "akm": ("akm", "akm_ammo"),
+    }
+    WEAPON_CAPACITY = {"sidearm": 12, "smg": 30, "nonlethal": 6, "m4": 30, "akm": 30}
+    WEAPON_DAMAGE = {"sidearm": 20, "smg": 12, "nonlethal": 5, "m4": 16, "akm": 15}
+    WEAPON_RANGE = {"sidearm": 45.0, "smg": 60.0, "nonlethal": 18.0, "m4": 90.0, "akm": 75.0}
+    ARMED_FACTIONS = ("police", "army", "republican_guard")
+
     def require_weapon_authority(db, account, weapon_id):
-        # Non-lethal training equipment is available without a civilian permit.
-        if weapon_id == "nonlethal":
-            return
         membership = one(db, "SELECT faction_id,on_duty FROM faction_memberships WHERE account_id=:a", a=account.id)
-        if membership and membership["faction_id"] in ("police", "army", "republican_guard") and bool(membership["on_duty"]):
-            return
+        if membership and str(membership["faction_id"]) in ARMED_FACTIONS:
+            faction_id = str(membership["faction_id"])
+            if not bool(membership["on_duty"]):
+                raise HTTPException(403, "يجب أن تكون في الخدمة لاستخدام مستودع عتاد الفصيل")
+            weapon_item, ammo_item = FACTION_WEAPON_ASSETS[weapon_id]
+            owned_weapon = one(db, """SELECT id FROM faction_armory_assets
+                WHERE account_id=:a AND faction_id=:f AND item_id=:item
+                  AND asset_kind='weapon' AND quantity>0 LIMIT 1""",
+                a=account.id, f=faction_id, item=weapon_item)
+            if not owned_weapon:
+                raise HTTPException(403, "السلاح غير مستلم أو غير متاح لرتبتك في مستودع الفصيل")
+            return {"faction_id": faction_id, "ammo_item": ammo_item, "weapon_item": weapon_item}
+        if weapon_id in ("m4", "akm"):
+            raise HTTPException(403, "هذا السلاح مخصص للفصائل المؤهلة عبر مستودع العتاد")
+        # Civilian non-lethal equipment is available without a lethal weapon permit.
+        if weapon_id == "nonlethal":
+            return None
         permit = one(db, """SELECT id FROM v104_weapon_permits
             WHERE account_id=:a AND server_id=:s AND status='active' AND expires_at>:n
             ORDER BY id DESC LIMIT 1""", a=account.id, s=account.server_id, n=now())
         if not permit:
             raise HTTPException(403, "رخصة حمل السلاح السارية مطلوبة قبل تجهيز هذا السلاح")
+        return None
+
+    def take_faction_ammo(db, account_id, authority, quantity):
+        if not authority or quantity <= 0:
+            return 0
+        row = one(db, """SELECT quantity FROM faction_armory_assets
+            WHERE account_id=:a AND faction_id=:f AND item_id=:item
+              AND asset_kind='ammunition' LIMIT 1""",
+            a=account_id, f=authority["faction_id"], item=authority["ammo_item"])
+        available = int(row["quantity"]) if row else 0
+        moved = min(max(0, int(quantity)), available)
+        if moved <= 0:
+            return 0
+        updated = db.execute(text("""UPDATE faction_armory_assets
+            SET quantity=quantity-:moved
+            WHERE account_id=:a AND faction_id=:f AND item_id=:item
+              AND asset_kind='ammunition' AND quantity>=:moved
+            RETURNING quantity"""),
+            {"moved": moved, "a": account_id, "f": authority["faction_id"],
+             "item": authority["ammo_item"]}).first()
+        return moved if updated else 0
     class GangCreate(BaseModel): name:str=Field(min_length=3,max_length=48); tag:str=Field(min_length=2,max_length=8); headquarters_key:str=Field(default="safehouse_1",max_length=48)
     class InviteIn(BaseModel): account_id:int=Field(gt=0)
     class AcceptIn(BaseModel): invite_id:int=Field(gt=0)
@@ -105,9 +151,9 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     class ReportIn(BaseModel): target_id:Optional[int]=Field(default=None,gt=0); crime_id:Optional[int]=Field(default=None,gt=0); description:str=Field(min_length=5,max_length=1000)
     class OffenseIn(BaseModel): target_id:int=Field(gt=0); category:str=Field(min_length=2,max_length=32); description:str=Field(min_length=5,max_length=500); fine:int=Field(default=0,ge=0,le=1000000)
     class ConfiscateIn(BaseModel): target_id:int=Field(gt=0); item_id:str=Field(min_length=2,max_length=48); quantity:int=Field(gt=0,le=1000); reason:str=Field(min_length=5,max_length=240)
-    class LoadoutIn(BaseModel): weapon_id:str=Field(pattern="^(sidearm|smg|nonlethal)$"); ammo:int=Field(default=12,ge=0,le=30); reserve_ammo:int=Field(default=48,ge=0,le=120)
+    class LoadoutIn(BaseModel): weapon_id:str=Field(pattern="^(sidearm|smg|nonlethal|m4|akm)$"); ammo:int=Field(default=12,ge=0,le=30); reserve_ammo:int=Field(default=48,ge=0,le=120)
     class AimIn(BaseModel): target_id:int=Field(gt=0); action:str=Field(pattern="^(aim|fire)$")
-    class DamageIn(BaseModel): target_id:int=Field(gt=0); amount:int=Field(gt=0,le=200); weapon_id:str=Field(default="sidearm",pattern="^(sidearm|smg|nonlethal)$")
+    class DamageIn(BaseModel): target_id:int=Field(gt=0); amount:int=Field(gt=0,le=200); weapon_id:str=Field(default="sidearm",pattern="^(sidearm|smg|nonlethal|m4|akm)$")
     class ReviveIn(BaseModel): target_id:int=Field(gt=0)
     class RoleIn(BaseModel): account_id:int=Field(gt=0); role:str=Field(pattern="^(judge|lawyer)$"); license_no:str=Field(min_length=3,max_length=48)
     class CourtFileIn(BaseModel): defendant_id:int=Field(gt=0); charge:str=Field(min_length=3,max_length=160); details:str=Field(min_length=5,max_length=2000)
@@ -115,7 +161,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     class SentenceIn(BaseModel): verdict:str=Field(pattern="^(guilty|not_guilty|dismissed)$"); fine:int=Field(default=0,ge=0,le=1000000); jail_seconds:int=Field(default=0,ge=0,le=2592000)
     def is_staff(db, aid, role): return bool(one(db,"SELECT 1 FROM v24_court_roles WHERE account_id=:a AND role=:r AND active=1",a=aid,r=role))
     @router.get("/catalog")
-    def catalog(): return {"version":"V24","gang_ranks":["leader","deputy","officer","member"],"crime_risks":[1,2,3,4,5],"weapons":{"sidearm":{"magazine":12,"damage":20},"smg":{"magazine":30,"damage":12},"nonlethal":{"magazine":6,"damage":5}},"justice_roles":["judge","lawyer"]}
+    def catalog(): return {"version":"V24","gang_ranks":["leader","deputy","officer","member"],"crime_risks":[1,2,3,4,5],"weapons":{"sidearm":{"magazine":12,"damage":20,"range_m":45},"smg":{"magazine":30,"damage":12,"range_m":60},"nonlethal":{"magazine":6,"damage":5,"range_m":18},"m4":{"magazine":30,"damage":16,"range_m":90,"faction_only":True},"akm":{"magazine":30,"damage":15,"range_m":75,"faction_only":True}},"justice_roles":["judge","lawyer"]}
     @router.post("/gangs")
     def create_gang(data:GangCreate, account=Depends(current_account), db=Depends(db_dep)):
         if gang_for(db,account.id): raise HTTPException(409,"Already in a gang")
@@ -180,24 +226,32 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     @router.get("/crime/cases")
     def cases(account=Depends(current_account),db=Depends(db_dep)): return [dict(x) for x in many(db,"SELECT * FROM v24_offenses WHERE account_id=:a OR filed_by=:a ORDER BY id DESC",a=account.id)]
     @router.put("/combat/loadout")
-    def loadout(data:LoadoutIn,account=Depends(current_account),db=Depends(db_dep)):
-        require_weapon_authority(db, account, data.weapon_id)
-        magazine_capacity = {"sidearm": 12, "smg": 30, "nonlethal": 6}[data.weapon_id]
+    def loadout(data:LoadoutIn,account=Depends(current_account),db=Depends(write_db_dep)):
+        authority = require_weapon_authority(db, account, data.weapon_id)
+        magazine_capacity = WEAPON_CAPACITY[data.weapon_id]
         if data.ammo > magazine_capacity or data.reserve_ammo > magazine_capacity * 4:
             raise HTTPException(422, "كمية الذخيرة تتجاوز سعة مخزن السلاح")
         existing = one(db, "SELECT * FROM v24_loadouts WHERE account_id=:a", a=account.id)
         if existing:
             if str(existing["weapon_id"]) != data.weapon_id:
                 raise HTTPException(409, "أفرغ السلاح الحالي وأعده إلى المستودع قبل اختيار سلاح آخر")
-            # Repeated loadout requests never refill ammunition; only the first
-            # server-issued starter loadout receives a fixed, bounded reserve.
             db.execute(text("UPDATE v24_loadouts SET updated_at=:t WHERE account_id=:a"),
                 {"t": now(), "a": account.id})
             ammo = int(existing["ammo"])
             reserve_ammo = int(existing["reserve_ammo"])
         else:
-            ammo = min(12, magazine_capacity)
-            reserve_ammo = min(48, magazine_capacity * 4)
+            if authority:
+                issued = take_faction_ammo(db, account.id, authority,
+                                           magazine_capacity + magazine_capacity * 4)
+                if issued <= 0:
+                    raise HTTPException(409, "لا توجد ذخيرة في مستودع الفصيل؛ استخدم زر جمع كل الذخيرة")
+                ammo = min(magazine_capacity, issued)
+                reserve_ammo = max(0, min(magazine_capacity * 4, issued - ammo))
+                ammunition_source = "faction_armory"
+            else:
+                ammo = min(12, magazine_capacity)
+                reserve_ammo = min(48, magazine_capacity * 4)
+                ammunition_source = "server_issued_initial_loadout"
             db.execute(text("""INSERT INTO v24_loadouts
                 (account_id,weapon_id,ammo,reserve_ammo,updated_at)
                 VALUES(:a,:w,:m,:r,:t)"""),
@@ -206,7 +260,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         audit(db,account.id,"combat.loadout",None,data.weapon_id)
         db.commit()
         return {"weapon_id":data.weapon_id,"ammo":ammo,"reserve_ammo":reserve_ammo,
-                "ammunition_source":"server_issued_initial_loadout"}
+                "ammunition_source": ("faction_armory" if authority else "server_issued_initial_loadout")}
     @router.post("/combat/aim")
     def aim(data:AimIn,account=Depends(current_account),db=Depends(db_dep)):
         if data.target_id == account.id:
@@ -227,7 +281,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         db.commit()
         return {"authorized":True,"action":data.action,"weapon_id":str(loadout_row["weapon_id"]),"distance_m":round(combat_distance,1),"anti_cheat":"server_logged"}
     @router.post("/combat/fire")
-    def fire(data:DamageIn,account=Depends(current_account),db=Depends(db_dep)):
+    def fire(data:DamageIn,account=Depends(current_account),db=Depends(write_db_dep)):
         require_weapon_authority(db, account, data.weapon_id)
         if data.target_id == account.id:
             raise HTTPException(400,"Invalid target")
@@ -253,7 +307,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             raise HTTPException(500, "Medical state could not be initialized")
         if target_medical.is_down:
             raise HTTPException(409, "اللاعب في حالة سقوط طبي؛ يجب أن يتولى الإسعاف علاجه")
-        max_damage = {"sidearm": 20, "smg": 12, "nonlethal": 5}[data.weapon_id]
+        max_damage = WEAPON_DAMAGE[data.weapon_id]
         amount = min(data.amount, max_damage)
         consumed = db.execute(text("UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t WHERE account_id=:a AND weapon_id=:w AND ammo>0 RETURNING ammo"),
             {'t': now(), 'a': account.id, 'w': data.weapon_id}).first()
@@ -271,13 +325,22 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
                 "target_health":int(target_medical.health),"target_is_down":bool(target_medical.is_down),
                 "distance_m":round(combat_distance,1),"clamped":amount!=data.amount}
     @router.post("/combat/reload")
-    def reload(account=Depends(current_account),db=Depends(db_dep)):
+    def reload(account=Depends(current_account),db=Depends(write_db_dep)):
         loadout_row=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
         if not loadout_row:
             raise HTTPException(404,"Loadout not found")
         weapon_id = str(loadout_row["weapon_id"])
-        require_weapon_authority(db, account, weapon_id)
-        capacity = {"sidearm": 12, "smg": 30, "nonlethal": 6}[weapon_id]
+        authority = require_weapon_authority(db, account, weapon_id)
+        capacity = WEAPON_CAPACITY[weapon_id]
+        if authority:
+            reserve_limit = capacity * 4
+            reserve_gap = max(0, reserve_limit - int(loadout_row["reserve_ammo"]))
+            transferred = take_faction_ammo(db, account.id, authority, reserve_gap)
+            if transferred:
+                db.execute(text("""UPDATE v24_loadouts
+                    SET reserve_ammo=reserve_ammo+:moved,updated_at=:t
+                    WHERE account_id=:a AND weapon_id=:w"""),
+                    {"moved": transferred, "t": now(), "a": account.id, "w": weapon_id})
         moved_expr = """CASE
             WHEN ammo >= :capacity OR reserve_ammo <= 0 THEN 0
             WHEN reserve_ammo < (:capacity - ammo) THEN reserve_ammo
@@ -294,7 +357,8 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
             raise HTTPException(409, "Loadout changed; retry the reload")
         audit(db,account.id,"combat.reload",None,weapon_id)
         db.commit()
-        return {"ammo":int(result[0]),"reserve_ammo":int(result[1])}
+        return {"ammo":int(result[0]),"reserve_ammo":int(result[1]),
+                "ammunition_source": "faction_armory" if authority else "server_reserve"}
     @router.post("/combat/revive")
     def revive(data:ReviveIn,account=Depends(current_account),db=Depends(db_dep)):
         if not is_staff(db,account.id,"judge") and not gang_for(db,account.id): raise HTTPException(403,"EMS or authorized staff required")
