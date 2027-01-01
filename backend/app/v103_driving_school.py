@@ -48,7 +48,7 @@ DRIVING_ROUTE = [
         "id": "driving_school_parking",
         "name": "موقف مدرسة القيادة",
         "x": 320.0,
-        "z": -1350.0,
+        "z": -1428.0,
         "radius": 20.0,
         "min_seconds": 18,
         "max_speed": 1.5,
@@ -294,7 +294,7 @@ def register_v103(
         """), {"id": int(result[0])}).mappings().first()
         return {"success": True, **session_payload(session), "resumed": False,
                 "vehicle_is_out": False, "vehicle_plate": vehicle.plate,
-                "spawn_position": {"x": 320.0, "y": 0.55, "z": -1350.0}}
+                "spawn_position": {"x": 320.0, "y": 0.55, "z": -1370.0}}
 
     @app.post("/rp/driving-school/checkpoint")
     def driving_school_checkpoint(data: DrivingSchoolSessionIn, account=Depends(current_account), db=Depends(serialized_write_db_dep)):
