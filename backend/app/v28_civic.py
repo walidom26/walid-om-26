@@ -124,7 +124,8 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
                 raise HTTPException(409, "يجب اجتياز التدريب العملي في مدرسة تعليم السياقة قبل إصدار رخصة السيارة")
         now = int(time.time())
         status = "active" if data.decision == "approve" else "rejected"
-        expires = now + 30 * 86400 if status == "active" else 0
+        licence_days = 365 if row["license_type"] == "car" else 30
+        expires = now + licence_days * 86400 if status == "active" else 0
         db.execute(text("UPDATE v28_license_applications SET status=:s, examiner_id=:e, decision_reason=:r, decided_at=:n, expires_at=:x WHERE id=:i"),
                    {"s": status, "e": account.id, "r": data.reason.strip(), "n": now, "x": expires, "i": application_id})
         audit(db, account.id, row["account_id"], "license_decision", f"application={application_id};{status};{data.reason.strip()}")
