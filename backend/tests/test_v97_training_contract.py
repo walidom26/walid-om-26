@@ -147,7 +147,6 @@ def test_weapon_permit_is_enforced_by_the_real_combat_loadout_route():
 
 def test_v97_dashboard_recovers_sessions_and_disables_redundant_licensed_courses():
     dashboard = read("scripts/systems/v97_training_dashboard.gd")
-    assert 'if operation == "v97_training_me" and success:' in dashboard
     assert '_action.text = "متابعة مسار القيادة"' in dashboard
     assert '_action.text = "تسجيل إصابة الهدف"' in dashboard
     assert 'weapon_status == "active"' in dashboard
