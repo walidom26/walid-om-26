@@ -72,6 +72,11 @@ def test_v97_dashboard_serializes_user_submissions_until_server_reply():
     assert "operation == \"v97_training_start\"" in dashboard
     assert "operation == \"v97_training_checkpoint\"" in dashboard
     assert "operation == \"v97_training_target_hit\"" in dashboard
+    assert "var _request_pending := false" in dashboard
+    assert "if _request_pending:" in dashboard
+    assert "_request_pending = true" in dashboard
+    assert "_request_pending = false" in dashboard
+    assert "انتظر رد الخادم قبل تغيير الدورة" in dashboard
 
 
 def test_v97_start_preserves_any_active_course_instead_of_cancelling_progress():
