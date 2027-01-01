@@ -19,7 +19,7 @@ DRIVING_CHECKPOINTS = [
     (-610.0, 0.0, 710.0),
     (-610.0, 0.0, 820.0),
     (-730.0, 0.0, 900.0),
-    (-860.0, 0.0, 820.0),
+    (-865.0, 0.0, 620.0),
 ]
 FIRING_LINE = (3450.0, 0.0, 2980.0)
 RANGE_TARGETS = [
@@ -286,7 +286,7 @@ def register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, li
         if data.target_index >= len(RANGE_TARGETS):
             raise HTTPException(422, "الهدف غير صالح")
         target = RANGE_TARGETS[data.target_index]
-        if _distance(pose, FIRING_LINE) > 14.0 or _distance(target, FIRING_LINE) > 70.0:
+        if _distance(pose, FIRING_LINE) > 14.0 or _distance(target, FIRING_LINE) > 76.0:
             raise HTTPException(403, "موقع الرماية غير صالح")
         hit_set.add(data.target_index)
         encoded = ",".join(str(value) for value in sorted(hit_set))
