@@ -1,4 +1,4 @@
-import os,tempfile
+import os,tempfile,time
 fd,path=tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL']='sqlite:///'+path; os.environ['JWT_SECRET']='v24-test-secret'
 from fastapi.testclient import TestClient
@@ -32,9 +32,40 @@ crime=c.post('/v24/crime/activities',headers=member,json={'activity_key':'vehicl
 assert c.get('/v24/crime/wanted',headers=member).json()['wanted']>0
 assert c.post('/v24/crime/evidence',headers=member,json={'evidence_type':'report','description':'دليل RP مختوم'}).status_code==200
 assert c.post('/v24/crime/reports',headers=member,json={'target_id':target['account_id'],'description':'بلاغ RP متوازن'}).status_code==200
+# A civilian must complete the V104 range before equipping a lethal weapon.
+denied=c.put('/v24/combat/loadout',headers=h(target['access_token']),json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10})
+assert denied.status_code==403,denied.text
+assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'rocket_launcher','ammo':2,'reserve_ammo':10}).status_code==422
+assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':13,'reserve_ammo':10}).status_code==422
+# Simulate a genuinely completed V104 course and its server-issued, unexpired permit.
+with SessionLocal() as db:
+    now=int(time.time())
+    server_id=db.execute(text('SELECT server_id FROM accounts WHERE id=:a'),{'a':b['account_id']}).scalar_one()
+    session_id=db.execute(text("""INSERT INTO v104_weapon_range_sessions
+        (account_id,server_id,session_token,target_order,stage,score,hits,misses,status,
+         started_at,last_shot_at,expires_at,completed_at)
+        VALUES(:a,:s,:token,'[1,2,3,1,2,3,1,2]',8,40,8,0,'passed',
+               :started,:last_shot,:expires,:now) RETURNING id"""),
+        {'a':b['account_id'],'s':server_id,'token':'v104-v24-completed-session-token-000000000000',
+         'started':now-60,'last_shot':now-30,'expires':now+900,'now':now}).scalar_one()
+    db.execute(text("""INSERT INTO v104_weapon_permits
+        (account_id,server_id,session_id,status,issued_at,expires_at)
+        VALUES(:a,:s,:session,'active',:now,:expires)"""),
+        {'a':b['account_id'],'s':server_id,'session':session_id,'now':now,'expires':now+365*86400})
+    db.commit()
 assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
-fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==50 and fire.json()['clamped'] is True
+fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100})
+assert fire.status_code==200 and fire.json()['damage']==20 and fire.json()['clamped'] is True,fire.text
 assert c.post('/v24/combat/reload',headers=member).status_code==200
+# The server stops reloads after the permit expires; non-lethal tools remain available.
+with SessionLocal() as db:
+    db.execute(text('UPDATE v104_weapon_permits SET expires_at=:expired WHERE account_id=:a'),
+        {'expired':int(time.time())-1,'a':b['account_id']})
+    db.commit()
+assert c.post('/v24/combat/reload',headers=member).status_code==403
+assert c.put('/v24/combat/loadout',headers=h(target['access_token']),json={'weapon_id':'nonlethal','ammo':6,'reserve_ammo':24}).status_code==200
+nonlethal=c.post('/v24/combat/fire',headers=h(target['access_token']),json={'target_id':b['account_id'],'weapon_id':'nonlethal','amount':100})
+assert nonlethal.status_code==200 and nonlethal.json()['damage']==5 and nonlethal.json()['clamped'] is True,nonlethal.text
 assert c.post('/v24/court/roles',headers=ah,json={'account_id':judge['account_id'],'role':'judge','license_no':'J-V24-1'}).status_code==200
 case=c.post('/v24/court/cases',headers=leader,json={'defendant_id':target['account_id'],'charge':'V24 RP charge','details':'قضية اختبار'}); assert case.status_code==200,case.text
 cid=case.json()['case_id']
