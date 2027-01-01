@@ -136,6 +136,10 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
     def civic_vehicle_register(vehicle_id: int, account=Depends(current_account), db=Depends(db_dep)):
         vehicle = db.get(OwnedVehicle, vehicle_id)
         if not vehicle or vehicle.owner_account_id != account.id: raise HTTPException(404, "Owned vehicle not found")
+        if (vehicle.model_id in {"city_bus", "cargo_truck"}
+                or '"driving_school"' in (vehicle.extras_json or "")
+                or '"job_fleet"' in (vehicle.extras_json or "")):
+            raise HTTPException(403, "مركبات التدريب والنقل الحكومي لا تسجل باسم المواطن")
         now = int(time.time())
         old = db.execute(text("SELECT * FROM v28_vehicle_registrations WHERE vehicle_id=:v"), {"v": vehicle_id}).mappings().first()
         if old and old["expires_at"] > now: raise HTTPException(409, "Vehicle registration is still active")
