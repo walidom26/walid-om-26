@@ -168,7 +168,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def aim(data:AimIn,account=Depends(current_account),db=Depends(db_dep)):
         if data.target_id == account.id:
             raise HTTPException(400,"Invalid target")
-        target = db.scalar(select(Account).where(Account.id==data.target_id, Account.server_id==account.server_id))
+        target = one(db, "SELECT id FROM accounts WHERE id=:target AND server_id=:server", target=data.target_id, server=account.server_id)
         if not target:
             raise HTTPException(404,"Target not found on this server")
         db.add(__import__('app.main',fromlist=['ZoneSecurityLog']).ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_id,action="v24_"+data.action,decision="logged",reason="server combat intent"))
@@ -179,7 +179,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         require_weapon_authority(db, account, data.weapon_id)
         if data.target_id == account.id:
             raise HTTPException(400,"Invalid target")
-        target = db.scalar(select(Account).where(Account.id==data.target_id, Account.server_id==account.server_id))
+        target = one(db, "SELECT id FROM accounts WHERE id=:target AND server_id=:server", target=data.target_id, server=account.server_id)
         if not target:
             raise HTTPException(404,"Target not found on this server")
         loadout_row=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
