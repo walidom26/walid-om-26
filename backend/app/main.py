@@ -587,6 +587,31 @@ with engine.begin() as _job_vehicle_schema_conn:
         SET stored=1, locked=1, lease_token=NULL, lease_until=0, last_state_at=0
         WHERE model_id IN ('city_bus','cargo_truck') AND job_run_id IS NULL
     """))
+    # Retire any pre-rule civilian listings for legacy buses/trucks; keep their
+    # rows and history, but do not let an old bid or offer transfer them.
+    _job_vehicle_schema_conn.execute(text("""
+        UPDATE auction_listings SET status='cancelled'
+        WHERE item_type='vehicle'
+          AND item_ref IN (
+              SELECT CAST(id AS VARCHAR(48)) FROM owned_vehicles
+              WHERE model_id IN ('city_bus','cargo_truck') AND job_run_id IS NULL
+          )
+          AND status NOT IN ('settled','cancelled','expired')
+    """))
+    _job_vehicle_schema_conn.execute(text("""
+        UPDATE used_vehicle_listings SET status='cancelled'
+        WHERE vehicle_id IN (
+            SELECT id FROM owned_vehicles
+            WHERE model_id IN ('city_bus','cargo_truck') AND job_run_id IS NULL
+        ) AND status NOT IN ('sold','cancelled','expired')
+    """))
+    _job_vehicle_schema_conn.execute(text("""
+        UPDATE vehicle_sale_offers SET status='cancelled'
+        WHERE vehicle_id IN (
+            SELECT id FROM owned_vehicles
+            WHERE model_id IN ('city_bus','cargo_truck') AND job_run_id IS NULL
+        ) AND status NOT IN ('completed','cancelled','expired')
+    """))
 # Existing characters predate the first-entry guide; mark them as already onboarded.
 # New characters are explicitly initialized as incomplete in create_character below.
 with SessionLocal() as _onboarding_seed_db:
