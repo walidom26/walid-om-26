@@ -111,6 +111,8 @@ def test_unlicensed_learner_car_requires_active_v97_session_for_websocket_moveme
         assert accepted["type"] == "player_position", accepted
         assert accepted["vehicle_id"] == vehicle_id
         assert accepted["in_vehicle"] is True
+        assert accepted["vehicle_model_id"] == "economy_hatch"
+        assert accepted["vehicle_color"]
 
         # A client cannot switch back to ordinary on-foot pose packets to bypass
         # the vehicle lease and vehicle-specific speed envelope.
