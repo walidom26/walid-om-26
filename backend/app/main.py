@@ -4957,6 +4957,8 @@ def list_licenses(account: Account = Depends(current_account), db: Session = Dep
 
 @app.post("/licenses/request")
 def request_license(data: LicenseRequestIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    if data.license_type == "weapon":
+        raise HTTPException(409, "تصريح حمل السلاح يصدر بعد اجتياز دورة مركز تدريب الرماية فقط")
     db.scalar(select(Account).where(Account.id == account.id).with_for_update())
     existing = db.scalar(select(PlayerLicense).where(PlayerLicense.account_id == account.id, PlayerLicense.license_type == data.license_type, PlayerLicense.status.in_(["pending","approved"])).with_for_update())
     if existing: raise HTTPException(409, "License request already exists")
@@ -4975,6 +4977,15 @@ def admin_licenses(actor: Account = Depends(admin_account), db: Session = Depend
 def review_license(license_id:int, data:LicenseReviewIn, actor:Account=Depends(admin_account), db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(PlayerLicense).join(Account,Account.id==PlayerLicense.account_id).where(PlayerLicense.id==license_id,Account.server_id==actor.server_id).with_for_update())
     if not row: raise HTTPException(404,"License request not found")
+    if row.license_type == "weapon" and data.status == "approved":
+        trained = db.execute(text("""
+            SELECT id FROM v104_weapon_permits
+            WHERE account_id=:account AND server_id=:server
+              AND status='active' AND expires_at>:now
+            LIMIT 1
+        """), {"account": row.account_id, "server": actor.server_id, "now": int(time.time())}).first()
+        if not trained:
+            raise HTTPException(409, "يجب اجتياز دورة مركز تدريب الرماية قبل اعتماد تصريح حمل السلاح")
     row.status=data.status; row.reviewed_by=actor.id
     db.add(AdminAudit(actor_account_id=actor.id,target_account_id=row.account_id,action="license_"+data.status,reason="License review"))
     db.commit()
@@ -7260,4 +7271,9 @@ register_v96_live_events(
     app, engine, current_account, db_dep, Account, Profile,
     WalletTransaction, FactionMembership, live_world, serialized_write_db_dep,
 )
+
+# V104: public non-lethal target range and one-year civilian weapon permits.
+from app.v104_weapon_range import register_v104
+register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
+              PlayerState, PlayerLicense, Profile, WalletTransaction)
 
