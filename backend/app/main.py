@@ -4526,6 +4526,11 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     if not row: raise HTTPException(404,"Owned vehicle not found")
     now=int(time.time())
     is_owner = int(row.owner_account_id) == int(account.id)
+    job_only = str(row.model_id) in JOB_ONLY_VEHICLES
+    if job_only and not _active_job_vehicle_run(db, row, account):
+        raise HTTPException(403, "هذه المركبة لا تُستدعى إلا أثناء وردية الحافلة أو الشاحنة المرتبطة بها")
+    if row.job_run_id is not None and not job_only:
+        raise HTTPException(403, "عهدة المركبة المهنية غير صالحة لهذا الطراز")
     booking = None
     if not is_owner:
         booking = find_handover_booking(db, vehicle_id, account.id, row.owner_account_id, now, account.server_id)
@@ -4574,6 +4579,11 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
+    if str(row.model_id) in JOB_ONLY_VEHICLES:
+        if not _active_job_vehicle_run(db, row, account):
+            raise HTTPException(403, "انتهت الوردية؛ لا يمكن مواصلة قيادة الحافلة أو الشاحنة المهنية")
+    elif row.job_run_id is not None:
+        raise HTTPException(403, "عهدة المركبة المهنية غير صالحة")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
@@ -4604,6 +4614,11 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
+    if str(row.model_id) in JOB_ONLY_VEHICLES:
+        if not _active_job_vehicle_run(db, row, account):
+            raise HTTPException(403, "انتهت الوردية؛ لا يمكن تسجيل ضرر على مركبة مهنية خارج عهدة العمل")
+    elif row.job_run_id is not None:
+        raise HTTPException(403, "عهدة المركبة المهنية غير صالحة")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
@@ -4622,7 +4637,24 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
 def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
-    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()),account.server_id)
+    store_now = int(time.time())
+    job_run = None
+    if str(row.model_id) in JOB_ONLY_VEHICLES:
+        job_run = _active_job_vehicle_run(db, row, account)
+        if not job_run:
+            raise HTTPException(403, "لا يمكن إرجاع هذه المركبة بعد انتهاء الوردية؛ راجع الإدارة")
+        route = JOB_STAGE_WAYPOINTS_V22.get(str(job_run.job_id), [])
+        current_position = _v22_current_world_position(account.id)
+        if not route or current_position is None:
+            raise HTTPException(409, "اتصل بعالم اللعب وأعد المركبة إلى نقطة تسليم الوظيفة")
+        final_point = route[-1]
+        player_distance = math.hypot(current_position["x"] - float(final_point["x"]), current_position["z"] - float(final_point["z"]))
+        vehicle_distance = math.hypot(float(row.world_x) - float(final_point["x"]), float(row.world_z) - float(final_point["z"]))
+        if player_distance > 28.0 or vehicle_distance > 32.0:
+            raise HTTPException(403, "أعد الحافلة أو الشاحنة إلى ساحة التسليم المحددة قبل إنهاء الوردية")
+    elif row.job_run_id is not None:
+        raise HTTPException(403, "عهدة المركبة المهنية غير صالحة")
+    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,store_now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
