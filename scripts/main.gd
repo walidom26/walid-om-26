@@ -6351,6 +6351,7 @@ func _on_live_player_vehicle_update(account_id: int, in_vehicle: bool, vehicle_i
     if is_instance_valid(character):
         character.visible = false
     var safe_model_id := model_id.strip_edges().to_lower()
+    var created_remote_vehicle := false
     if not is_instance_valid(remote_vehicle) or str(remote_vehicle.get_meta("remote_model_id", "")) != safe_model_id:
         if is_instance_valid(remote_vehicle):
             remote_vehicle.queue_free()
@@ -6364,8 +6365,10 @@ func _on_live_player_vehicle_update(account_id: int, in_vehicle: bool, vehicle_i
             remote_vehicle.queue_free()
             return
         remote_vehicle_nodes[account_id] = remote_vehicle
-    remote_vehicle.global_position = position if remote_vehicle_nodes.get(account_id) != remote_vehicle else remote_vehicle.global_position
-    remote_vehicle.rotation.y = heading
+        created_remote_vehicle = true
+    if created_remote_vehicle:
+        remote_vehicle.global_position = position
+        remote_vehicle.rotation.y = heading
     remote_vehicle.set_meta("remote_target_position", position)
     remote_vehicle.set_meta("remote_target_heading", heading)
     remote_vehicle.set_meta("remote_vehicle_id", vehicle_id)
