@@ -51,6 +51,8 @@ assert "finished_at_ms = now_ms" in service
 assert "finished_at_ms" in service
 assert "finish_order" not in service[service.index("class CheckpointInput"):service.index("class VerifyInput")]
 assert "vehicle.lease_until" in service
+assert "vehicle_catalog = context.get(\"vehicle_catalog\", {})" in service
+assert "is_motorcycle" in service
 assert "v28_license_applications" in service
 assert '"job_fleet"' in service and '"driving_school"' in service
 assert "round deadline" not in service.lower() or "ROUND_DEADLINE_SECONDS" in service
@@ -63,7 +65,8 @@ assert main.index("register_v57_championship(app") > main.index("register_v57_ec
 verify = service[service.index('def v57_admin_verify'):service.index('app.include_router') if 'app.include_router' in service else len(service)]
 assert "Depends(admin_account)" in verify
 assert "final_prizes(" in verify
-assert "EconomyLedger(" in verify
+assert "GoldWallet" in verify
+assert "ChampionshipGoldLedger(" in verify
 assert "ChampionshipPrize(" in verify
 assert '"championship_prize"' in verify
 
@@ -81,6 +84,8 @@ for marker in (
     '"v57_championship_checkpoint":',
     "func _show_v57_championship(payload: Dictionary)",
     "func _show_v57_championship_leaderboard(payload: Dictionary)",
+    "func _install_v57_championship_button() -> void:",
+    'call_deferred("_install_v57_championship_button")',
     "submit_v57_championship_checkpoint(event_id, next_key)",
 ):
     assert marker in game
