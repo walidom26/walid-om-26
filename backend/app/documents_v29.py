@@ -268,17 +268,22 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
     def _wallet(db, account_id):
         profile = _profile(db, account_id)
         member = _member(db, account_id)
+        now = int(time.time())
         licenses = db.query(PlayerLicense).filter(PlayerLicense.account_id == account_id).order_by(PlayerLicense.created_at.desc()).all()
         license_records = [{"id": x.id, "type": x.license_type, "status": x.status,
                             "issued_at": int(x.created_at.timestamp()) if x.created_at else 0,
                             "expires_at": 0} for x in licenses]
         v28_rows = db.execute(text("SELECT id,license_type,status,applied_at,expires_at FROM v28_license_applications WHERE account_id=:a ORDER BY id DESC"),
                               {"a": account_id}).mappings().all()
-        license_records.extend([{"id": row["id"], "type": row["license_type"], "status": row["status"],
+        license_records.extend([{"id": row["id"], "type": row["license_type"],
+                                 "status": "expired" if int(row["expires_at"] or 0) > 0 and int(row["expires_at"] or 0) <= now else row["status"],
                                  "issued_at": row["applied_at"], "expires_at": row["expires_at"]}
                                 for row in v28_rows])
         weapon_row = db.execute(text("""SELECT id,status,issued_at,expires_at FROM v97_weapon_permits
             WHERE account_id=:a ORDER BY id DESC LIMIT 1"""), {"a": account_id}).mappings().first()
+        weapon_payload = dict(weapon_row) if weapon_row else {"status": "missing", "expires_at": 0}
+        if weapon_row and int(weapon_row["expires_at"] or 0) <= now:
+            weapon_payload["status"] = "expired"
         documents = {
             "identity": {"full_name": profile.display_name, "age": None,
                          "identity_number": f"ID-{account_id:08d}", "player_id": account_id,
@@ -286,7 +291,7 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
                          "faction_id": member.faction_id if member else None,
                          "gang_id": None, "violations": {"misdemeanors": None, "violations": None, "felonies": None}},
             "driving_license": license_records,
-            "weapon_permit": dict(weapon_row) if weapon_row else {"status": "missing", "expires_at": 0},
+            "weapon_permit": weapon_payload,
             "permissions": {"can_request_documents": bool(member and member.faction_id in FACTIONS and member.on_duty and member.rank >= 1)},
             "ownership": _ownership(db, account_id)
         }
