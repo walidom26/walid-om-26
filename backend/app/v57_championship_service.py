@@ -441,6 +441,9 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
         if not championship:
             raise HTTPException(404, "البطولة غير موجودة على هذا الخادم")
         _advance(db, championship, _epoch())
+        # Persist schedule start/cancellation transitions even though this
+        # request must be rejected once registration has closed.
+        db.commit()
         if championship.status != "registration":
             raise HTTPException(409, "التسجيل في البطولة مغلق")
         now = _epoch()
@@ -475,8 +478,8 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
                 or '"job_fleet"' in extras or '"driving_school"' in extras):
             raise HTTPException(409, "أخرج مركبتك المدنية السليمة من المرآب قبل التسجيل؛ مركبات الوظائف والتدريب غير مقبولة")
         license_row = db.execute(text("""SELECT id FROM v28_license_applications
-            WHERE account_id=:account AND license_type='car'
-              AND status='active' AND expires_at>:now
+            WHERE account_id=:account AND license_type IN ('car','driving_license')
+              AND status IN ('active','issued','approved') AND expires_at>:now
             ORDER BY id DESC LIMIT 1"""),
             {"account": account.id, "now": now}).first()
         if not license_row:
@@ -511,6 +514,9 @@ def register_v57_championship(app: FastAPI, context: dict[str, Any]) -> None:
             raise HTTPException(404, "البطولة غير موجودة على هذا الخادم")
         now = _epoch()
         _advance(db, championship, now)
+        # Round transitions and deadline refunds must survive a stale or
+        # out-of-range checkpoint request.
+        db.commit()
         if championship.status != "running":
             raise HTTPException(409, "لا توجد جولة نشطة الآن")
         round_row = db.scalar(select(ChampionshipRound).where(
