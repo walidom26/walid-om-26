@@ -12,7 +12,10 @@ def register(email,name):
 def h(token): return {'Authorization':'Bearer '+token}
 _live_sessions = {}
 def set_live_pose(account_id, waypoint):
-    room = f"v22-test-{account_id}"
+    with SessionLocal() as db:
+        owner = db.get(Account, account_id)
+        server_id = str(owner.server_id if owner else "main")
+    room = f"{server_id}:v22-test-{account_id}"
     ws = _live_sessions.setdefault(account_id, object())
     x, z = float(waypoint["x"]), float(waypoint["z"])
     live_world.by_account[account_id] = (room, ws)
@@ -137,6 +140,7 @@ with SessionLocal() as db:
 fleet_run = c.post('/v22/jobs/start', headers=fleet_headers)
 assert fleet_run.status_code == 200, fleet_run.text
 fleet_run_id = int(fleet_run.json()['run_id'])
+set_live_pose(fleet_account_id, {"x": -82.0, "z": -18.0})
 dispatch = c.post('/rp/job-fleet/dispatch', headers=fleet_headers)
 assert dispatch.status_code == 200, dispatch.text
 fleet_vehicle_id = int(dispatch.json()['vehicle_id'])
