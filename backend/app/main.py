@@ -2574,6 +2574,21 @@ MISSION_ONLY_VEHICLE_MODELS = frozenset({"city_bus", "cargo_truck"})
 def is_mission_only_vehicle(model_id: str) -> bool:
     return str(model_id) in MISSION_ONLY_VEHICLE_MODELS
 
+
+def is_motorcycle_vehicle(model_id: str) -> bool:
+    return VEHICLE_CATALOG.get(str(model_id), {}).get("category") == "motorcycle"
+
+
+def require_vehicle_driving_license(db: Session, account_id: int, vehicle: OwnedVehicle) -> None:
+    # Driving-school training cars are controlled by their active six-checkpoint session.
+    if _v100_civic["is_training_vehicle"](db, account_id, int(vehicle.id)):
+        return
+    # Motorcycles are intentionally exempt; cars and occupational heavy vehicles require the permanent permit.
+    if is_motorcycle_vehicle(vehicle.model_id):
+        return
+    _v100_civic["require_license"](db, account_id, "driving")
+
+
 FACTION_FLEET = {
     "police":["police_sedan","police_suv","swat_van"],
     "army":["army_transport","army_suv"],
@@ -4525,6 +4540,7 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     mission_run = _v22_active_mission_run_for_vehicle(db, row, account.id) if is_mission_only_vehicle(row.model_id) else None
     if is_mission_only_vehicle(row.model_id) and mission_run is None:
         raise HTTPException(403, "هذه المركبة لا تُستخدم إلا أثناء وردية النقل المسجلة لصاحبها.")
+    require_vehicle_driving_license(db, account.id, row)
     is_owner = int(row.owner_account_id) == int(account.id)
     booking = None
     if not is_owner:
@@ -4588,6 +4604,7 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     mission_run = _v22_active_mission_run_for_vehicle(db, row, account.id) if is_mission_only_vehicle(row.model_id) else None
     if is_mission_only_vehicle(row.model_id) and mission_run is None:
         raise HTTPException(403, "لا توجد وردية نقل نشطة تملك هذه المركبة.")
+    require_vehicle_driving_license(db, account.id, row)
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
@@ -4626,6 +4643,7 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
     mission_run = _v22_active_mission_run_for_vehicle(db, row, account.id) if is_mission_only_vehicle(row.model_id) else None
     if is_mission_only_vehicle(row.model_id) and mission_run is None:
         raise HTTPException(403, "لا يمكن تسجيل اصطدام لمركبة مهمة خارج وردية النقل.")
+    require_vehicle_driving_license(db, account.id, row)
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
