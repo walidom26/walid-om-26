@@ -35,5 +35,6 @@ jobs:
         run: python -m pytest -q backend/tests/test_v93_medical_lifecycle.py
 
       - name: Run end-to-end EMS dispatch, treatment and hospital handoff
-        working-directory: backend
-        run: python ../tests/test_rp_emergency_v284.py
+        env:
+          PYTHONPATH: backend
+        run: python tests/test_rp_emergency_v284.py
