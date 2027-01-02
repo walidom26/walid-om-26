@@ -6775,6 +6775,12 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
         if (not fleet_vehicle or fleet_vehicle.stored or not fleet_vehicle.lease_token
                 or int(fleet_vehicle.lease_until) <= int(time.time())):
             raise HTTPException(409, "مركبة الوردية غير مستلمة أو انتهت صلاحية قيادتها")
+        fleet_vehicle_state_age = int(time.time()) - int(fleet_vehicle.last_state_at or 0)
+        if fleet_vehicle_state_age < 0 or fleet_vehicle_state_age > 10:
+            raise HTTPException(409, detail={
+                "message": "أرسل موقع مركبة الوردية الحالي قبل تسجيل مرحلة النقل.",
+                "vehicle_state_age": fleet_vehicle_state_age,
+            })
     stages=JOB_CATALOG_V22.get(run.job_id,(None,None,None,0,0,0,[]))[6]
     done=db.scalars(select(V22JobProgress).where(V22JobProgress.run_id==run.id).order_by(V22JobProgress.id)).all()
     idx=len(done)
