@@ -529,6 +529,9 @@ func buy_shop_item(item_id: String) -> Error:
 func buy_vehicle(model_id: String) -> Error:
     return _send("vehicle_buy", "/vehicles/buy", HTTPClient.METHOD_POST, {"item_id":model_id}, true)
 
+func buy_vehicle_with_gold(model_id: String) -> Error:
+    return _send("vehicle_buy_gold", "/vehicles/buy-gold", HTTPClient.METHOD_POST, {"item_id":model_id}, true)
+
 func buy_property(property_id: String) -> Error:
     return _send("property_buy", "/properties/buy", HTTPClient.METHOD_POST, {"item_id":property_id}, true)
 

@@ -3,12 +3,39 @@
 from __future__ import annotations
 
 from sqlalchemy.orm import Mapped, mapped_column
+from pydantic import BaseModel, Field
+
+
+class TargetIn(BaseModel):
+    target_account_id: int = Field(gt=0)
+
+
+class DocumentRequestIn(TargetIn):
+    document_type: str = Field(pattern="^(identity|driving_license|weapon_permit)$")
+
+
+class GangThreatIn(TargetIn):
+    reason: str = Field(default="تهديد عصابة", min_length=3, max_length=120)
+
+
+class MedicalSaleIn(BaseModel):
+    target_account_id: int = Field(gt=0)
+    item_id: str = Field(pattern="^(medkit|bandage|medicine|pills)$")
+    quantity: int = Field(default=1, ge=1, le=5)
+
+
+class InviteIn(BaseModel):
+    target_account_id: int = Field(gt=0)
+    faction_id: str = Field(pattern="^(army|police|republican_guard|ems)$")
+
+
+class DecisionIn(BaseModel):
+    accepted: bool
 
 
 def install(app, ns):
     from datetime import datetime, timezone
     from fastapi import Depends, HTTPException
-    from pydantic import BaseModel, Field
     from sqlalchemy import Integer, String, DateTime, ForeignKey, select, text
     from sqlalchemy.orm import Mapped, mapped_column
 
@@ -65,27 +92,6 @@ def install(app, ns):
         created_at: Mapped[int] = mapped_column(Integer, default=0, index=True)
         expires_at: Mapped[int] = mapped_column(Integer, default=0, index=True)
         responded_at: Mapped[int] = mapped_column(Integer, default=0)
-
-    class TargetIn(BaseModel):
-        target_account_id: int = Field(gt=0)
-
-    class DocumentRequestIn(TargetIn):
-        document_type: str = Field(pattern="^(identity|driving_license|weapon_permit)$")
-
-    class GangThreatIn(TargetIn):
-        reason: str = Field(default="تهديد عصابة", min_length=3, max_length=120)
-
-    class MedicalSaleIn(BaseModel):
-        target_account_id: int = Field(gt=0)
-        item_id: str = Field(pattern="^(medkit|bandage|medicine|pills)$")
-        quantity: int = Field(default=1, ge=1, le=5)
-
-    class InviteIn(BaseModel):
-        target_account_id: int = Field(gt=0)
-        faction_id: str = Field(pattern="^(army|police|republican_guard|ems)$")
-
-    class DecisionIn(BaseModel):
-        accepted: bool
 
     def _nearby(actor_id: int, target_id: int, radius: float = 12.0, db=None):
         if db is None:

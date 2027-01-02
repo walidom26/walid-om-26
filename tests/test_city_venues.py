@@ -46,7 +46,7 @@ class CityVenueTests(unittest.TestCase):
             "gang_hq_05": "Vector3(2680,0,2680)",
             "gang_hq_06": "Vector3(-2320,0,-2320)",
             "sports_dealership": "Vector3(412,0,342)",
-            "commercial_dealership": "Vector3(-420,0,360)",
+            "elite_royal_dealership": "Vector3(-420,0,360)",
         }
         venues = {v["id"]: v for v in self.catalog["venues"]}
         for venue_id, vector_literal in expected.items():
@@ -57,11 +57,21 @@ class CityVenueTests(unittest.TestCase):
         venues = {v["id"]: v for v in self.catalog["venues"]}
         expected = {
             "standard_dealership", "luxury_dealership", "motorcycle_dealership",
-            "sports_dealership", "legendary_dealership", "commercial_dealership",
+            "sports_dealership", "legendary_dealership", "elite_royal_dealership",
         }
         self.assertTrue(expected.issubset(venues))
-        self.assertEqual(len({venues[key]["district"] for key in expected}), 5)
-        self.assertTrue(all(venues[key]["models"] for key in expected))
+        self.assertEqual(len(expected), 6)
+        self.assertTrue(all(venues[key]["models"] for key in expected if key != "elite_royal_dealership"))
+        self.assertEqual(venues["elite_royal_dealership"]["models"], [])
+
+    def test_showroom_stock_matches_catalog_once_and_excludes_restricted_fleets(self):
+        venues = [v for v in self.catalog["venues"] if v["category"] == "vehicle_dealership"]
+        listed = [model_id for venue in venues for model_id in venue["models"]]
+        self.assertEqual(len(listed), len(set(listed)))
+        approved = {row["id"] for row in self.vehicle_catalog["models"] if row.get("available_to_players")}
+        self.assertEqual(set(listed), approved)
+        self.assertFalse({"taxi_sedan", "taxi_minivan", "delivery_van", "city_bus", "cargo_truck"} & set(listed))
+        self.assertEqual(len(venues), 6)
 
     def test_every_showroom_model_is_sellable_by_backend(self):
         tree = ast.parse(self.backend)
@@ -77,6 +87,9 @@ class CityVenueTests(unittest.TestCase):
                     self.assertIn(model_id, backend_catalog, model_id)
                     self.assertIn(model_id, client_ids, model_id)
                     self.assertIn(model_id, manifest_ids, model_id)
+                    row = backend_catalog[model_id]
+                    self.assertTrue(row.get("price", 0) > 0 or row.get("gold_price", 0) > 0, model_id)
+                    self.assertFalse(row.get("faction") or row.get("job_only") or row.get("mission_only"), model_id)
 
     def test_new_premium_models_keep_cc_by_attribution(self):
         records = {r["id"]: r for r in self.asset_manifest["vehicles"]}
@@ -173,15 +186,15 @@ class CityVenueTests(unittest.TestCase):
         self.assertIn("Vector3(2750,0,-4067)", self.main)
         dashboard = (ROOT / "scripts/systems/vehicle_dealership_dashboard.gd").read_text(encoding="utf-8")
         self.assertIn("func open_dealership(dealer_id: String) -> void:", dashboard)
-        self.assertIn('"Commercial Dealership"', self.main)
-        self.assertIn('return ["delivery_van","city_bus","cargo_truck"]', self.main)
+        self.assertIn('"Elite Royal Dealership"', self.main)
+        self.assertIn('return []', self.main)
         venue_to_dealer = {
             "standard_dealership": "regular",
             "luxury_dealership": "luxury",
             "motorcycle_dealership": "motorcycles",
             "sports_dealership": "sports",
             "legendary_dealership": "legendary",
-            "commercial_dealership": "commercial",
+            "elite_royal_dealership": "elite_royal",
         }
         for venue_id, dealer_id in venue_to_dealer.items():
             self.assertIn('"%s": "%s"' % (venue_id, dealer_id), dashboard)

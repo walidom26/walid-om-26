@@ -6,7 +6,7 @@ os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'factions.db')
 os.environ['JWT_SECRET']='test-only-faction-secret-000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining
+from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining, FactionPayrollProgress
 
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'faction@test.invalid','password':'FactionPass!123','display_name':'FactionTest'})
@@ -52,10 +52,20 @@ assert client.post('/v27/factions/vehicles/checkout',headers=h,json={'model_id':
 # A faction commander can manage only lower-ranked members while on duty.
 target_response=client.post('/auth/register',json={'email':'junior@test.invalid','password':'JuniorPass!123','display_name':'Junior'})
 assert target_response.status_code==200
-target_account_id=target_response.json()['account']['id'] if 'account' in target_response.json() else 2
+target_account_id=target_response.json()['account_id']
 with SessionLocal() as db:
     leader=db.get(FactionMembership,account.id); leader.rank=11; leader.on_duty=True
     db.add(FactionMembership(account_id=target_account_id,faction_id='police',rank=1,on_duty=False))
+    # V42 promotion is intentionally gated by real faction progression.
+    db.add(FactionPayrollProgress(account_id=target_account_id, faction_id='police', xp=6000, updated_at=1))
+    ledger=Account.metadata.tables['v41_faction_service_point_ledger']
+    db.execute(ledger.insert(), [
+        {'task_id': target_account_id*1000+index+1, 'account_id': target_account_id,
+         'faction_id': 'police', 'points': 10,
+         'source': 'V103:test_unique_task_%d' % (index+1),
+         'created_at': index+1, 'rank_number': 0}
+        for index in range(3)
+    ])
     db.commit()
 # The old V27 arbitrary-rank setter is retired for official factions, even
 # for a high-ranking actor; command mutations must use V42 with a reason.

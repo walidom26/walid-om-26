@@ -683,6 +683,11 @@ def current_user_account(authorization: Optional[str] = Header(default=None), db
         if int(payload["exp"]) < int(time.time()) or payload.get("kind") != "user": raise ValueError()
         user = db.get(UserAccount, int(payload["sub"]))
         if not user: raise ValueError()
+        # Release the dependency's read transaction before character creation
+        # starts its serialized SQLite writer transaction. The loaded scalar
+        # fields remain available on the detached object.
+        db.expunge(user)
+        db.rollback()
         return user
     except HTTPException:
         raise
@@ -2526,45 +2531,679 @@ async def world_socket(websocket: WebSocket, room: str):
         if removed: await live_world.broadcast_leave(safe_room,account_id)
 
 VEHICLE_CATALOG = {
-    "compact_sedan":{"name":"Wise Sedan","price":18000,"category":"family","seats":5,"max_speed":42,"acceleration":9.5,"fuel_rate":0.70},
-    "economy_hatch":{"name":"Wise Hatch","price":12000,"category":"economy","seats":5,"max_speed":35,"acceleration":8.0,"fuel_rate":0.55},
-    "family_sedan":{"name":"Wise Family","price":24000,"category":"family","seats":5,"max_speed":40,"acceleration":8.5,"fuel_rate":0.75},
-    "sport_coupe":{"name":"Wise Sport","price":68000,"category":"sports","seats":2,"max_speed":62,"acceleration":13.0,"fuel_rate":1.10},
-    "luxury_sedan":{"name":"Wise Executive","price":92000,"category":"luxury","seats":5,"max_speed":55,"acceleration":11.0,"fuel_rate":0.95},
-    "family_suv":{"name":"Wise SUV","price":52000,"category":"suv","seats":7,"max_speed":43,"acceleration":9.0,"fuel_rate":1.00},
-    "offroad_4x4":{"name":"Wise Trail 4x4","price":46000,"category":"offroad","seats":5,"max_speed":38,"acceleration":8.0,"fuel_rate":1.10},
-    "pickup":{"name":"Wise Pickup","price":36000,"category":"pickup","seats":5,"max_speed":38,"acceleration":8.5,"fuel_rate":1.00},
-    "electric_sedan":{"name":"Wise Electric","price":61000,"category":"electric","seats":5,"max_speed":48,"acceleration":12.0,"fuel_rate":0.35},
-    "sport_motorcycle":{"name":"Wise Moto","price":9000,"category":"motorcycle","seats":2,"max_speed":58,"acceleration":14.0,"fuel_rate":0.40},
-    "chopper_motorcycle":{"name":"Wise Chopper","price":18000,"category":"motorcycle","seats":2,"max_speed":44,"acceleration":9.0,"fuel_rate":0.55},
-    "scooter_motorcycle":{"name":"Wise City Scooter","price":4500,"category":"motorcycle","seats":2,"max_speed":28,"acceleration":6.0,"fuel_rate":0.22},
-    "moped_motorcycle":{"name":"Wise Moped","price":6500,"category":"motorcycle","seats":2,"max_speed":32,"acceleration":6.8,"fuel_rate":0.25},
-    "enduro_motorcycle":{"name":"Wise Enduro","price":22000,"category":"motorcycle","seats":2,"max_speed":52,"acceleration":11.0,"fuel_rate":0.48},
-    "luxury_limousine":{"name":"Wise Imperial Limousine","price":280000,"category":"luxury","seats":6,"max_speed":50,"acceleration":8.5,"fuel_rate":1.35},
-    "grand_tourer":{"name":"Wise Grand Tourer","price":145000,"category":"sports","seats":2,"max_speed":68,"acceleration":14.0,"fuel_rate":1.20},
-    "drag_coupe":{"name":"Wise Drag Coupe","price":185000,"category":"sports","seats":2,"max_speed":76,"acceleration":17.0,"fuel_rate":1.55},
-    "track_day_coupe":{"name":"Wise Track Day","price":210000,"category":"sports","seats":2,"max_speed":72,"acceleration":16.0,"fuel_rate":1.45},
-    "rear_engine_sports_coupe":{"name":"Wise Rear Engine GT","price":245000,"category":"sports","seats":2,"max_speed":74,"acceleration":16.5,"fuel_rate":1.50},
-    "hypercar":{"name":"Wise Hyperion X","price":650000,"category":"legendary","seats":2,"max_speed":88,"acceleration":20.0,"fuel_rate":1.85},
-    "spectral_gt_rs":{"name":"Spectral GT RS","price":780000,"category":"legendary","seats":2,"max_speed":88,"acceleration":20.0,"fuel_rate":1.85},
-    "taxi_sedan":{"name":"City Taxi","price":22000,"category":"taxi","seats":5,"max_speed":40,"acceleration":8.5,"fuel_rate":0.75},
-    "delivery_van":{"name":"Delivery Van","price":29000,"category":"delivery","seats":3,"max_speed":34,"acceleration":7.0,"fuel_rate":0.95},
-    "city_bus":{"name":"City Bus","price":90000,"category":"bus","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55},
-    "cargo_truck":{"name":"Cargo Truck","price":110000,"category":"truck","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75},
-    "police_sedan":{"name":"Police Patrol","price":0,"category":"police","faction":"police","seats":5,"max_speed":48,"acceleration":11.0,"fuel_rate":0.9},
-    "police_suv":{"name":"Police SUV","price":0,"category":"police","faction":"police","seats":5,"max_speed":46,"acceleration":10.0,"fuel_rate":1.0},
-    "swat_van":{"name":"SWAT Tactical Van","price":0,"category":"swat","faction":"police","seats":8,"max_speed":39,"acceleration":8.0,"fuel_rate":1.2},
-    "army_transport":{"name":"Army Transport","price":0,"category":"army","faction":"army","seats":12,"max_speed":36,"acceleration":7.0,"fuel_rate":1.4},
-    "army_suv":{"name":"Army SUV","price":0,"category":"army","faction":"army","seats":5,"max_speed":42,"acceleration":9.0,"fuel_rate":1.0},
-    "guard_suv":{"name":"Republican Guard SUV","price":0,"category":"republican_guard","faction":"republican_guard","seats":5,"max_speed":45,"acceleration":10.0,"fuel_rate":1.0},
-    "guard_armored":{"name":"Guard Armored Carrier","price":0,"category":"republican_guard","faction":"republican_guard","seats":8,"max_speed":30,"acceleration":5.0,"fuel_rate":1.8},
-    "ems_van":{"name":"EMS Ambulance","price":0,"category":"ambulance","faction":"ems","seats":4,"max_speed":43,"acceleration":9.0,"fuel_rate":1.0},
-    "fire_engine":{"name":"Fire Engine","price":0,"category":"fire","faction":"ems","seats":6,"max_speed":31,"acceleration":5.5,"fuel_rate":1.7},
-    "mechanic_tow":{"name":"Mechanic Tow Truck","price":0,"category":"mechanic","faction":"mechanic","seats":3,"max_speed":34,"acceleration":6.0,"fuel_rate":1.5},
-    "taxi_minivan":{"name":"City Taxi Van","price":0,"category":"taxi","faction":"taxi","seats":7,"max_speed":38,"acceleration":7.5,"fuel_rate":1.0},
+    "compact_sedan": {
+        "name": "WISE Aster S",
+        "price": 1100000,
+        "category": "family",
+        "seats": 5,
+        "max_speed": 42,
+        "acceleration": 9.5,
+        "fuel_rate": 0.7,
+        "category_ar": "عائلية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متوسط",
+        "top_speed_kmh": 151,
+        "zero_to_100_s": 10.8,
+        "drivetrain": "FWD",
+        "powertrain": "1.6L بنزين",
+        "fuel_consumption_l_100km": 6.8
+    },
+    "economy_hatch": {
+        "name": "WISE Nova 1.4",
+        "price": 550000,
+        "category": "economy",
+        "seats": 5,
+        "max_speed": 35,
+        "acceleration": 8,
+        "fuel_rate": 0.55,
+        "category_ar": "اقتصادية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "أساسي",
+        "top_speed_kmh": 126,
+        "zero_to_100_s": 12.5,
+        "drivetrain": "FWD",
+        "powertrain": "1.2L بنزين",
+        "fuel_consumption_l_100km": 5.2
+    },
+    "family_sedan": {
+        "name": "WISE Meridian",
+        "price": 1500000,
+        "category": "family",
+        "seats": 5,
+        "max_speed": 40,
+        "acceleration": 8.5,
+        "fuel_rate": 0.75,
+        "category_ar": "عائلية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متوسط",
+        "top_speed_kmh": 144,
+        "zero_to_100_s": 10.2,
+        "drivetrain": "FWD",
+        "powertrain": "2.0L بنزين",
+        "fuel_consumption_l_100km": 7.4
+    },
+    "sport_coupe": {
+        "name": "WISE Vortex R",
+        "price": 7500000,
+        "category": "sports",
+        "seats": 2,
+        "max_speed": 62,
+        "acceleration": 13,
+        "fuel_rate": 1.1,
+        "category_ar": "رياضية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "أداء عالٍ",
+        "top_speed_kmh": 223,
+        "zero_to_100_s": 5.8,
+        "drivetrain": "RWD",
+        "powertrain": "3.0L V6 تيربو",
+        "fuel_consumption_l_100km": 10.8
+    },
+    "luxury_sedan": {
+        "name": "WISE Sovereign",
+        "price": 15000000,
+        "category": "luxury",
+        "seats": 5,
+        "max_speed": 55,
+        "acceleration": 11,
+        "fuel_rate": 0.95,
+        "category_ar": "فاخرة",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "فاخر",
+        "top_speed_kmh": 198,
+        "zero_to_100_s": 5.6,
+        "drivetrain": "RWD",
+        "powertrain": "3.0L V6 تيربو",
+        "fuel_consumption_l_100km": 11.2
+    },
+    "family_suv": {
+        "name": "WISE Atlas 7",
+        "price": 3500000,
+        "category": "suv",
+        "seats": 7,
+        "max_speed": 43,
+        "acceleration": 9,
+        "fuel_rate": 1,
+        "category_ar": "دفع رباعي",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متوسط",
+        "top_speed_kmh": 155,
+        "zero_to_100_s": 7.8,
+        "drivetrain": "AWD",
+        "powertrain": "3.0L V6",
+        "fuel_consumption_l_100km": 10.4
+    },
+    "offroad_4x4": {
+        "name": "WISE Nomad 4x4",
+        "price": 6200000,
+        "category": "suv",
+        "seats": 5,
+        "max_speed": 38,
+        "acceleration": 8,
+        "fuel_rate": 1.1,
+        "category_ar": "دفع رباعي",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متوسط",
+        "top_speed_kmh": 137,
+        "zero_to_100_s": 9.5,
+        "drivetrain": "4WD",
+        "powertrain": "2.8L ديزل تيربو",
+        "fuel_consumption_l_100km": 12.6
+    },
+    "pickup": {
+        "name": "WISE Ranger X",
+        "price": 2000000,
+        "category": "pickup",
+        "seats": 5,
+        "max_speed": 38,
+        "acceleration": 8.5,
+        "fuel_rate": 1,
+        "category_ar": "بيك أب",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متوسط",
+        "top_speed_kmh": 137,
+        "zero_to_100_s": 8.8,
+        "drivetrain": "4WD",
+        "powertrain": "3.0L ديزل",
+        "fuel_consumption_l_100km": 10.2
+    },
+    "electric_sedan": {
+        "name": "WISE Eon GT",
+        "price": 6500000,
+        "category": "electric",
+        "seats": 5,
+        "max_speed": 48,
+        "acceleration": 12,
+        "fuel_rate": 0.35,
+        "category_ar": "كهربائية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "مميز",
+        "top_speed_kmh": 173,
+        "zero_to_100_s": 5.9,
+        "drivetrain": "RWD",
+        "powertrain": "محرك كهربائي مزدوج",
+        "energy_consumption_kwh_100km": 18.5,
+        "range_km": 430
+    },
+    "sport_motorcycle": {
+        "name": "WISE Raptor 600",
+        "price": 600000,
+        "category": "motorcycle",
+        "seats": 2,
+        "max_speed": 58,
+        "acceleration": 14,
+        "fuel_rate": 0.4,
+        "category_ar": "دراجات نارية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متنوع",
+        "top_speed_kmh": 209,
+        "zero_to_100_s": 4.1,
+        "drivetrain": "Chain drive",
+        "powertrain": "600cc",
+        "fuel_consumption_l_100km": 5.8
+    },
+    "chopper_motorcycle": {
+        "name": "WISE Heritage 900",
+        "price": 950000,
+        "category": "motorcycle",
+        "seats": 2,
+        "max_speed": 44,
+        "acceleration": 9,
+        "fuel_rate": 0.55,
+        "category_ar": "دراجات نارية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متنوع",
+        "top_speed_kmh": 158,
+        "zero_to_100_s": 6.8,
+        "drivetrain": "Chain drive",
+        "powertrain": "900cc V-Twin",
+        "fuel_consumption_l_100km": 6.2
+    },
+    "scooter_motorcycle": {
+        "name": "WISE Metro 125",
+        "price": 200000,
+        "category": "motorcycle",
+        "seats": 2,
+        "max_speed": 28,
+        "acceleration": 6,
+        "fuel_rate": 0.22,
+        "category_ar": "دراجات نارية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متنوع",
+        "top_speed_kmh": 101,
+        "zero_to_100_s": 12,
+        "drivetrain": "Chain drive",
+        "powertrain": "125cc",
+        "fuel_consumption_l_100km": 2.4
+    },
+    "moped_motorcycle": {
+        "name": "WISE Sprint 50",
+        "price": 250000,
+        "category": "motorcycle",
+        "seats": 2,
+        "max_speed": 32,
+        "acceleration": 6.8,
+        "fuel_rate": 0.25,
+        "category_ar": "دراجات نارية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متنوع",
+        "top_speed_kmh": 115,
+        "zero_to_100_s": 15,
+        "drivetrain": "Chain drive",
+        "powertrain": "50cc",
+        "fuel_consumption_l_100km": 2
+    },
+    "enduro_motorcycle": {
+        "name": "WISE Terra 450",
+        "price": 1500000,
+        "category": "motorcycle",
+        "seats": 2,
+        "max_speed": 52,
+        "acceleration": 11,
+        "fuel_rate": 0.48,
+        "category_ar": "دراجات نارية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متنوع",
+        "top_speed_kmh": 187,
+        "zero_to_100_s": 5.2,
+        "drivetrain": "Chain drive",
+        "powertrain": "450cc",
+        "fuel_consumption_l_100km": 4.8
+    },
+    "luxury_limousine": {
+        "name": "WISE Imperial L",
+        "price": 28000000,
+        "category": "luxury",
+        "seats": 6,
+        "max_speed": 50,
+        "acceleration": 8.5,
+        "fuel_rate": 1.35,
+        "category_ar": "فاخرة",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "فاخر",
+        "top_speed_kmh": 180,
+        "zero_to_100_s": 6.2,
+        "drivetrain": "RWD",
+        "powertrain": "4.0L V8",
+        "fuel_consumption_l_100km": 14.8
+    },
+    "grand_tourer": {
+        "name": "WISE Grand Tourer GT",
+        "price": 10000000,
+        "category": "sports",
+        "seats": 2,
+        "max_speed": 68,
+        "acceleration": 14,
+        "fuel_rate": 1.2,
+        "category_ar": "رياضية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "أداء عالٍ",
+        "top_speed_kmh": 245,
+        "zero_to_100_s": 4.2,
+        "drivetrain": "RWD",
+        "powertrain": "4.0L V8 تيربو",
+        "fuel_consumption_l_100km": 12.5
+    },
+    "drag_coupe": {
+        "name": "WISE Vortex Drag",
+        "price": 18000000,
+        "category": "sports",
+        "seats": 2,
+        "max_speed": 76,
+        "acceleration": 17,
+        "fuel_rate": 1.55,
+        "category_ar": "رياضية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "أداء عالٍ",
+        "top_speed_kmh": 274,
+        "zero_to_100_s": 3.1,
+        "drivetrain": "RWD",
+        "powertrain": "6.2L V8 سوبرتشارج",
+        "fuel_consumption_l_100km": 19.5
+    },
+    "track_day_coupe": {
+        "name": "WISE Apex RS",
+        "price": 20000000,
+        "category": "sports",
+        "seats": 2,
+        "max_speed": 72,
+        "acceleration": 16,
+        "fuel_rate": 1.45,
+        "category_ar": "رياضية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "أداء عالٍ",
+        "top_speed_kmh": 259,
+        "zero_to_100_s": 3.4,
+        "drivetrain": "RWD",
+        "powertrain": "4.0L Flat-6",
+        "fuel_consumption_l_100km": 16.8
+    },
+    "rear_engine_sports_coupe": {
+        "name": "WISE Veloce R",
+        "price": 22000000,
+        "category": "sports",
+        "seats": 2,
+        "max_speed": 74,
+        "acceleration": 16.5,
+        "fuel_rate": 1.5,
+        "category_ar": "رياضية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "أداء عالٍ",
+        "top_speed_kmh": 266,
+        "zero_to_100_s": 3,
+        "drivetrain": "RWD",
+        "powertrain": "3.8L Flat-6 تيربو",
+        "fuel_consumption_l_100km": 14.5
+    },
+    "hypercar": {
+        "name": "WISE Hyperion X",
+        "price": 65000000,
+        "category": "legendary",
+        "seats": 2,
+        "max_speed": 88,
+        "acceleration": 20,
+        "fuel_rate": 1.85,
+        "category_ar": "أسطورية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "نادر",
+        "top_speed_kmh": 317,
+        "zero_to_100_s": 2.5,
+        "drivetrain": "AWD",
+        "powertrain": "6.5L V12 هايبرد",
+        "fuel_consumption_l_100km": 22
+    },
+    "spectral_gt_rs": {
+        "name": "Spectral GT RS",
+        "price": 0,
+        "gold_price": 2500,
+        "gold_only": True,
+        "category": "legendary",
+        "seats": 2,
+        "max_speed": 88,
+        "acceleration": 20,
+        "fuel_rate": 1.85,
+        "category_ar": "أسطورية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "نادر",
+        "top_speed_kmh": 317,
+        "zero_to_100_s": 2.4,
+        "drivetrain": "AWD",
+        "powertrain": "5.2L V10 هايبرد",
+        "fuel_consumption_l_100km": 21
+    },
+    "taxi_sedan": {
+        "name": "WISE CityCab",
+        "price": 0,
+        "category": "taxi",
+        "faction": "taxi",
+        "job_only": True,
+        "job_id": "taxi_driver",
+        "seats": 5,
+        "max_speed": 40,
+        "acceleration": 8.5,
+        "fuel_rate": 0.75,
+        "category_ar": "أجرة",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "مهني",
+        "top_speed_kmh": 144,
+        "zero_to_100_s": 10.5,
+        "drivetrain": "FWD",
+        "powertrain": "1.8L بنزين",
+        "fuel_consumption_l_100km": 7.8
+    },
+    "delivery_van": {
+        "name": "WISE Cargo Van",
+        "price": 0,
+        "category": "delivery",
+        "mission_only": True,
+        "seats": 3,
+        "max_speed": 34,
+        "acceleration": 7,
+        "fuel_rate": 0.95,
+        "category_ar": "توصيل",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "مهني",
+        "top_speed_kmh": 122,
+        "zero_to_100_s": 12.8,
+        "drivetrain": "FWD",
+        "powertrain": "2.2L ديزل",
+        "fuel_consumption_l_100km": 9.2
+    },
+    "city_bus": {
+        "name": "WISE Transit 28",
+        "price": 0,
+        "category": "bus",
+        "mission_only": True,
+        "seats": 28,
+        "max_speed": 28,
+        "acceleration": 5.5,
+        "fuel_rate": 1.55,
+        "category_ar": "حافلات",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "مهني",
+        "top_speed_kmh": 101,
+        "zero_to_100_s": 18,
+        "drivetrain": "RWD",
+        "powertrain": "7.7L ديزل",
+        "fuel_consumption_l_100km": 28
+    },
+    "cargo_truck": {
+        "name": "WISE Hauler 18T",
+        "price": 0,
+        "category": "truck",
+        "mission_only": True,
+        "mission_type": "freight_transport",
+        "seats": 3,
+        "max_speed": 32,
+        "acceleration": 5,
+        "fuel_rate": 1.75,
+        "category_ar": "شاحنات",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "مهني",
+        "top_speed_kmh": 115,
+        "zero_to_100_s": 16.5,
+        "drivetrain": "RWD",
+        "powertrain": "10.8L ديزل",
+        "fuel_consumption_l_100km": 32
+    },
+    "police_sedan": {
+        "name": "Police Patrol",
+        "price": 0,
+        "category": "police",
+        "faction": "police",
+        "seats": 5,
+        "max_speed": 48,
+        "acceleration": 11,
+        "fuel_rate": 0.9,
+        "category_ar": "شرطة",
+        "top_speed_kmh": 173,
+        "drivetrain": "4WD",
+        "powertrain": "محرك خدمة"
+    },
+    "police_suv": {
+        "name": "Police SUV",
+        "price": 0,
+        "category": "police",
+        "faction": "police",
+        "seats": 5,
+        "max_speed": 46,
+        "acceleration": 10,
+        "fuel_rate": 1,
+        "category_ar": "شرطة",
+        "top_speed_kmh": 166,
+        "drivetrain": "4WD",
+        "powertrain": "محرك خدمة"
+    },
+    "swat_van": {
+        "name": "SWAT Tactical Van",
+        "price": 0,
+        "category": "swat",
+        "faction": "police",
+        "seats": 8,
+        "max_speed": 39,
+        "acceleration": 8,
+        "fuel_rate": 1.2,
+        "category_ar": "قوات خاصة",
+        "top_speed_kmh": 140,
+        "drivetrain": "4WD",
+        "powertrain": "محرك خدمة"
+    },
+    "army_transport": {
+        "name": "Army Transport",
+        "price": 0,
+        "category": "army",
+        "faction": "army",
+        "seats": 12,
+        "max_speed": 36,
+        "acceleration": 7,
+        "fuel_rate": 1.4,
+        "category_ar": "الجيش",
+        "top_speed_kmh": 130,
+        "drivetrain": "4WD",
+        "powertrain": "محرك خدمة"
+    },
+    "army_suv": {
+        "name": "Army SUV",
+        "price": 0,
+        "category": "army",
+        "faction": "army",
+        "seats": 5,
+        "max_speed": 42,
+        "acceleration": 9,
+        "fuel_rate": 1,
+        "category_ar": "الجيش",
+        "top_speed_kmh": 151,
+        "drivetrain": "4WD",
+        "powertrain": "محرك خدمة"
+    },
+    "guard_suv": {
+        "name": "Republican Guard SUV",
+        "price": 0,
+        "category": "republican_guard",
+        "faction": "republican_guard",
+        "seats": 5,
+        "max_speed": 45,
+        "acceleration": 10,
+        "fuel_rate": 1,
+        "category_ar": "الحرس الجمهوري",
+        "top_speed_kmh": 162,
+        "drivetrain": "4WD",
+        "powertrain": "محرك خدمة"
+    },
+    "guard_armored": {
+        "name": "Guard Armored Carrier",
+        "price": 0,
+        "category": "republican_guard",
+        "faction": "republican_guard",
+        "seats": 8,
+        "max_speed": 30,
+        "acceleration": 5,
+        "fuel_rate": 1.8,
+        "category_ar": "الحرس الجمهوري",
+        "top_speed_kmh": 108,
+        "drivetrain": "4WD",
+        "powertrain": "محرك خدمة"
+    },
+    "ems_van": {
+        "name": "EMS Ambulance",
+        "price": 0,
+        "category": "ambulance",
+        "faction": "ems",
+        "seats": 4,
+        "max_speed": 43,
+        "acceleration": 9,
+        "fuel_rate": 1,
+        "category_ar": "إسعاف",
+        "top_speed_kmh": 155,
+        "drivetrain": "4WD",
+        "powertrain": "محرك خدمة"
+    },
+    "fire_engine": {
+        "name": "Fire Engine",
+        "price": 0,
+        "category": "fire",
+        "faction": "ems",
+        "seats": 6,
+        "max_speed": 31,
+        "acceleration": 5.5,
+        "fuel_rate": 1.7,
+        "category_ar": "إطفاء",
+        "top_speed_kmh": 112,
+        "drivetrain": "4WD",
+        "powertrain": "محرك خدمة"
+    },
+    "mechanic_tow": {
+        "name": "Mechanic Tow Truck",
+        "price": 0,
+        "category": "mechanic",
+        "faction": "mechanic",
+        "seats": 3,
+        "max_speed": 34,
+        "acceleration": 6,
+        "fuel_rate": 1.5,
+        "category_ar": "خدمات الصيانة",
+        "top_speed_kmh": 122,
+        "drivetrain": "4WD",
+        "powertrain": "محرك خدمة"
+    },
+    "taxi_minivan": {
+        "name": "City Taxi Van",
+        "price": 0,
+        "category": "taxi",
+        "faction": "taxi",
+        "job_only": True,
+        "job_id": "taxi_driver",
+        "seats": 7,
+        "max_speed": 38,
+        "acceleration": 7.5,
+        "fuel_rate": 1,
+        "category_ar": "أجرة",
+        "top_speed_kmh": 137,
+        "drivetrain": "FWD",
+        "powertrain": "محرك خدمة"
+    },
+    "muscle_coupe": {
+        "name": "WISE Titan V8",
+        "price": 12000000,
+        "category": "sports",
+        "seats": 2,
+        "max_speed": 66,
+        "acceleration": 14.5,
+        "fuel_rate": 1.55,
+        "category_ar": "رياضية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "أداء عالٍ",
+        "top_speed_kmh": 238,
+        "zero_to_100_s": 4.5,
+        "drivetrain": "RWD",
+        "powertrain": "5.0L V8",
+        "fuel_consumption_l_100km": 14.5
+    },
+    "police_interceptor": {
+        "name": "Police Pursuit Interceptor",
+        "price": 0,
+        "category": "police",
+        "faction": "police",
+        "seats": 2,
+        "max_speed": 72,
+        "acceleration": 15,
+        "fuel_rate": 1.55,
+        "category_ar": "شرطة",
+        "top_speed_kmh": 259,
+        "drivetrain": "RWD",
+        "powertrain": "5.0L V8 Police"
+    },
+    "police_traffic_bike": {
+        "name": "Police Traffic Motorcycle",
+        "price": 0,
+        "category": "police",
+        "faction": "police",
+        "seats": 2,
+        "max_speed": 55,
+        "acceleration": 12.5,
+        "fuel_rate": 0.55,
+        "category_ar": "شرطة",
+        "top_speed_kmh": 198,
+        "drivetrain": "Chain drive",
+        "powertrain": "1000cc Police"
+    },
+    "pocket_rocket_hatch": {
+        "name": "WISE Pulse GT",
+        "price": 8500000,
+        "category": "sports",
+        "seats": 5,
+        "max_speed": 59,
+        "acceleration": 12,
+        "fuel_rate": 0.95,
+        "category_ar": "رياضية",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "أداء عالٍ",
+        "top_speed_kmh": 212,
+        "zero_to_100_s": 6.5,
+        "drivetrain": "FWD",
+        "powertrain": "2.0L Turbo",
+        "fuel_consumption_l_100km": 7.9
+    },
+    "compact_crossover": {
+        "name": "WISE Vista Cross",
+        "price": 4800000,
+        "category": "suv",
+        "seats": 5,
+        "max_speed": 50,
+        "acceleration": 9,
+        "fuel_rate": 0.78,
+        "category_ar": "دفع رباعي",
+        "manufacturer": "WISE Automotive",
+        "tier_ar": "متوسط",
+        "top_speed_kmh": 180,
+        "zero_to_100_s": 8.6,
+        "drivetrain": "AWD",
+        "powertrain": "1.8L Turbo",
+        "fuel_consumption_l_100km": 7.4
+    }
 }
 FACTION_FLEET = {
-    "police":["police_sedan","police_suv","swat_van"],
+    "police":["police_sedan","police_suv","police_interceptor","police_traffic_bike","swat_van"],
     "army":["army_transport","army_suv"],
     "republican_guard":["guard_suv","guard_armored"],
     "ems":["ems_van","fire_engine"],
@@ -2723,27 +3362,54 @@ def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account)
 
 @app.get("/vehicles/catalog")
 def vehicle_catalog():
-    return [{"id":key,**value,"available_to_players":value["price"] > 0} for key,value in VEHICLE_CATALOG.items()]
+    showroom_order = {
+        "economy": (0, 0), "family": (0, 1), "suv": (0, 2), "pickup": (0, 3),
+        "electric": (0, 4), "luxury": (1, 0), "motorcycle": (2, 0),
+        "sports": (3, 0), "legendary": (4, 0), "elite_royal": (5, 0),
+    }
+    ordered = sorted(
+        VEHICLE_CATALOG.items(),
+        key=lambda pair: (
+            showroom_order.get(pair[1].get("category", ""), (6, 0)),
+            int(pair[1].get("price", 0)),
+            pair[1].get("name", pair[0]),
+        ),
+    )
+    return [{
+        "id": key, **value,
+        "available_to_players": (value.get("price", 0) > 0 or value.get("gold_price", 0) > 0)
+            and not value.get("faction") and not value.get("job_only")
+            and not value.get("mission_only") and not value.get("faction_only")
+            and value.get("category") not in {"taxi", "truck", "bus", "delivery", "commercial", "heavy", "police", "swat", "ambulance", "army", "republican_guard", "mechanic", "fire"}
+    } for key, value in ordered]
 
 @app.get("/vehicles/showrooms")
 def vehicle_showrooms():
-    """Return civilian vehicle inventory grouped by the public showroom locations."""
+    """Return only civilian, purchasable showroom stock; all service fleets stay outside."""
     civilian = [
         {"id": key, **value}
         for key, value in VEHICLE_CATALOG.items()
-        if value.get("price", 0) > 0 and not value.get("faction")
+        if (value.get("price", 0) > 0 or value.get("gold_price", 0) > 0)
+        and not value.get("faction") and not value.get("job_only")
+        and not value.get("mission_only") and not value.get("faction_only")
+        and value.get("category") not in {"taxi", "truck", "bus", "delivery", "commercial", "heavy", "police", "swat", "ambulance", "army", "republican_guard", "mechanic", "fire"}
     ]
-    # Keep each advertised dealership separate. In particular, sports and
-    # legendary vehicles must never silently fall into the standard showroom.
     groups = {
-        "standard": [v for v in civilian if v["category"] not in {"luxury", "sports", "motorcycle", "legendary"}],
+        "standard": [v for v in civilian if v["category"] in {"economy", "family", "suv", "pickup", "electric"}],
         "luxury": [v for v in civilian if v["category"] == "luxury"],
-        "sports": [v for v in civilian if v["category"] == "sports"],
         "motorcycles": [v for v in civilian if v["category"] == "motorcycle"],
+        "sports": [v for v in civilian if v["category"] == "sports"],
         "legendary": [v for v in civilian if v["category"] == "legendary"],
+        "elite_royal": [v for v in civilian if v["category"] == "elite_royal"],
     }
+    category_order = {"economy": 0, "family": 1, "suv": 2, "pickup": 3, "electric": 4, "luxury": 5, "motorcycle": 6, "sports": 7, "legendary": 8, "elite_royal": 9}
     return [
-        {"id": showroom_id, "vehicles": vehicles}
+        {"id": showroom_id, "vehicles": sorted(vehicles, key=lambda vehicle: (
+            category_order.get(vehicle.get("category", ""), 99),
+            int(vehicle.get("price", 0)),
+            int(vehicle.get("gold_price", 0)),
+            vehicle.get("name", vehicle["id"]),
+        ))}
         for showroom_id, vehicles in groups.items()
     ]
 
@@ -2753,7 +3419,7 @@ def buy_vehicle(data: PurchaseIn, account: Account = Depends(current_account), d
     if data.item_id not in VEHICLE_CATALOG: raise HTTPException(404, "Vehicle not found")
     item = VEHICLE_CATALOG[data.item_id]
     name, price = item["name"], item["price"]
-    if price <= 0: raise HTTPException(403, "Faction vehicle is not sold to civilians")
+    if price <= 0 or item.get("faction") or item.get("job_only") or item.get("mission_only") or item.get("faction_only") or item.get("category") in {"taxi", "truck", "bus", "delivery", "commercial", "heavy", "police", "swat", "ambulance", "army", "republican_guard", "mechanic", "fire"}: raise HTTPException(403, "Vehicle is not available for civilian purchase")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
     profile.bank -= price
@@ -4785,7 +5451,8 @@ def faction_vehicle_garage(account:Account=Depends(current_account),db:Session=D
     if not models: raise HTTPException(403,"This faction has no vehicle garage")
     if member.faction_id=="police":
         models=[m for m in models if not m.startswith("swat_")]
-        if member.rank<2: models=[m for m in models if m not in ("police_interceptor","police_traffic_bike")]
+        if member.rank<9: models=[m for m in models if m!="police_interceptor"]
+        if member.rank<5: models=[m for m in models if m!="police_traffic_bike"]
     if member.faction_id=="republican_guard":
         if member.rank<2: models=[m for m in models if m not in ("guard_suv","guard_motorcade")]
         if member.rank<11: models=[m for m in models if m!="guard_armored"]
@@ -4806,6 +5473,10 @@ def dispatch_faction_vehicle(data:FactionVehicleDispatchIn,account:Account=Depen
     if member.faction_id=="army" and data.model_id=="army_supply_truck":
         permit=db.scalar(select(FactionVehiclePermit).where(FactionVehiclePermit.account_id==account.id,FactionVehiclePermit.active==True,FactionVehiclePermit.vehicle_class=="transport",or_(FactionVehiclePermit.expires_at==0,FactionVehiclePermit.expires_at>int(time.time()))))
         if not permit: raise HTTPException(403,"Army transport vehicle requires an active permit")
+    if member.faction_id=="police" and data.model_id=="police_interceptor" and member.rank<9:
+        raise HTTPException(403,"Police interceptor requires rank 9 or higher")
+    if member.faction_id=="police" and data.model_id=="police_traffic_bike" and member.rank<5:
+        raise HTTPException(403,"Police traffic motorcycle requires rank 5 or higher")
     if member.faction_id=="police" and data.model_id=="police_traffic_bike":
         unit=db.get(FactionMemberUnit,account.id)
         if not unit or unit.unit_id!="traffic": raise HTTPException(403,"Traffic unit required")
@@ -6699,7 +7370,7 @@ from app.v52_racing import register_v52
 register_v52(app, {"Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
                    "WalletTransaction": WalletTransaction, "OwnedVehicle": OwnedVehicle,
                    "PlayerState": PlayerState, "current_account": current_account,
-                   "admin_account": admin_account, "db_dep": db_dep})
+                   "admin_account": admin_account, "db_dep": db_dep, "vehicle_catalog": VEHICLE_CATALOG})
 
 
 # V64 persistent progression: created after all legacy models are registered.

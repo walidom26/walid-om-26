@@ -10,9 +10,9 @@ class VehicleAssetTests(unittest.TestCase):
     def setUpClass(cls):
         cls.manifest=json.loads((ROOT/'assets/models/vehicles/vehicle_asset_manifest.json').read_text())
         cls.records=cls.manifest['vehicles']
-    def test_exactly_36_models(self):
-        self.assertEqual(self.manifest['count'],36)
-        self.assertEqual(len(self.records),36)
+    def test_exactly_41_models(self):
+        self.assertEqual(self.manifest['count'],41)
+        self.assertEqual(len(self.records),41)
     def test_unique_ids_and_paths(self):
         ids=[r['id'] for r in self.records]
         paths=[r['path'] for r in self.records]
@@ -31,7 +31,7 @@ class VehicleAssetTests(unittest.TestCase):
         dims=[tuple(round(float(v),2) for v in rec[i]['dimensions_m']) for i in ids]
         self.assertGreaterEqual(len(set(dims)),5)
     def test_faction_fleet_assets_exist(self):
-        faction_ids={'police_sedan','police_suv','swat_van','army_transport','army_suv','guard_suv','guard_armored','ems_van','fire_engine','mechanic_tow','taxi_minivan'}
+        faction_ids={'police_sedan','police_suv','swat_van','army_transport','army_suv','guard_suv','guard_armored','ems_van','fire_engine','mechanic_tow','taxi_minivan','police_interceptor','police_traffic_bike'}
         found={r['id'] for r in self.records}
         self.assertTrue(faction_ids.issubset(found))
     def test_original_and_attributed_asset_licenses_are_documented(self):
@@ -90,6 +90,11 @@ class VehicleAssetTests(unittest.TestCase):
             'rear_engine_sports_coupe': 'user_rear_engine_sports_coupe',
             'hypercar': 'user_hypercar',
             'spectral_gt_rs': 'user_spectral_gt_rs',
+            'muscle_coupe': 'user_muscle_coupe',
+            'pocket_rocket_hatch': 'user_pocket_rocket_hatch',
+            'compact_crossover': 'user_compact_crossover',
+            'police_interceptor': 'user_pursuit_coupe',
+            'police_traffic_bike': 'user_police_motorcycle',
         }.items():
             self.assertIn(f'"{model_id}": "{asset_id}"', source)
         self.assertIn('func _resolve_user_pack_path(asset_id: String)', source)
@@ -108,7 +113,7 @@ class VehicleAssetTests(unittest.TestCase):
                  'user_chopper','user_scooter','user_moped','user_enduro_motorcycle',
                  'user_luxury_limousine','user_grand_tourer','user_drag_coupe',
                  'user_track_day_coupe','user_rear_engine_sports_coupe','user_hypercar',
-                 'user_spectral_gt_rs']
+                 'user_spectral_gt_rs','user_muscle_coupe','user_pursuit_coupe','user_police_motorcycle','user_pocket_rocket_hatch','user_compact_crossover']
         hashes=[]
         for asset_id in aliases:
             self.assertIn(asset_id,records)

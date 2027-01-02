@@ -59,7 +59,19 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         self.assertIn('"sports"', DEALERSHIP)
         self.assertIn('"legendary"', DEALERSHIP)
         self.assertIn('"commercial"', DEALERSHIP)
-        self.assertIn('category in ["truck", "bus", "delivery", "commercial", "heavy"]', DEALERSHIP)
+        import re
+        category_filter = re.search(
+            r'return price > 0 and not \(category in \[(.*?)\]\)',
+            DEALERSHIP,
+            re.S,
+        )
+        self.assertIsNotNone(category_filter, "regular showroom must explicitly exclude restricted fleet categories")
+        excluded_categories = set(re.findall(r'"([^"]+)"', category_filter.group(1)))
+        self.assertTrue(
+            {"taxi", "truck", "bus", "delivery", "commercial", "heavy",
+             "police", "swat", "ambulance", "army", "republican_guard",
+             "mechanic", "fire"} <= excluded_categories
+        )
         self.assertIn("Used vehicles are deliberately excluded", DEALERSHIP)
         self.assertIn('item.get("category", "")', DEALERSHIP)
         self.assertNotIn('item.get("dealership_id"', DEALERSHIP)
@@ -68,7 +80,10 @@ class VehicleLifestyleUiTests(unittest.TestCase):
         dealership_block = DEALERSHIP.split("var _catalog", 1)[0]
         self.assertEqual(dealership_block.count('{"id":'), 6)
         self.assertIn('"label":"الاقتصادي والعائلي"', dealership_block)
-        self.assertIn('"id":"commercial"', dealership_block)
+        for dealer_id in ("regular", "luxury", "motorcycles", "sports", "legendary", "elite_royal"):
+            self.assertIn(f'"id":"{dealer_id}"', dealership_block)
+        self.assertNotIn('"id":"commercial"', dealership_block)
+        self.assertIn('"commercial"', DEALERSHIP)
         self.assertIn("sold player-to-player", DEALERSHIP)
 
     def test_garage_vehicle_selection_uses_explicit_variant_type(self):

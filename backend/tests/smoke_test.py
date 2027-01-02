@@ -79,6 +79,7 @@ with SessionLocal() as db:
         police_member.on_duty = True
     profile = db.scalar(select(Profile).where(Profile.account_id == player_id))
     profile.faction = "police"
+    profile.bank = max(int(profile.bank or 0), 5_000_000)
     db.commit()
 assert client.get('/shop/catalog').status_code == 200
 assert client.post('/shop/buy', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"water"}).status_code == 200
