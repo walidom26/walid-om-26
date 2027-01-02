@@ -7,7 +7,7 @@ def test_heavy_civilian_vehicles_are_not_offered_or_purchasable():
     backend = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
     assert 'key not in {"city_bus", "cargo_truck"}' in backend
     assert 'item.get("category") in {"bus", "truck"}' in backend
-    assert 'Buses and cargo trucks are reserved for active job dispatch' in backend
+    assert "مخصصة لورديات العمل فقط" in backend
 
 
 def test_heavy_vehicles_require_an_active_server_job_to_enter():
