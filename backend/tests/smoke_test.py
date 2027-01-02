@@ -301,7 +301,8 @@ with SessionLocal() as db:
 vehicle_headers = {"Authorization":"Bearer "+player_token}
 assert client.patch(f'/vehicles/{fresh_vehicle_id}/garage?stored=false', headers=vehicle_headers).status_code == 409
 assert client.patch(f'/vehicles/{fresh_vehicle_id}/garage?stored=true', headers=vehicle_headers).status_code == 409
-assert client.post(f'/vehicles/{fresh_vehicle_id}/spawn', headers=vehicle_headers).status_code == 403
+unlicensed_spawn = client.post(f'/vehicles/{fresh_vehicle_id}/spawn', headers=vehicle_headers)
+assert unlicensed_spawn.status_code == 403, (unlicensed_spawn.status_code, unlicensed_spawn.text)
 with SessionLocal() as db:
     db.add(_v100_civic["CivicLicense"](account_id=player_id, license_type="driving",
         issued_at=int(time.time()), training_session_id=0))

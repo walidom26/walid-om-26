@@ -144,15 +144,18 @@ func open_dealership(dealer_id: String) -> void:
         _render_catalog()
 
 func _belongs_to_dealership(item: Dictionary) -> bool:
-    var category := str(item.get("category", "")).strip_edges().to_lower()
+    var category := str(item.get("category", item.get("class", ""))).strip_edges().to_lower()
     var price := int(item.get("price", 0))
+    if bool(item.get("mission_only", false)) or str(item.get("access_mode", "")) == "mission_only":
+        return false
     match _active_dealership:
         "regular":
             # Economy and family vehicles share one civilian showroom.
             # Used vehicles are deliberately excluded: they are sold player-to-player.
             return price > 0 and not (category in ["luxury", "sports", "motorcycle", "legendary", "truck", "bus", "delivery", "commercial", "heavy"])
         "commercial":
-            return price > 0 and category in ["truck", "bus", "delivery", "commercial", "heavy"]
+            # Heavy transport is assigned through server-verified job contracts, never sold here.
+            return price > 0 and category in ["delivery", "commercial"]
         "luxury":
             return category == "luxury" and price > 0
         "motorcycles":

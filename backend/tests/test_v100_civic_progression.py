@@ -55,8 +55,8 @@ def set_live_pose(account_id: int, x: float, z: float, server_id: str = "main"):
     now = time.monotonic()
     state = {"x": float(x), "y": 0.15, "z": float(z), "heading": 0.0}
     entry = {
-        "ws": websocket, "state": state, "last_pose_at": now,
-        "last_seq": 1, "visible_players": set(),
+        "ws": websocket, "state": state, "last_pose_at": 0.0,
+        "last_input_at": now, "last_seq": 1, "visible_players": set(),
     }
     live_world.rooms.setdefault(room, {})[account_id] = entry
     live_world.by_account[account_id] = (room, websocket)
@@ -96,7 +96,8 @@ def test_identity_card_is_level_five_permanent_and_one_time():
 
 
 def test_driving_school_issues_permanent_licence_only_after_six_server_checkpoints():
-    account_id, headers = player("Driver", level=5, position=(-675.0, 0.15, -820.0))
+    # Deliberately stale saved position: the lesson car must use the current live pose.
+    account_id, headers = player("Driver", level=5, position=(1800.0, 0.15, 1800.0))
     issued = issue_identity(account_id, headers, "Driver")
     assert issued.status_code == 200, issued.text
     set_live_pose(account_id, -675.0, -820.0)
@@ -107,6 +108,10 @@ def test_driving_school_issues_permanent_licence_only_after_six_server_checkpoin
     session_id = int(payload["session_id"])
     vehicle_id = int(payload["vehicle"]["id"])
     assert len(payload["steps"]) == 6
+    lesson_position = payload["vehicle"]["position"]
+    assert abs(float(lesson_position["x"]) - (-672.0)) < 0.1, lesson_position
+    assert abs(float(lesson_position["z"]) - (-820.0)) < 0.1, lesson_position
+    assert abs(float(lesson_position["y"]) - 0.55) < 0.1, lesson_position
 
     for index, checkpoint in enumerate(DRIVING_STEPS):
         with SessionLocal() as db:
@@ -265,20 +270,59 @@ def test_mission_level_up_pays_unique_cash_gift_and_tracks_new_level():
     assert any(item["level"] == 2 for item in dashboard.json()["level_rewards"])
 
 
-def test_vehicle_spawn_is_denied_without_permanent_driving_licence():
-    account_id, headers = player("Unlicensed", level=7)
+def test_motorcycle_can_be_spawned_and_driven_without_a_driving_licence():
+    account_id, headers = player("UnlicensedMoto", level=7)
     with SessionLocal() as db:
-        vehicle = OwnedVehicle(
-            owner_account_id=account_id, model_id="compact_sedan", display_name="Test Sedan",
-            plate=f"UT{account_id}", color="#20252b", health=1000, fuel=100.0,
+        motorcycle = OwnedVehicle(
+            owner_account_id=account_id, model_id="sport_motorcycle", display_name="Test Motorcycle",
+            plate=f"UM{account_id}", color="#20252b", health=1000, fuel=100.0,
             odometer=0.0, stored=True, locked=True,
         )
-        db.add(vehicle)
+        db.add(motorcycle)
         db.commit()
-        vehicle_id = int(vehicle.id)
+        vehicle_id = int(motorcycle.id)
+        assert db.scalar(select(CivicLicense.id).where(
+            CivicLicense.account_id == account_id, CivicLicense.license_type == "driving"
+        )) is None
+
+    spawned = client.post(f"/vehicles/{vehicle_id}/spawn", headers=headers, json={})
+    assert spawned.status_code == 200, spawned.text
+    lease = spawned.json()["lease_token"]
+    position = spawned.json()["vehicle"]["position"]
+    moved = client.post(f"/vehicles/{vehicle_id}/state", headers=headers, json={
+        "lease_token": lease, "x": position["x"] + 1.0, "y": position["y"],
+        "z": position["z"], "heading": 0.0, "speed": 0.0,
+    })
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["odometer"] >= 1.0
+
+
+def test_personal_car_requires_a_driving_licence():
+    account_id, headers = player("UnlicensedCar", level=7)
+    with SessionLocal() as db:
+        car = OwnedVehicle(
+            owner_account_id=account_id, model_id="compact_sedan", display_name="Test Sedan",
+            plate=f"UC{account_id}", color="#20252b", health=1000, fuel=100.0,
+            odometer=0.0, stored=True, locked=True,
+        )
+        db.add(car)
+        db.commit()
+        vehicle_id = int(car.id)
+        assert db.scalar(select(CivicLicense.id).where(
+            CivicLicense.account_id == account_id, CivicLicense.license_type == "driving"
+        )) is None
 
     denied = client.post(f"/vehicles/{vehicle_id}/spawn", headers=headers, json={})
     assert denied.status_code == 403, denied.text
+
+    with SessionLocal() as db:
+        db.add(CivicLicense(
+            account_id=account_id, license_type="driving",
+            issued_at=int(time.time()), training_session_id=0,
+        ))
+        db.commit()
+    allowed = client.post(f"/vehicles/{vehicle_id}/spawn", headers=headers, json={})
+    assert allowed.status_code == 200, allowed.text
 
 
 def test_faction_armory_refuses_weapon_collection_without_weapon_permit():

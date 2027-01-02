@@ -174,7 +174,15 @@ class CityVenueTests(unittest.TestCase):
         dashboard = (ROOT / "scripts/systems/vehicle_dealership_dashboard.gd").read_text(encoding="utf-8")
         self.assertIn("func open_dealership(dealer_id: String) -> void:", dashboard)
         self.assertIn('"Commercial Dealership"', self.main)
-        self.assertIn('return ["delivery_van","city_bus","cargo_truck"]', self.main)
+        self.assertIn('return ["delivery_van"]', self.main)
+        commercial_venue = next(v for v in self.catalog["venues"] if v["id"] == "commercial_dealership")
+        self.assertEqual(commercial_venue["models"], ["delivery_van"])
+        self.assertEqual(set(commercial_venue["mission_models"]), {"city_bus", "cargo_truck"})
+        restricted = {v["id"]: v for v in self.vehicle_catalog["models"] if v["id"] in {"city_bus", "cargo_truck"}}
+        self.assertEqual(set(restricted), {"city_bus", "cargo_truck"})
+        self.assertTrue(all(v["mission_only"] and v["access_mode"] == "mission_only" and v["price"] == 0 for v in restricted.values()))
+        self.assertIn('category in ["delivery", "commercial"]', dashboard)
+        self.assertIn('str(item.get("access_mode", "")) == "mission_only"', dashboard)
         venue_to_dealer = {
             "standard_dealership": "regular",
             "luxury_dealership": "luxury",
