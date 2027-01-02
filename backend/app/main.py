@@ -672,6 +672,10 @@ def current_user_account(authorization: Optional[str] = Header(default=None), db
         if int(payload["exp"]) < int(time.time()) or payload.get("kind") != "user": raise ValueError()
         user = db.get(UserAccount, int(payload["sub"]))
         if not user: raise ValueError()
+        # Release the authentication SELECT transaction before character
+        # creation starts its serialized SQLite writer transaction.
+        db.expunge(user)
+        db.rollback()
         return user
     except HTTPException:
         raise
