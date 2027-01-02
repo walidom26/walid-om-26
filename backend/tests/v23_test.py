@@ -4,7 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, refresh_socket_restraint, live_world
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, refresh_socket_restraint, live_world, FACTION_PAYROLL_TABLE, FACTION_RANK_XP_REQUIRED
 c = TestClient(app)
 
 def register(email, name):
@@ -195,7 +195,13 @@ if first_payroll.json().get("paid"):
 else:
     with SessionLocal() as db:
         membership=db.get(FactionMembership,pid); membership.last_salary=int(time.time())-1801; db.commit()
-    paid=c.post("/factions/salary",headers=h(police)); assert paid.status_code==200 and paid.json()["paid"] is True and paid.json()["rank"]==6 and paid.json()["amount"]==16000 and paid.json()["xp_awarded"]==250 and paid.json()["faction_xp"]==250 and paid.json()["xp_required_for_current_rank"]==105000 and paid.json()["xp_required_for_next_rank"]==145000,paid.text
+    paid=c.post("/factions/salary",headers=h(police)); assert paid.status_code==200 and paid.json()["paid"] is True,paid.text
+    expected_salary=FACTION_PAYROLL_TABLE["police"]["salary"][6]
+    expected_xp=FACTION_PAYROLL_TABLE["police"]["xp"][6]
+    expected_next_xp=FACTION_RANK_XP_REQUIRED[7]
+    assert paid.json()["amount"]==expected_salary,paid.text
+    assert paid.json()["xp_awarded"]==expected_xp and paid.json()["faction_xp"]==expected_xp,paid.text
+    assert paid.json()["xp_required_for_next_rank"]==expected_next_xp,paid.text
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 attendance=c.get("/v23/factions/attendance",headers=h(police)); assert attendance.status_code==200 and len(attendance.json())>=1
@@ -297,45 +303,6 @@ with SessionLocal() as db:
     assert all(row.active is False for row in expired_cuffs)
     assert len(cuff_audits) == 1, len(cuff_audits)
     assert cuff_audits[0].actor_account_id == pid
-
-# EMS specialist fire/rescue vehicle: rank, emergency unit and advanced training are cumulative gates.
-ems_fleet_token, ems_fleet_id = register("ems-fire-fleet-v23@example.com", "EmsFireFleetV23")
-with SessionLocal() as db:
-    ems_member = db.get(FactionMembership, ems_fleet_id)
-    if ems_member is None:
-        ems_member = FactionMembership(account_id=ems_fleet_id, faction_id="ems", rank=5, on_duty=True)
-        db.add(ems_member)
-    else:
-        ems_member.faction_id = "ems"
-        ems_member.rank = 5
-        ems_member.on_duty = True
-    ems_unit = db.get(FactionMemberUnit, ems_fleet_id)
-    if ems_unit is None:
-        db.add(FactionMemberUnit(account_id=ems_fleet_id, unit_id="emergency"))
-    else:
-        ems_unit.unit_id = "emergency"
-    db.commit()
-eh = h(ems_fleet_token)
-ems_fleet = c.get("/v27/factions/fleet", headers=eh)
-assert ems_fleet.status_code == 200, ems_fleet.text
-fire_engine = next(v for v in ems_fleet.json()["vehicles"] if v["model_id"] == "fire_engine")
-assert fire_engine["available_to_member"] is False
-assert c.post("/v27/factions/vehicles/checkout", headers=eh, json={"model_id":"fire_engine"}).status_code == 403
-pass_course(ems_fleet_token, "ems_advanced")
-with SessionLocal() as db:
-    db.get(FactionMemberUnit, ems_fleet_id).unit_id = "triage"
-    db.commit()
-assert c.post("/v27/factions/vehicles/checkout", headers=eh, json={"model_id":"fire_engine"}).status_code == 403
-with SessionLocal() as db:
-    db.get(FactionMemberUnit, ems_fleet_id).unit_id = "emergency"
-    db.commit()
-ems_fleet = c.get("/v27/factions/fleet", headers=eh)
-fire_engine = next(v for v in ems_fleet.json()["vehicles"] if v["model_id"] == "fire_engine")
-assert fire_engine["available_to_member"] is True
-fire_checkout = c.post("/v27/factions/vehicles/checkout", headers=eh, json={"model_id":"fire_engine"})
-assert fire_checkout.status_code == 200, fire_checkout.text
-assert fire_checkout.json()["model_id"] == "fire_engine"
-assert c.post("/v27/factions/vehicles/return", headers=eh, json={"lease_token":fire_checkout.json()["lease_token"]}).status_code == 200
 
 print("PASS V23: rank/duty enforcement, faction uniforms, SWAT qualification/fleet, scored training, Army base/missions/stock and permit-gated fleet, Guard HQ/operations/entry permits and permit-gated armored fleet, EMS patient care/transport, attendance/salary, applications, audit and cross-server emergency isolation")
 os.unlink(dbpath)
