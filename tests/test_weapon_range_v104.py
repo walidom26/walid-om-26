@@ -51,6 +51,12 @@ assert "لا يمكنك إطلاق النار أثناء حالة السقوط �
 assert "اللاعب في حالة سقوط طبي؛ يجب أن يتولى الإسعاف علاجه" in combat
 assert 'INSERT INTO medical_states(account_id,health,is_down,updated_at)' in combat
 assert "PlayerLicense" in service
+assert "v104_weapon_range_enrollments" in service
+assert "def current_enrollment(db, account_id, server_id, lock=False):" in service
+assert 'server_id=:server' in service[service.index("def current_enrollment"):service.index("def permit_payload")]
+assert 'str(enrollment["status"]) != "enrolled"' in service
+assert 'status=\'completed\',updated_at=:now' in service
+assert "legacy account-wide row as a display/compatibility mirror only" in service
 assert 'FACTION_WEAPON_ASSETS = {' in combat
 assert '"sidearm": ("pistol_standard", "pistol_ammo")' in combat
 assert '"smg": ("smg_advanced", "smg_ammo")' in combat
