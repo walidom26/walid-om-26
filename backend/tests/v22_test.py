@@ -235,8 +235,48 @@ invalidated = c.post(f'/vehicles/{fleet_vehicle_id}/state', headers=fleet_header
     json={'lease_token':fleet_lease_token,'x':-79.0,'y':0.15,'z':-18.0,'heading':0.0,'speed':1.0})
 assert invalidated.status_code == 409, invalidated.text
 assert c.post(f'/vehicles/{fleet_vehicle_id}/spawn', headers=fleet_headers).status_code == 403
-# Direct purchase of a government transport model is prohibited.
+
+# The same server authority applies to the trucker career and its cargo truck.
+trucker_token, trucker_account_id = register('v22-trucker-driver@example.com','TruckerDriver')
+trucker_headers = h(trucker_token)
+with SessionLocal() as db:
+    trucker_profile = db.get(Profile, trucker_account_id)
+    trucker_profile.job = 'trucker'
+    trucker_state = db.get(PlayerState, trucker_account_id)
+    if trucker_state is None:
+        trucker_state = PlayerState(account_id=trucker_account_id, x=-4200.0, y=0.15, z=0.0)
+        db.add(trucker_state)
+    else:
+        trucker_state.x, trucker_state.y, trucker_state.z = -4200.0, 0.15, 0.0
+    db.commit()
+trucker_run = c.post('/v22/jobs/start', headers=trucker_headers)
+assert trucker_run.status_code == 200, trucker_run.text
+trucker_run_id = int(trucker_run.json()['run_id'])
+set_live_pose(trucker_account_id, {"x": -4200.0, "z": 0.0})
+truck_dispatch = c.post('/rp/job-fleet/dispatch', headers=trucker_headers)
+assert truck_dispatch.status_code == 200, truck_dispatch.text
+truck_vehicle_id = int(truck_dispatch.json()['vehicle_id'])
+assert truck_dispatch.json()['model_id'] == 'cargo_truck'
+assert truck_dispatch.json()['job_id'] == 'trucker'
+assert all(int(row['id']) != truck_vehicle_id for row in c.get('/vehicles/mine', headers=trucker_headers).json())
+truck_spawn = c.post(f'/vehicles/{truck_vehicle_id}/spawn', headers=trucker_headers)
+assert truck_spawn.status_code == 200, truck_spawn.text
+truck_lease = truck_spawn.json()['lease_token']
+truck_abandon = c.post(f'/v22/jobs/abandon/{trucker_run_id}', headers=trucker_headers)
+assert truck_abandon.status_code == 200, truck_abandon.text
+assert truck_vehicle_id in truck_abandon.json()['fleet_vehicles_returned']
+with SessionLocal() as db:
+    truck_vehicle = db.get(OwnedVehicle, truck_vehicle_id)
+    assert truck_vehicle and truck_vehicle.model_id == 'cargo_truck'
+    assert truck_vehicle.stored is True and truck_vehicle.locked is True
+    assert truck_vehicle.lease_token is None and int(truck_vehicle.lease_until) == 0
+assert c.post(f'/vehicles/{truck_vehicle_id}/state', headers=trucker_headers,
+    json={'lease_token':truck_lease,'x':-4197.0,'y':0.15,'z':0.0,'heading':0.0,'speed':1.0}).status_code == 409
+assert c.post(f'/vehicles/{truck_vehicle_id}/spawn', headers=trucker_headers).status_code == 403
+
+# Direct purchase of either government transport model is prohibited.
 assert c.post('/vehicles/buy', headers=fleet_headers, json={'item_id':'city_bus'}).status_code == 403
+assert c.post('/vehicles/buy', headers=trucker_headers, json={'item_id':'cargo_truck'}).status_code == 403
 # Global guard logs legacy endpoints that directly change Profile balances.
 with SessionLocal() as db:
  rows=db.query(V22EconomyAudit).filter(V22EconomyAudit.account_id==aid).all()
