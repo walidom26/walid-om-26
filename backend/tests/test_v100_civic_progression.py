@@ -55,8 +55,8 @@ def set_live_pose(account_id: int, x: float, z: float, server_id: str = "main"):
     now = time.monotonic()
     state = {"x": float(x), "y": 0.15, "z": float(z), "heading": 0.0}
     entry = {
-        "ws": websocket, "state": state, "last_pose_at": now,
-        "last_seq": 1, "visible_players": set(),
+        "ws": websocket, "state": state, "last_pose_at": 0.0,
+        "last_input_at": now, "last_seq": 1, "visible_players": set(),
     }
     live_world.rooms.setdefault(room, {})[account_id] = entry
     live_world.by_account[account_id] = (room, websocket)
