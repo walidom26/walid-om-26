@@ -6,6 +6,7 @@ on:
       - "backend/app/main.py"
       - "backend/tests/v19_test.py"
       - "backend/tests/v22_test.py"
+      - "backend/tests/v103_driving_school_test.py"
       - "backend/app/faction_armory_v68.py"
       - "backend/app/v24_systems.py"
       - "backend/tests/faction_armory_v68_test.py"
@@ -35,6 +36,7 @@ on:
       - "backend/app/main.py"
       - "backend/tests/v19_test.py"
       - "backend/tests/v22_test.py"
+      - "backend/tests/v103_driving_school_test.py"
       - "backend/app/faction_armory_v68.py"
       - "backend/app/v24_systems.py"
       - "backend/tests/faction_armory_v68_test.py"
@@ -90,3 +92,4 @@ jobs:
         run: |
           python backend/tests/v19_test.py
           python backend/tests/v22_test.py
+          python backend/tests/v103_driving_school_test.py
