@@ -92,6 +92,28 @@ assert job_state['active_run'] is None and job_state['active_stages']==0
 with SessionLocal() as db:
     db.query(Profile).filter(Profile.account_id==aid).update({Profile.level:5})
     db.commit()
+
+# A player without the civic driving licence cannot open a bus/trucker shift
+# or cause the server to create a government mission vehicle.
+unlicensed_token, unlicensed_id = register('v22-unlicensed-transport@example.com', 'V22Unlicensed')
+with SessionLocal() as db:
+    db.query(Profile).filter(Profile.account_id==unlicensed_id).update({Profile.level:5})
+    db.commit()
+assert c.post('/v22/jobs/accept', headers=h(unlicensed_token), json={'job_id':'bus_driver'}).status_code == 200
+set_live_pose(unlicensed_id, {"x": -82.0, "z": -18.0})
+denied_unlicensed_shift = c.post('/v22/jobs/start', headers=h(unlicensed_token))
+assert denied_unlicensed_shift.status_code == 403, denied_unlicensed_shift.text
+with SessionLocal() as db:
+    assert db.query(JobRun).filter(JobRun.account_id==unlicensed_id, JobRun.status=='active').count() == 0
+    assert db.query(OwnedVehicle).filter(OwnedVehicle.owner_account_id==unlicensed_id, OwnedVehicle.model_id=='city_bus').count() == 0
+live_binding = live_world.by_account.pop(unlicensed_id, None)
+if live_binding:
+    room, _ws = live_binding
+    live_world.rooms.get(room, {}).pop(unlicensed_id, None)
+    if not live_world.rooms.get(room):
+        live_world.rooms.pop(room, None)
+live_world.last_pose.pop(unlicensed_id, None)
+
 for job_id, model_id, depot in [
     ("bus_driver", "city_bus", {"x": -82.0, "z": -18.0}),
     ("trucker", "cargo_truck", {"x": -4200.0, "z": 0.0}),
