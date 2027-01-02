@@ -212,7 +212,9 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             ApiClient.fetch_my_vehicles()
     elif operation == "v52_race_join":
         if success:
-            _set_status("تم تسجيلك ودفع رسم المشاركة 30,000$. انتظر إشارة الانطلاق وتوجه إلى نقاط المسار.")
+            var join_result: Variant = payload.get("data", payload)
+            var paid_fee := int(join_result.get("entry_fee_paid", 30000)) if join_result is Dictionary else 30000
+            _set_status("تم تسجيلك ودفع رسم المشاركة %s$. انتظر إشارة الانطلاق وتوجه إلى نقاط المسار." % paid_fee)
             ApiClient.fetch_v52_races()
         else:
             _active_race_id = 0
