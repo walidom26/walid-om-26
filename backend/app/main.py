@@ -4505,7 +4505,8 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             raise HTTPException(409,"Vehicle is already outside its garage")
     training_vehicle = _v100_civic["is_training_vehicle"](db, account.id, vehicle_id)
     job_fleet_vehicle = _v103_job_fleet["authorize_vehicle"](db, row, account, now)
-    if not training_vehicle and not job_fleet_vehicle:
+    motorcycle_vehicle = str(VEHICLE_CATALOG.get(row.model_id, {}).get("category", "")).lower() == "motorcycle"
+    if not training_vehicle and not job_fleet_vehicle and not motorcycle_vehicle:
         _v100_civic["require_license"](db, account.id, "driving")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
@@ -4550,7 +4551,8 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     if not row: raise HTTPException(404,"Owned vehicle not found")
     training_vehicle = _v100_civic["is_training_vehicle"](db, account.id, vehicle_id)
     job_fleet_vehicle = _v103_job_fleet["authorize_vehicle"](db, row, account, now)
-    if not training_vehicle and not job_fleet_vehicle:
+    motorcycle_vehicle = str(VEHICLE_CATALOG.get(row.model_id, {}).get("category", "")).lower() == "motorcycle"
+    if not training_vehicle and not job_fleet_vehicle and not motorcycle_vehicle:
         _v100_civic["require_license"](db, account.id, "driving")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
