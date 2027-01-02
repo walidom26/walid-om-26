@@ -258,6 +258,38 @@ assert truck_id in truck_completed.json()["fleet_vehicles_returned"]
 assert_vehicle_returned(truck_id, truck_run, "completed")
 assert client.post(f"/vehicles/{truck_id}/spawn", headers=auth).status_code == 403
 
+# Expired leases are reconciled on the next authenticated job-state restore.
+# This covers players who leave the server without explicitly ending a shift.
+expired_bus_run = start_shift(token, "bus_driver")
+set_live_pose(account_id, -82.0, -18.0)
+expired_bus_dispatch = client.post("/rp/job-fleet/dispatch", headers=auth)
+assert expired_bus_dispatch.status_code == 200, expired_bus_dispatch.text
+expired_bus_id = int(expired_bus_dispatch.json()["vehicle_id"])
+expired_bus_spawn = client.post(
+    f"/vehicles/{expired_bus_id}/spawn", headers=auth
+)
+assert expired_bus_spawn.status_code == 200, expired_bus_spawn.text
+with SessionLocal() as db:
+    db.execute(
+        text(
+            "UPDATE v103_job_fleet_sessions SET expires_at=:expired "
+            "WHERE job_run_id=:run AND vehicle_id=:vehicle AND status='active'"
+        ),
+        {
+            "expired": int(time.time()) - 1,
+            "run": expired_bus_run,
+            "vehicle": expired_bus_id,
+        },
+    )
+    db.commit()
+restored_job_state = client.get("/v22/jobs/me", headers=auth)
+assert restored_job_state.status_code == 200, restored_job_state.text
+assert expired_bus_id in restored_job_state.json()["fleet_vehicles_returned"]
+assert_vehicle_returned(expired_bus_id, expired_bus_run, "expired")
+assert client.post(
+    f"/vehicles/{expired_bus_id}/spawn", headers=auth
+).status_code == 403
+
 print(
     "PASS V103 job fleet: civilian purchase/showroom/garage denied; "
     "correct depot and active shift required; fresh vehicle telemetry and "
