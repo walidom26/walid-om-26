@@ -2058,9 +2058,12 @@ func _create_driving_school_practice_course() -> void:
 	apron_body.name = "DrivingSchoolPracticeApronCollision"
 	apron_body.position = Vector3(78.0, -0.08, 34.0)
 	var apron_shape := CollisionShape3D.new()
+	apron_shape.name = "CollisionShape3D"
 	var apron_box := BoxShape3D.new()
 	apron_box.size = Vector3(56.0, 0.16, 38.0)
 	apron_shape.shape = apron_box
+	apron_body.collision_layer = 1
+	apron_body.collision_mask = 1
 	apron_body.add_child(apron_shape)
 	course.add_child(apron_body)
 
