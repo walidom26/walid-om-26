@@ -165,7 +165,12 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _vehicle_select.clear()
             var rows: Array = payload.get("items", [])
             for item in rows:
-                if item is Dictionary and not bool(item.get("stored", true)) and int(item.get("health", 0)) > 0:
+                if not item is Dictionary:
+                    continue
+                var extras: Variant = item.get("extras", [])
+                var training_lease := extras is Array and extras.has("driving_school")
+                var is_civilian_vehicle := not bool(item.get("job_vehicle", false)) and not training_lease
+                if is_civilian_vehicle and not bool(item.get("stored", true)) and int(item.get("health", 0)) > 0:
                     _vehicle_ids.append(int(item.get("id", 0)))
                     _vehicle_select.add_item("%s | %s | %s" % [str(item.get("display_name", item.get("model_id", "سيارة"))), str(item.get("plate", "")), str(item.get("id", ""))])
             if _vehicle_ids.is_empty():
@@ -221,7 +226,8 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             ApiClient.fetch_v52_races()
         else:
             _active_race_id = 0
-            _set_status("رفض السيرفر الانضمام: تحقق من رخصة القيادة والسيارة.")
+            var rejection := str(payload.get("detail", "لم يستوفِ طلبك شروط السباق أو رصيد المشاركة."))
+            _set_status("رفض السيرفر الانضمام: " + rejection)
     elif operation == "v52_race_checkpoint":
         _checkpoint_pending = false
         _checkpoint_retry_at = float(Time.get_ticks_msec()) / 1000.0 + 2.2
