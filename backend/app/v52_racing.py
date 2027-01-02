@@ -359,7 +359,9 @@ def register_v52(app, context: dict[str, Any]) -> None:
             raise HTTPException(409, "انتهى التسجيل؛ يبدأ السباق الأسبوعي تلقائياً عند الساعة 20:00")
         existing = db.scalar(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id, V52RaceEntry.account_id == account.id))
         if existing:
-            return {"joined": True, "entry_id": existing.id}
+            # Duplicate requests are idempotent: acknowledge the existing entry
+            # and explicitly report that no second participation fee was charged.
+            return {"joined": True, "already_joined": True, "entry_id": existing.id, "entry_fee_paid": 0}
         total = len(db.scalars(select(V52RaceEntry.id).where(V52RaceEntry.race_id == race_id)).all())
         if total >= race.max_players:
             raise HTTPException(409, "اكتمل العدد الأقصى للمتسابقين")
