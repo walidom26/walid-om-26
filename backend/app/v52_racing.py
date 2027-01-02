@@ -183,6 +183,21 @@ def register_v52(app, context: dict[str, Any]) -> None:
         existing = db.get(V52WeeklyRaceSchedule, week_key)
         if existing:
             return existing
+        # Reuse a still-future schedule created by the previous ISO-week scheme.
+        # This prevents a deployment from leaving an old Friday event beside the
+        # newly-created Tuesday/Friday calendar entry.
+        local_day_start = scheduled_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        local_day_end = local_day_start + timedelta(days=1)
+        existing_legacy = db.scalar(select(V52WeeklyRaceSchedule).where(
+            V52WeeklyRaceSchedule.scheduled_start_at >= int(local_day_start.timestamp()),
+            V52WeeklyRaceSchedule.scheduled_start_at < int(local_day_end.timestamp()),
+            V52WeeklyRaceSchedule.status.in_(["scheduled", "running"]),
+        ).order_by(V52WeeklyRaceSchedule.scheduled_start_at.asc()).limit(1))
+        if existing_legacy:
+            existing_legacy.week_key = week_key
+            db.commit()
+            db.refresh(existing_legacy)
+            return existing_legacy
         weekday_name = "الثلاثاء" if scheduled_local.weekday() == 1 else "الجمعة"
         points = [
             {"key": "start", "x": 0.0, "y": 0.0, "z": -48.0, "radius": 14.0},
