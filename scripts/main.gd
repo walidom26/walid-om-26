@@ -3087,18 +3087,17 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v22_job_state()
         "v22_start_job":
             _online_feedback("بدأت وردية العمل رقم " + str(payload.get("run_id", "")) + ". نفّذ مراحلها بالتتابع.")
-            var mission_vehicle_id := int(payload.get("mission_vehicle_id", 0))
-            if mission_vehicle_id > 0:
-                var mission_spawn_error: Error = ApiClient.spawn_owned_vehicle(mission_vehicle_id)
-                if mission_spawn_error != OK:
+            var mission_vehicle_id_for_start := int(payload.get("mission_vehicle_id", 0))
+            if mission_vehicle_id_for_start > 0:
+                var mission_spawn_error_for_start: Error = ApiClient.spawn_owned_vehicle(mission_vehicle_id_for_start)
+                if mission_spawn_error_for_start != OK:
                     _online_feedback("تم تسجيل الوردية، لكن تعذر استدعاء مركبة المهمة من الخادم. أعد المحاولة من لوحة الوظائف.")
             ApiClient.fetch_v22_job_state()
         "v22_job_state":
-            var mission_vehicle_id := int(payload.get("mission_vehicle_id", 0))
-            var mission_vehicle_active := bool(payload.get("mission_vehicle_active", false))
-            if mission_vehicle_id > 0 and not mission_vehicle_active and active_server_vehicle_id != mission_vehicle_id:
-                var mission_spawn_error: Error = ApiClient.spawn_owned_vehicle(mission_vehicle_id)
-                if mission_spawn_error != OK:
+            var mission_vehicle_id_from_state := int(payload.get("mission_vehicle_id", 0))
+            if mission_vehicle_id_from_state > 0 and active_server_vehicle_id != mission_vehicle_id_from_state:
+                var mission_spawn_error_from_state: Error = ApiClient.spawn_owned_vehicle(mission_vehicle_id_from_state)
+                if mission_spawn_error_from_state != OK:
                     _online_feedback("مركبة الوردية محفوظة في المستودع؛ تعذر استدعاؤها حالياً.")
         "v22_job_progress":
             _online_feedback("تم اعتماد المرحلة: " + str(payload.get("stage_name", "")) + " (" + str(payload.get("completed_stages", 0)) + "/" + str(payload.get("required_stages", 0)) + ").")
