@@ -50,7 +50,7 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check --upgrade pip
           python -m pip install -r backend/requirements.txt pytest
-      - name: Verify personal vehicle driving without a licence and civic progression
+      - name: Verify motorcycle licence exemption, car licence enforcement and civic progression
         run: python -m pytest -q backend/tests/test_v100_civic_progression.py
       - name: Verify vehicle catalogue, showroom, sale and auction restrictions
         run: python backend/tests/v19_test.py
