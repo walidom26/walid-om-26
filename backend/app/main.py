@@ -683,6 +683,11 @@ def current_user_account(authorization: Optional[str] = Header(default=None), db
         if int(payload["exp"]) < int(time.time()) or payload.get("kind") != "user": raise ValueError()
         user = db.get(UserAccount, int(payload["sub"]))
         if not user: raise ValueError()
+        # Release the dependency's read transaction before character creation
+        # starts its serialized SQLite writer transaction. The loaded scalar
+        # fields remain available on the detached object.
+        db.expunge(user)
+        db.rollback()
         return user
     except HTTPException:
         raise
