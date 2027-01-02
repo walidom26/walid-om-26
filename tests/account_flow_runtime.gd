@@ -6,6 +6,7 @@ const TEST_API_URL := "http://127.0.0.1:8765"
 var _ui: CanvasLayer
 var _api
 var _events: Array[Dictionary] = []
+var _started_operations: Array[String] = []
 var _entered_world_count := 0
 
 func _ready() -> void:
@@ -16,6 +17,7 @@ func _run() -> void:
     _api = get_node_or_null("/root/ApiClient")
     assert(_api != null, "ApiClient autoload must be available in the project runtime")
     _api.request_finished.connect(_on_request_finished)
+    _api.request_started.connect(_on_request_started)
     _ui = UI_SCRIPT.new() as CanvasLayer
     get_tree().root.add_child(_ui)
     _ui.entered_world.connect(_on_entered_world)
@@ -48,6 +50,13 @@ func _run() -> void:
     assert(name_field != null, "character name must be requested only after choosing a server")
     name_field.text = "Runtime Citizen"
     _press_button("إنشاء الشخصية")
+    var create_request_started := false
+    for _frame in range(5):
+        if _started_operations.has("character_create"):
+            create_request_started = true
+            break
+        await get_tree().process_frame
+    assert(create_request_started, "Create character button must start the server request, not leave it only in the HTTP queue.")
     var created := await _wait_for("character_create")
     _assert_ok(created, "create character in selected server")
     var profile := await _wait_for("profile")
@@ -231,6 +240,9 @@ func _wait_for(operation: String) -> Dictionary:
 func _assert_ok(event: Dictionary, label: String) -> void:
     assert(not event.is_empty(), "missing result for " + label)
     assert(bool(event.get("success", false)), label + " failed: " + str(event.get("payload", {})))
+
+func _on_request_started(operation: String) -> void:
+    _started_operations.append(operation)
 
 func _on_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     _events.append({"operation":operation,"success":success,"payload":payload})

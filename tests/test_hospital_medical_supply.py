@@ -64,9 +64,14 @@ class HospitalMedicalSupplyTests(unittest.TestCase):
         complete = EMS[complete_start:finalize_start]
         finalize = EMS[finalize_start:examine_start]
         self.assertIn('pending_incident_status = "resolved"', complete)
-        self.assertIn("_finalize_mission_completion()", complete)
+        self.assertIn('ApiClient.update_rp_emergency_incident(int(active_call.get("id",0)), "resolved"', complete)
+        self.assertNotIn("_finalize_mission_completion()", complete,
+                         "an online handoff must not grant its mission reward before the server confirms resolution")
         self.assertNotIn("wages += reward", complete)
-        self.assertIn("wages += reward", finalize)
+        self.assertNotIn("wages += reward", finalize,
+                         "online wages and rank points must be issued by the server, never by the client")
+        self.assertIn("ApiClient.fetch_v27_faction_tasks()", finalize)
+        self.assertIn("ApiClient.fetch_v41_faction_service_points_ledger(20)", finalize)
         result_start = EMS.index('elif operation == "rp_emergency_status":')
         result_end = EMS.index('elif operation == "rp_emergency_treat":', result_start)
         result_handler = EMS[result_start:result_end]

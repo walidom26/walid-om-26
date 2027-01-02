@@ -13,7 +13,7 @@
 - The garage dashboard serializes spawn/store requests and reports synchronous request failures.
 - The UI refuses to request a store for a vehicle that is not the active server-leased vehicle.
 - Server-side ownership and lease validation remain authoritative; client UI checks are convenience only.
-- Existing repair, refuel, insurance, lock, upgrade and customization services remain unchanged.
+- V293 binds fuel, repair, upgrade and customization to physical station locations. Fuel requires a live pump and vehicle lease; repair requires a premium repair bay; upgrade and paint require a premium tuning bay. Insurance and lock remain separate owner controls.
 
 ## Files
 - `scripts/systems/personal_garage_dashboard.gd`

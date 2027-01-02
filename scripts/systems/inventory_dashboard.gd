@@ -5,6 +5,9 @@ var _panel: PanelContainer
 var _status: Label
 var _inventory_list: VBoxContainer
 var _shop_list: VBoxContainer
+var _shop_heading: Label
+var _active_vendor_id := ""
+var _vendor_item_filter: Array[String] = []
 var _pending_operation := ""
 var _inventory: Array = []
 var _shop_catalog: Array = []
@@ -67,10 +70,10 @@ func _build_ui() -> void:
     _inventory_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     inventory_scroll.add_child(_inventory_list)
 
-    var shop_title := Label.new()
-    shop_title.text = "المتجر"
-    shop_title.add_theme_font_size_override("font_size", 16)
-    body.add_child(shop_title)
+    _shop_heading = Label.new()
+    _shop_heading.text = "المتجر"
+    _shop_heading.add_theme_font_size_override("font_size", 16)
+    body.add_child(_shop_heading)
     var shop_scroll := ScrollContainer.new()
     shop_scroll.custom_minimum_size = Vector2(0, 180)
     shop_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -81,13 +84,36 @@ func _build_ui() -> void:
 
     var close := Button.new()
     close.text = "إغلاق"
-    close.pressed.connect(func(): _panel.visible = false)
+    close.pressed.connect(_close_panel)
     body.add_child(close)
 
 func _toggle_panel() -> void:
     _panel.visible = not _panel.visible
     if _panel.visible:
+        _active_vendor_id = ""
+        _vendor_item_filter.clear()
+        _shop_heading.text = "المتجر"
         _refresh()
+
+func _close_panel() -> void:
+    _panel.visible = false
+    _active_vendor_id = ""
+    _vendor_item_filter.clear()
+    _shop_heading.text = "المتجر"
+
+func open_city_pharmacy(venue_id: String, display_name: String) -> void:
+    if venue_id not in ["pharmacy_01", "pharmacy_02", "pharmacy_03", "pharmacy_04"]:
+        _status.text = "معرّف الصيدلية غير صالح."
+        return
+    if ApiClient.access_token.is_empty():
+        _panel.visible = true
+        _status.text = "سجّل الدخول لشراء المستلزمات الطبية وحفظها في حقيبتك."
+        return
+    _active_vendor_id = venue_id
+    _vendor_item_filter = ["medkit", "bandage", "medicine", "pills"]
+    _shop_heading.text = display_name + " • مستلزمات طبية"
+    _panel.visible = true
+    _refresh()
 
 func _refresh() -> void:
     if not _begin("inventory_list", "جارٍ تحميل حقيبتك..."):
@@ -142,6 +168,8 @@ func _render_shop() -> void:
         if not item is Dictionary:
             continue
         var item_id := str(item.get("id", ""))
+        if not _vendor_item_filter.is_empty() and not _vendor_item_filter.has(item_id):
+            continue
         var row := HBoxContainer.new()
         _shop_list.add_child(row)
         var label := Label.new()
@@ -151,7 +179,11 @@ func _render_shop() -> void:
         var buy := Button.new()
         buy.text = "شراء"
         buy.disabled = item_id.is_empty() or int(item.get("price", 0)) <= 0
-        buy.pressed.connect(func(): _buy_item(item_id))
+        if _active_vendor_id.is_empty():
+            buy.pressed.connect(func(): _buy_item(item_id))
+        else:
+            var vendor_id := _active_vendor_id
+            buy.pressed.connect(func(): _buy_vendor_item(vendor_id, item_id))
         row.add_child(buy)
     if _shop_catalog.is_empty():
         var empty := Label.new()
@@ -164,6 +196,16 @@ func _buy_item(item_id: String) -> void:
     var err := ApiClient.buy_shop_item(item_id)
     if err != OK:
         _finish("تعذر إرسال طلب الشراء.")
+
+func _buy_vendor_item(venue_id: String, item_id: String) -> void:
+    if venue_id.is_empty() or item_id.is_empty() or not _begin(
+        "v292_city_vendor_purchase",
+        "جارٍ التحقق من وجودك عند الصيدلية ومن رصيدك ومخزونك...",
+    ):
+        return
+    var err := ApiClient.buy_v292_city_pharmacy_item(venue_id, item_id)
+    if err != OK:
+        _finish("تعذر إرسال طلب شراء المستلزم الطبي.")
 
 func _use_item(item_id: String) -> void:
     if item_id.is_empty() or not _begin("use_item", "جارٍ استخدام الغرض وتحديث احتياجات الشخصية..."):
@@ -195,6 +237,9 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _finish("تم تحديث الحقيبة والمتجر.")
         "shop_buy":
             _finish("تم الشراء وإضافة الغرض إلى حسابك.")
+            _refresh()
+        "v292_city_vendor_purchase":
+            _finish("تم الشراء من الصيدلية وتحديث رصيدك وحقيبتك.")
             _refresh()
         "use_item":
             var hunger := int(payload.get("hunger", 0))

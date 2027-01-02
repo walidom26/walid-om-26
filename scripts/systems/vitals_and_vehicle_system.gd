@@ -79,8 +79,6 @@ func request_vehicle_action(vehicle_id: String, action: String, value: Variant =
     if action == "engine_start" and bool(current.damaged):
         vehicle_action_rejected.emit(vehicle_id, "المركبة متضررة وتحتاج إلى إصلاح.")
         return ERR_UNAVAILABLE
-    if action == "refuel" and (float(value) <= 0.0 or float(value) > 100.0):
-        return ERR_INVALID_PARAMETER
     var numeric_id := vehicle_id.to_int()
     var request_error: Error = OK
     match action:
@@ -88,10 +86,13 @@ func request_vehicle_action(vehicle_id: String, action: String, value: Variant =
             request_error = ApiClient.set_owned_vehicle_lock(numeric_id, true)
         "unlock":
             request_error = ApiClient.set_owned_vehicle_lock(numeric_id, false)
-        "repair":
-            request_error = ApiClient.service_owned_vehicle(numeric_id, "repair")
-        "refuel":
-            request_error = ApiClient.service_owned_vehicle(numeric_id, "refuel")
+        "repair", "refuel":
+            # The main world controller resolves the physical station and active
+            # vehicle lease before it sends this action to the server.
+            _pending_vehicle_id = vehicle_id
+            _pending_vehicle_action = action
+            vehicle_action_requested.emit(vehicle_id, action, value)
+            return OK
         _:
             # Engine start/stop is emitted for the driving controller, which must
             # validate the active server-issued vehicle lease before changing motion.
@@ -108,6 +109,12 @@ func request_vehicle_action(vehicle_id: String, action: String, value: Variant =
 
 func apply_server_vehicle_state(vehicle_id: String, snapshot: Dictionary) -> void:
     set_vehicle_snapshot(vehicle_id, snapshot)
+
+func reject_pending_vehicle_action(vehicle_id: String, reason: String) -> void:
+    if _pending_vehicle_id == vehicle_id:
+        _pending_vehicle_id = ""
+        _pending_vehicle_action = ""
+    vehicle_action_rejected.emit(vehicle_id, reason)
 
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if success and operation in ["character_create", "character_select"]:
