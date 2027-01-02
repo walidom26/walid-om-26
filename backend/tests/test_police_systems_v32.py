@@ -44,9 +44,22 @@ assert client.post("/v27/factions/tasks/claim", headers=police_headers, json={"t
 patrol_evidence = client.post("/v23/police/actions", headers=police_headers,
     json={"action":"report","details":"تقرير دورية ميدانية موثق بعد حجز المهمة."})
 assert patrol_evidence.status_code == 200, patrol_evidence.text
+# Official faction tasks enter a leadership review queue; points are not awarded on submission.
 completed = client.post("/v27/factions/tasks/complete", headers=police_headers, json={"task_id": patrol["id"], "report": "تمت الدورية وتوثيق الملاحظات."})
-assert completed.status_code == 200 and completed.json()["police_points_awarded"] == 20, completed.text
+assert completed.status_code == 200 and completed.json()["status"] == "pending_review", completed.text
+assert completed.json()["review_required"] is True and completed.json()["service_points_awarded"] == 0
 assert client.post("/v27/factions/tasks/complete", headers=police_headers, json={"task_id": patrol["id"], "report": "محاولة التكرار."}).status_code == 403
+
+reviewer_token, reviewer_id = register("police-supervisor-v32@test.invalid", "PoliceSupervisorV32")
+reviewer_headers = headers(reviewer_token)
+with SessionLocal() as db:
+    reviewer_profile = db.scalar(select(Profile).where(Profile.account_id == reviewer_id))
+    reviewer_profile.faction = "police"
+    db.add(FactionMembership(account_id=reviewer_id, faction_id="police", rank=12, on_duty=True))
+    db.commit()
+review = client.post("/v27/factions/tasks/review", headers=reviewer_headers,
+    json={"task_id": patrol["id"], "decision": "approve", "reason": "تم التحقق من تقرير الدورية وسجل الحدث."})
+assert review.status_code == 200 and review.json()["points_awarded"] == 20, review.text
 points = client.get("/v23/police/points", headers=police_headers)
 assert points.status_code == 200 and points.json()["points"] == 20, points.text
 
