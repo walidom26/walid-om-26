@@ -6,7 +6,7 @@
   "venues": [
     {
       "id": "commercial_dealership",
-      "name_ar": "معرض وايز للمركبات التجارية والثقيلة",
+      "name_ar": "معرض وايز لفانات التوصيل",
       "role": "Commercial Dealership",
       "district": "المنطقة الصناعية واللوجستية",
       "position": [
@@ -16,16 +16,12 @@
       ],
       "category": "vehicle_dealership",
       "models": [
-        "delivery_van",
-        "city_bus",
-        "cargo_truck"
+        "delivery_van"
       ],
       "features": [
-        "فانات التوصيل",
-        "حافلات النقل",
-        "شاحنات البضائع",
-        "معاينة قبل الشراء",
-        "تسليم إلى المرآب"
+        "فانات التوصيل المدنية",
+        "معاينة المركبة",
+        "تسليم الفان إلى المرآب"
       ],
       "building_position": [
         -420,
@@ -1157,24 +1153,116 @@
       "name_ar": "صالون الحلاقة الفاخر",
       "role": "Barber Shop",
       "district": "وسط المدينة",
-      "position": [190, 0, -190],
+      "position": [
+        190,
+        0,
+        -190
+      ],
       "category": "barber_shop",
       "models": [],
-      "features": ["قصات شعر احترافية", "خدمات حلاقة", "ألوان شعر"],
-      "building_position": [190, 0, -190],
-      "entry_position": [190, 0, -174]
+      "features": [
+        "قصات شعر احترافية",
+        "خدمات حلاقة",
+        "ألوان شعر"
+      ],
+      "building_position": [
+        190,
+        0,
+        -190
+      ],
+      "entry_position": [
+        190,
+        0,
+        -174
+      ]
     },
     {
       "id": "beauty_clinic_01",
       "name_ar": "عيادة التجميل",
       "role": "Beauty Clinic",
       "district": "المنطقة الطبية",
-      "position": [180, 0, -1362],
+      "position": [
+        180,
+        0,
+        -1362
+      ],
       "category": "beauty_clinic",
       "models": [],
-      "features": ["تغيير لون البشرة", "استشارات المظهر", "خدمات تجميل"],
-      "building_position": [180, 0, -1362],
-      "entry_position": [180, 0, -1346]
+      "features": [
+        "تغيير لون البشرة",
+        "استشارات المظهر",
+        "خدمات تجميل"
+      ],
+      "building_position": [
+        180,
+        0,
+        -1362
+      ],
+      "entry_position": [
+        180,
+        0,
+        -1346
+      ]
+    },
+    {
+      "id": "driving_school",
+      "name_ar": "مدرسة وايز لتعليم السياقة",
+      "role": "Driving School",
+      "district": "الحي الغربي",
+      "position": [
+        -930,
+        0,
+        620
+      ],
+      "category": "driving_school",
+      "models": [],
+      "features": [
+        "دروس القيادة العملية",
+        "مسار إشارات المرور",
+        "اختبار ميداني",
+        "إصدار رخصة السياقة"
+      ],
+      "building_position": [
+        -930,
+        0,
+        620
+      ],
+      "entry_position": [
+        -930,
+        0,
+        638
+      ],
+      "asset": "external/cc0_buildings/modern_school_building.glb"
+    },
+    {
+      "id": "civilian_training_range",
+      "name_ar": "ميدان الرماية المدني",
+      "role": "Civilian Training Range",
+      "district": "الأطراف الشمالية الشرقية",
+      "position": [
+        3600,
+        0,
+        2980
+      ],
+      "category": "training_range",
+      "models": [],
+      "features": [
+        "تعليم قواعد السلامة",
+        "خمسة أهداف تدريبية ثابتة",
+        "اختبار دقة التصويب",
+        "إصدار رخصة السلاح"
+      ],
+      "building_position": [
+        3600,
+        0,
+        2980
+      ],
+      "entry_position": [
+        3600,
+        0,
+        2998
+      ],
+      "asset": "external/cc0_buildings/industrial_metal_warehouse.glb"
     }
   ]
 }

@@ -35,6 +35,7 @@ const FACTION_TEST_PANEL = preload("res://scripts/ui/faction_test_panel.gd")
 const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.gd")
 const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estate_dashboard.gd")
 const DOCUMENT_WALLET_DASHBOARD = preload("res://scripts/ui/document_wallet_dashboard.gd")
+const V97_TRAINING_DASHBOARD = preload("res://scripts/systems/v97_training_dashboard.gd")
 const PROPERTY_FURNITURE_TOUCH_STUDIO = preload("res://scripts/ui/property_furniture_touch_studio.gd")
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
@@ -122,6 +123,7 @@ var admin_target_input: LineEdit
 var admin_reason_input: LineEdit
 var admin_action_select: OptionButton
 var remote_players: Dictionary = {}
+var remote_vehicle_nodes: Dictionary = {}
 var ticket_subject_input: LineEdit
 var ticket_message_input: LineEdit
 var chat_message_input: LineEdit
@@ -221,6 +223,7 @@ var gang_hq_dashboard: CanvasLayer
 var gang_invite_inbox: CanvasLayer
 var luxury_real_estate_dashboard: CanvasLayer
 var document_wallet_dashboard: CanvasLayer
+var v97_training_dashboard: CanvasLayer
 var property_furniture_touch_studio: CanvasLayer
 var active_property_id := ""
 
@@ -332,6 +335,7 @@ func _ready() -> void:
     if not RPChatService.chat_request_rejected.is_connected(_on_rp_chat_request_rejected):
         RPChatService.chat_request_rejected.connect(_on_rp_chat_request_rejected)
     ApiClient.live_player_update.connect(_on_live_player_update)
+    ApiClient.live_player_vehicle_update.connect(_on_live_player_vehicle_update)
     ApiClient.live_player_avatar.connect(_on_live_player_avatar)
     ApiClient.world_player_left.connect(_on_world_player_left)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
@@ -363,6 +367,11 @@ func _ready() -> void:
     document_wallet_dashboard = DOCUMENT_WALLET_DASHBOARD.new()
     document_wallet_dashboard.name = "LuxuryDocumentWallet"
     add_child(document_wallet_dashboard)
+    v97_training_dashboard = V97_TRAINING_DASHBOARD.new()
+    v97_training_dashboard.name = "V97TrainingDashboard"
+    add_child(v97_training_dashboard)
+    v97_training_dashboard.configure(self)
+    v97_training_dashboard.connect("route_waypoint_requested", _on_live_event_waypoint_requested)
     law_enforcement_dashboard = LAW_ENFORCEMENT_DASHBOARD.new()
     law_enforcement_dashboard.name = "LawEnforcementDashboard"
     add_child(law_enforcement_dashboard)
@@ -387,7 +396,26 @@ func _setup_interaction_zones() -> void:
     _create_city_entry_markers()
     _create_city_parking_markers()
     _create_vehicle_market_markers()
+    _create_v97_training_markers()
     _build_gang_territory_zones()
+
+func _create_v97_training_markers() -> void:
+    _create_city_marker("V97DrivingSchoolGate", "مدرسة تعليم السياقة", "v97_driving_school",
+        Vector3(-820.0, 0.05, 620.0), {}, Color("#D4AF37"), "D", false, 5.2)
+    _create_city_marker("V97CivilianRangeGate", "ميدان الرماية المدني", "v97_weapon_range",
+        Vector3(3450.0, 0.05, 2980.0), {}, Color("#D4AF37"), "R", false, 5.2)
+    var checkpoints: Array[Vector3] = [
+        Vector3(-1000.0, 0.05, 500.0),
+        Vector3(-250.0, 0.05, 0.0),
+        Vector3(750.0, 0.05, 1000.0),
+        Vector3(1500.0, 0.05, -750.0),
+        Vector3(-750.0, 0.05, 750.0)
+    ]
+    for index in range(checkpoints.size()):
+        _create_city_marker("V97DrivingCheckpoint_%02d" % (index + 1),
+            "نقطة القيادة %d / 5" % (index + 1), "v97_driving_checkpoint",
+            checkpoints[index], {"checkpoint_index":index}, Color("#D4AF37"),
+            str(index + 1), false, 5.4)
 
 func _create_city_marker(zone_id: String, title: String, action: String, position: Vector3,
         payload: Dictionary = {}, marker_color: Color = Color("#F2C94C"), icon: String = "E",
@@ -448,6 +476,9 @@ func _create_city_entry_markers() -> void:
         var title := str(record.get("name_ar", venue_id))
         if venue_id.is_empty() or role.is_empty():
             continue
+        # V97 owns dedicated interactive gates for these two training sites.
+        if category in ["driving_school", "training_range"]:
+            continue
         var entry := Vector3(float(coordinates[0]), float(coordinates[1]), float(coordinates[2]))
         var color := Color("#F2C94C")
         if role.begins_with("Gang HQ "):
@@ -494,6 +525,7 @@ func _create_city_parking_markers() -> void:
         {"id":"theatre_front","name":"موقف مسرح جزيرة الملاهي","pos":Vector3(1470,0,3810)},
         {"id":"downtown_theatre_front","name":"موقف المسرح وسط المدينة","pos":Vector3(110,0,48)},
         {"id":"lounge_front","name":"موقف الحانة","pos":Vector3(1940,0,3925)},
+        {"id":"driving_school_students","name":"موقف متدربي مدرسة تعليم السياقة","pos":Vector3(-808,0,632)},
         {"id":"downtown_public_01","name":"موقف وسط المدينة 1","pos":Vector3(-650,0,-650)},
         {"id":"downtown_public_02","name":"موقف وسط المدينة 2","pos":Vector3(650,0,-650)},
         {"id":"downtown_public_03","name":"موقف وسط المدينة 3","pos":Vector3(-650,0,650)},
@@ -574,8 +606,56 @@ func _build_gang_territory_zones() -> void:
             zone.set("detection_radius", 4.0)
             zone.set("zone_id", StringName("gang_turf_" + key))
 
+func fire_v97_training_shot() -> void:
+    if not is_instance_valid(v97_training_dashboard) or not bool(v97_training_dashboard.call("has_active_weapon_course")):
+        _set_status("ابدأ اختبار الرماية من الميدان أولاً.")
+        return
+    if not is_instance_valid(camera):
+        _set_status("كاميرا التصويب غير جاهزة.")
+        return
+    var origin := camera.global_position
+    var direction := -camera.global_transform.basis.z.normalized()
+    var query := PhysicsRayQueryParameters3D.create(origin, origin + direction * 100.0, 1, [])
+    query.collide_with_areas = false
+    query.collide_with_bodies = true
+    var hit := get_world_3d().direct_space_state.intersect_ray(query)
+    if hit.is_empty():
+        _set_status("لم تصب هدفاً؛ وجّه الكاميرا إلى لوحة الهدف وحاول مجدداً.")
+        return
+    var hit_node := hit.get("collider") as Node
+    while is_instance_valid(hit_node) and not hit_node.is_in_group("wise_city_civilian_range_targets"):
+        hit_node = hit_node.get_parent()
+    if not is_instance_valid(hit_node):
+        _set_status("الإصابة خارج أهداف التدريب المعتمدة.")
+        return
+    var target_index := int(hit_node.get_meta("target_index", -1))
+    var shot_error: Error = v97_training_dashboard.call("record_target_hit", target_index)
+    if shot_error != OK:
+        _set_status("تعذر تسجيل الإصابة: " + error_string(shot_error))
+
 func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName, payload: Dictionary) -> void:
     var action_text := str(action_key)
+    if action_key == &"v97_driving_school":
+        if is_instance_valid(v97_training_dashboard):
+            v97_training_dashboard.call("open_course", "driving")
+        else:
+            _set_status("واجهة مدرسة تعليم السياقة غير جاهزة.")
+        return
+    if action_key == &"v97_weapon_range":
+        if is_instance_valid(v97_training_dashboard):
+            v97_training_dashboard.call("open_course", "weapon")
+        else:
+            _set_status("واجهة ميدان الرماية غير جاهزة.")
+        return
+    if action_key == &"v97_driving_checkpoint":
+        if not is_instance_valid(v97_training_dashboard):
+            _set_status("واجهة التدريب غير جاهزة.")
+            return
+        var checkpoint_error: Error = v97_training_dashboard.call("advance_checkpoint",
+            int(payload.get("checkpoint_index", -1)))
+        if checkpoint_error != OK:
+            _set_status("لم يتم تسجيل نقطة القيادة: " + error_string(checkpoint_error))
+        return
     if action_text.begins_with("diamond_"):
         var interaction_key := action_text.trim_prefix("diamond_")
         if ApiClient.access_token.is_empty():
@@ -2101,8 +2181,7 @@ func _build_vehicle_panel(root: Control) -> void:
         ["تنفيذية فاخرة • 92,000","luxury_sedan"],["دفع رباعي • 52,000","family_suv"],
         ["طرق وعرة • 46,000","offroad_4x4"],["بيك أب • 36,000","pickup"],
         ["كهربائية • 61,000","electric_sedan"],["دراجة رياضية • 9,000","sport_motorcycle"],
-        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"],
-        ["حافلة • 90,000","city_bus"],["شاحنة نقل • 110,000","cargo_truck"]
+        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"]
     ]
     for item in models:
         vehicle_model_select.add_item(str(item[0]))
@@ -2970,8 +3049,11 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v22_job_state":
             if ApiClient.active_v22_job_run_id > 0:
                 var shift_text := "الوظيفة: %s | الوردية: %d | المرحلة التالية: %d/%d | إنجاز اليوم: %d/%d | دخل اليوم: %d WC$ | رتبة المهنة: %d (باقي %d ورديات للترقية)" % [str(payload.get("job_id", "")), ApiClient.active_v22_job_run_id, ApiClient.active_v22_job_stage + 1, int(payload.get("required_stages", 0)), int(payload.get("daily_completed", 0)), int(payload.get("daily_limit", 8)), int(payload.get("daily_earnings", 0)), int(payload.get("career_rank", 1)), int(payload.get("career_next_rank_at", 10))]
+                var job_vehicle: Variant = payload.get("job_vehicle", {})
+                if job_vehicle is Dictionary and not job_vehicle.is_empty() and is_instance_valid(vehicle_id_input):
+                    vehicle_id_input.text = str(job_vehicle.get("vehicle_id", ""))
                 if is_instance_valid(online_job_status_label): online_job_status_label.text = shift_text
-                _online_feedback("استُعيدت ورديتك المحفوظة. " + shift_text)
+                _online_feedback("استُعيدت ورديتك المحفوظة. " + shift_text + (" | لديك مركبة مهنية مؤقتة؛ أعدها لساحة التسليم قبل الإنهاء." if job_vehicle is Dictionary and not job_vehicle.is_empty() else ""))
             else:
                 var selected_job := str(payload.get("job_id", "Unemployed"))
                 var career_text := "وظيفتك الحالية: %s | ورديات اليوم: %d/%d | المتبقي: %d | دخل اليوم: %d WC$ | رتبة المهنة: %d" % [selected_job, int(payload.get("daily_completed", 0)), int(payload.get("daily_limit", 8)), int(payload.get("daily_remaining", 8)), int(payload.get("daily_earnings", 0)), int(payload.get("career_rank", 1))]
@@ -2981,7 +3063,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم تسجيل الوظيفة الجديدة على الخادم.")
             ApiClient.fetch_v22_job_state()
         "v22_start_job":
-            _online_feedback("بدأت وردية العمل رقم " + str(payload.get("run_id", "")) + ". نفّذ مراحلها بالتتابع.")
+            _online_feedback("بدأت وردية العمل رقم " + str(payload.get("run_id", "")) + ". المركبة المهنية عهدة مؤقتة؛ أعدها إلى ساحة التسليم قبل إنهاء الوردية.")
+            var job_vehicle: Variant = payload.get("job_vehicle", {})
+            if job_vehicle is Dictionary and not job_vehicle.is_empty():
+                var job_vehicle_id := int(job_vehicle.get("vehicle_id", 0))
+                if job_vehicle_id > 0:
+                    var dispatch_error := ApiClient.spawn_owned_vehicle(job_vehicle_id)
+                    if dispatch_error != OK:
+                        _online_feedback("تم فتح الوردية، لكن تعذر استدعاء مركبة المهمة: " + str(dispatch_error))
+                    elif is_instance_valid(vehicle_id_input):
+                        vehicle_id_input.text = str(job_vehicle_id)
             ApiClient.fetch_v22_job_state()
         "v22_job_progress":
             _online_feedback("تم اعتماد المرحلة: " + str(payload.get("stage_name", "")) + " (" + str(payload.get("completed_stages", 0)) + "/" + str(payload.get("required_stages", 0)) + ").")
@@ -4941,7 +5032,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
     # Every civilian model appears in exactly one dealership and faction fleets stay private.
     match role:
         "Standard Dealership":
-            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan","delivery_van","city_bus","cargo_truck"]
+            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan","delivery_van"]
         "Luxury Dealership":
             return ["luxury_sedan","luxury_limousine"]
         "Motorcycle Dealership":
@@ -4951,7 +5042,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
         "Legendary Dealership":
             return ["hypercar","spectral_gt_rs"]
         "Commercial Dealership":
-            return ["delivery_van","city_bus","cargo_truck"]
+            return ["delivery_van"]
     return []
 
 
@@ -5307,7 +5398,7 @@ func _interior_subtitle(role: String) -> String:
         "Police": return "الاستقبال • البلاغات • مكاتب الضباط"
         "Mosque": return "قاعة الصلاة"
         "Hospital": return "الاستقبال • العلاج"
-        "Commercial Dealership": return "فانات التوصيل • الحافلات • شاحنات البضائع"
+        "Commercial Dealership": return "فانات التوصيل والمركبات الخدمية المدنية"
         "Theatre": return "المسرح • المقاعد"
         "Auction Hall": return "منصة عرض المركبات"
         "Car Market": return "معرض المركبات"
@@ -6166,7 +6257,13 @@ func _process(delta: float) -> void:
             var local_animation_state := "cuffed" if is_handcuffed else (active_emote_state if active_emote_remaining > 0.0 else locomotion_state)
             ApiClient.send_world_input(Vector2.ZERO if is_handcuffed else move_input, false if is_handcuffed else run_held, local_animation_state)
         else:
-            ApiClient.send_world_position(sync_target.global_position, sync_target.rotation.y)
+            var vehicle_speed_mps := absf(float(vehicle.get("speed")))
+            if active_server_vehicle_id > 0 and not active_vehicle_lease_token.is_empty():
+                ApiClient.send_world_position(sync_target.global_position, sync_target.rotation.y,
+                    active_server_vehicle_id, active_vehicle_lease_token, "", vehicle_speed_mps)
+            elif not active_faction_lease_token.is_empty():
+                ApiClient.send_world_position(sync_target.global_position, sync_target.rotation.y,
+                    0, "", active_faction_lease_token, vehicle_speed_mps)
     _update_remote_players(delta)
     var character_visual := player.get_node_or_null("CharacterVisual")
     if character_visual and character_visual.has_method("set_motion"):
@@ -6210,7 +6307,7 @@ func _on_world_chat_bubble_received(channel: String, account_id: int, message: S
         RPChatService.show_overhead(speaker, str(decoded.get("kind", "chat")), str(decoded.get("text", message)))
 
 func _on_live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String = "") -> void:
-    if account_id <= 0: return
+    if account_id <= 0 or account_id == ApiClient.current_account_id: return
     var remote: Node3D = remote_players.get(account_id)
     if not is_instance_valid(remote):
         remote = Node3D.new()
@@ -6234,8 +6331,53 @@ func _on_live_player_update(account_id: int, position: Vector3, heading: float, 
         if not animation_state.is_empty():
             remote.set_meta("remote_animation_state", animation_state)
 
+func _on_live_player_vehicle_update(account_id: int, in_vehicle: bool, vehicle_id: int,
+        model_id: String, color: String, position: Vector3, heading: float, speed_mps: float) -> void:
+    if account_id <= 0 or account_id == ApiClient.current_account_id:
+        return
+    _on_live_player_update(account_id, position, heading, "")
+    var remote: Node3D = remote_players.get(account_id)
+    if not is_instance_valid(remote):
+        return
+    var character := remote.get_node_or_null("CharacterVisual") as Node3D
+    var remote_vehicle: Node3D = remote_vehicle_nodes.get(account_id)
+    if not in_vehicle or model_id.strip_edges().is_empty():
+        if is_instance_valid(remote_vehicle):
+            remote_vehicle.queue_free()
+        remote_vehicle_nodes.erase(account_id)
+        if is_instance_valid(character):
+            character.visible = true
+        return
+    if is_instance_valid(character):
+        character.visible = false
+    var safe_model_id := model_id.strip_edges().to_lower()
+    var created_remote_vehicle := false
+    if not is_instance_valid(remote_vehicle) or str(remote_vehicle.get_meta("remote_model_id", "")) != safe_model_id:
+        if is_instance_valid(remote_vehicle):
+            remote_vehicle.queue_free()
+        remote_vehicle = Node3D.new()
+        remote_vehicle.name = "RemoteVehicle_" + str(account_id)
+        remote_vehicle.set_process(false)
+        remote_vehicle.set_physics_process(false)
+        remote_vehicle.set_meta("remote_model_id", safe_model_id)
+        add_child(remote_vehicle)
+        if not VEHICLE_VISUAL_FACTORY.apply_model(remote_vehicle, safe_model_id, color):
+            remote_vehicle.queue_free()
+            return
+        remote_vehicle_nodes[account_id] = remote_vehicle
+        created_remote_vehicle = true
+    if created_remote_vehicle:
+        remote_vehicle.global_position = position
+        remote_vehicle.rotation.y = heading
+    remote_vehicle.set_meta("remote_target_position", position)
+    remote_vehicle.set_meta("remote_target_heading", heading)
+    remote_vehicle.set_meta("remote_vehicle_id", vehicle_id)
+    remote_vehicle.set_meta("remote_target_speed", speed_mps)
+    remote_vehicle.set_meta("remote_last_update", Time.get_ticks_msec() / 1000.0)
+
+
 func _on_live_player_avatar(account_id: int, avatar: Dictionary) -> void:
-    if account_id <= 0 or avatar.is_empty():
+    if account_id <= 0 or account_id == ApiClient.current_account_id or avatar.is_empty():
         return
     var remote: Node3D = remote_players.get(account_id)
     if not is_instance_valid(remote):
@@ -6295,6 +6437,26 @@ func _update_remote_nameplate(remote: Node3D, metadata: Dictionary) -> void:
 
 func _update_remote_players(delta: float) -> void:
     var now := Time.get_ticks_msec() / 1000.0
+    for account_id in remote_vehicle_nodes.keys():
+        var remote_vehicle: Node3D = remote_vehicle_nodes[account_id]
+        if not is_instance_valid(remote_vehicle):
+            remote_vehicle_nodes.erase(account_id)
+            continue
+        var vehicle_target: Vector3 = remote_vehicle.get_meta("remote_target_position", remote_vehicle.global_position)
+        var vehicle_heading := float(remote_vehicle.get_meta("remote_target_heading", remote_vehicle.rotation.y))
+        var vehicle_error := remote_vehicle.global_position.distance_to(vehicle_target)
+        if vehicle_error > 30.0:
+            remote_vehicle.global_position = vehicle_target
+        else:
+            remote_vehicle.global_position = remote_vehicle.global_position.lerp(
+                vehicle_target, 1.0 - exp(-delta / 0.085)
+            )
+        remote_vehicle.rotation.y = lerp_angle(
+            remote_vehicle.rotation.y, vehicle_heading, 1.0 - exp(-delta / 0.085)
+        )
+        VEHICLE_VISUAL_FACTORY.update_wheel_motion(
+            remote_vehicle, float(remote_vehicle.get_meta("remote_target_speed", 0.0)), 0.0, delta
+        )
     for account_id in remote_players.keys():
         var remote: Node3D = remote_players[account_id]
         if not is_instance_valid(remote):
@@ -6327,6 +6489,10 @@ func _on_world_player_left(account_id: int) -> void:
     if is_instance_valid(remote):
         remote.queue_free()
     remote_players.erase(account_id)
+    var remote_vehicle: Node3D = remote_vehicle_nodes.get(account_id)
+    if is_instance_valid(remote_vehicle):
+        remote_vehicle.queue_free()
+    remote_vehicle_nodes.erase(account_id)
 
 func _on_world_protocol_notice(kind: String, payload: Dictionary) -> void:
     if kind == "gang_threat":

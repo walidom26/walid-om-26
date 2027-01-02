@@ -1,4 +1,4 @@
-import os,tempfile
+import os,tempfile,time
 fd,path=tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL']='sqlite:///'+path; os.environ['JWT_SECRET']='v24-test-secret'
 from fastapi.testclient import TestClient
@@ -32,8 +32,22 @@ crime=c.post('/v24/crime/activities',headers=member,json={'activity_key':'vehicl
 assert c.get('/v24/crime/wanted',headers=member).json()['wanted']>0
 assert c.post('/v24/crime/evidence',headers=member,json={'evidence_type':'report','description':'دليل RP مختوم'}).status_code==200
 assert c.post('/v24/crime/reports',headers=member,json={'target_id':target['account_id'],'description':'بلاغ RP متوازن'}).status_code==200
+# Civilian weapon loadouts require a current V97 permit; non-lethal training gear remains available.
+denied=c.put('/v24/combat/loadout',headers=h(target['access_token']),json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}); assert denied.status_code==403,denied.text
+nonlethal=c.put('/v24/combat/loadout',headers=h(target['access_token']),json={'weapon_id':'nonlethal','ammo':6,'reserve_ammo':24}); assert nonlethal.status_code==200,nonlethal.text
+with SessionLocal() as db:
+    member_row=db.get(Account,b['account_id'])
+    training_now=int(time.time())
+    training_session=db.execute(text("""INSERT INTO v97_training_sessions
+        (account_id,server_id,course_id,vehicle_id,status,step_index,hit_targets,
+         started_at,updated_at,last_action_at,expires_at)
+        VALUES(:a,:s,'weapon',NULL,'completed',5,'0,1,2,3,4',:n,:n,:n,:x) RETURNING id"""),
+        {'a':b['account_id'],'s':member_row.server_id,'n':training_now,'x':training_now+86400}).first()
+    db.execute(text("INSERT INTO v97_weapon_permits(account_id,server_id,status,issued_at,expires_at,training_session_id) VALUES(:a,:s,'active',:n,:x,:session)"),
+               {'a':b['account_id'],'s':member_row.server_id,'n':training_now,'x':training_now+86400,'session':training_session[0]})
+    db.commit()
 assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10}).status_code==200
-fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==50 and fire.json()['clamped'] is True
+fire=c.post('/v24/combat/fire',headers=member,json={'target_id':target['account_id'],'weapon_id':'sidearm','amount':100}); assert fire.status_code==200 and fire.json()['damage']==20 and fire.json()['clamped'] is True
 assert c.post('/v24/combat/reload',headers=member).status_code==200
 assert c.post('/v24/court/roles',headers=ah,json={'account_id':judge['account_id'],'role':'judge','license_no':'J-V24-1'}).status_code==200
 case=c.post('/v24/court/cases',headers=leader,json={'defendant_id':target['account_id'],'charge':'V24 RP charge','details':'قضية اختبار'}); assert case.status_code==200,case.text

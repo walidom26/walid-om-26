@@ -1799,7 +1799,9 @@ func _create_commercial_venues() -> void:
 		{"id": "legendary_dealership", "asset": "external/cc0_mint/buildings/hotel-building.glb", "position": Vector3(300,0,190), "scale": 0.52},
 		{"id": "motorcycle_dealership", "asset": "external/cc0_mint/buildings/city-block-corner-building.glb", "position": Vector3(-268,0,172), "scale": 0.60},
 		{"id": "sports_dealership", "asset": "external/cc0_mint/buildings/art-deco-skyscraper.glb", "position": Vector3(412,0,342), "scale": 0.50},
-		{"id": "commercial_dealership", "asset": "external/cc0_buildings/industrial_metal_warehouse.glb", "position": Vector3(-420,0,360), "scale": 0.58}
+		{"id": "commercial_dealership", "asset": "external/cc0_buildings/industrial_metal_warehouse.glb", "position": Vector3(-420,0,360), "scale": 0.58},
+		{"id": "driving_school", "asset": "external/cc0_buildings/modern_school_building.glb", "position": Vector3(-930,0,620), "scale": 0.52},
+		{"id": "civilian_training_range", "asset": "external/cc0_buildings/industrial_metal_warehouse.glb", "position": Vector3(3600,0,2980), "scale": 0.40}
 	]
 	for venue in venues:
 		_add_commercial_venue(str(venue["id"]), str(venue["asset"]),
@@ -1807,6 +1809,113 @@ func _create_commercial_venues() -> void:
 	_create_six_gang_headquarters()
 	_create_city_retail_and_fuel_network()
 	_create_vehicle_market_plaza()
+	_create_v97_training_campuses()
+
+
+func _create_v97_training_campuses() -> void:
+	# Private, low-speed campus circuit. Course checkpoints match the V97 server constants.
+	var driving_center := Vector3(-820.0, 0.0, 620.0)
+	_ground_patch("V97DrivingPracticeAsphalt", Vector3(-710.0, -0.045, 760.0), Vector2(330.0, 330.0), ASPHALT)
+	for line_data in [
+		[Vector3(-850.0, 0.045, 620.0), Vector3(0.16, 0.035, 250.0)],
+		[Vector3(-570.0, 0.045, 620.0), Vector3(0.16, 0.035, 250.0)],
+		[Vector3(-710.0, 0.045, 500.0), Vector3(280.0, 0.035, 0.16)],
+		[Vector3(-710.0, 0.045, 900.0), Vector3(280.0, 0.035, 0.16)],
+	]:
+		_add_box(PAINT, line_data[0], line_data[1])
+	# Stop line and zebra crossing are prominent practical-test cues.
+	_add_box(PAINT, Vector3(-605.0, 0.05, 768.0), Vector3(48.0, 0.035, 0.22))
+	for stripe in range(7):
+		_add_box(PAINT, Vector3(-630.0 + float(stripe) * 8.0, 0.05, 850.0), Vector3(3.2, 0.035, 14.0))
+	# Compact training cones, not physics-heavy props.
+	for cone_index in range(12):
+		var cone := MeshInstance3D.new()
+		cone.name = "V97DrivingCone_%02d" % cone_index
+		var cone_mesh := CylinderMesh.new()
+		cone_mesh.top_radius = 0.04
+		cone_mesh.bottom_radius = 0.34
+		cone_mesh.height = 0.85
+		cone.mesh = cone_mesh
+		cone.position = Vector3(-860.0 + float(cone_index % 6) * 18.0, 0.42,
+			680.0 + float(cone_index / 6) * 150.0)
+		cone.material_override = _colored_material(Color("#E87532"), 0.72, 0.08)
+		cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(cone)
+	# A visible stop sign at the controlled intersection.
+	var stop_post := MeshInstance3D.new()
+	stop_post.name = "V97DrivingStopPost"
+	var post_mesh := CylinderMesh.new()
+	post_mesh.top_radius = 0.07
+	post_mesh.bottom_radius = 0.07
+	post_mesh.height = 3.0
+	stop_post.mesh = post_mesh
+	stop_post.position = Vector3(-590.0, 1.5, 768.0)
+	stop_post.material_override = _get_material(METAL)
+	add_child(stop_post)
+	var stop_board := MeshInstance3D.new()
+	stop_board.name = "V97DrivingStopBoard"
+	var stop_mesh := CylinderMesh.new()
+	stop_mesh.top_radius = 0.78
+	stop_mesh.bottom_radius = 0.78
+	stop_mesh.height = 0.12
+	stop_board.mesh = stop_mesh
+	stop_board.position = Vector3(-590.0, 2.7, 768.0)
+	stop_board.rotation.x = PI / 2.0
+	stop_board.material_override = _colored_material(Color("#B82C2C"), 0.8, 0.06)
+	add_child(stop_board)
+
+	# Civilian target range: enclosed backstop, five numbered steel silhouettes and a marked firing line.
+	_ground_patch("V97CivilianRangeFloor", Vector3(3450.0, -0.05, 3020.0), Vector2(150.0, 90.0), ASPHALT)
+	for wall_data in [
+		[Vector3(3375.0, 3.5, 3020.0), Vector3(1.2, 7.0, 90.0)],
+		[Vector3(3525.0, 3.5, 3020.0), Vector3(1.2, 7.0, 90.0)],
+		[Vector3(3450.0, 3.5, 3065.0), Vector3(150.0, 7.0, 1.2)],
+	]:
+		_add_box(CONCRETE, wall_data[0], wall_data[1])
+	_add_box(PAINT, Vector3(3450.0, 0.045, 2980.0), Vector3(145.0, 0.035, 0.35))
+	for target_index in range(5):
+		var target_root := Node3D.new()
+		target_root.name = "V97CivilianRangeTarget_%02d" % (target_index + 1)
+		target_root.position = Vector3(3420.0 + float(target_index) * 15.0, 0.0, 3045.0)
+		target_root.add_to_group("wise_city_civilian_range_targets")
+		target_root.set_meta("target_index", target_index)
+		target_root.set_meta("training_range_id", "v97_civilian_range")
+		add_child(target_root)
+		var stand := MeshInstance3D.new()
+		stand.name = "TargetStand"
+		var stand_mesh := BoxMesh.new()
+		stand_mesh.size = Vector3(0.12, 2.1, 0.12)
+		stand.mesh = stand_mesh
+		stand.position = Vector3(0.0, 1.05, 0.0)
+		stand.material_override = _get_material(METAL)
+		target_root.add_child(stand)
+		var board := MeshInstance3D.new()
+		board.name = "TrainingTargetBoard"
+		var board_mesh := BoxMesh.new()
+		board_mesh.size = Vector3(1.25, 1.15, 0.14)
+		board.mesh = board_mesh
+		board.position = Vector3(0.0, 2.05, 0.0)
+		board.material_override = _colored_material(Color("#A9B4B9"), 0.88, 0.04)
+		target_root.add_child(board)
+		var collision := StaticBody3D.new()
+		collision.name = "TrainingTargetCollision"
+		collision.collision_layer = 1
+		collision.collision_mask = 1
+		var shape := CollisionShape3D.new()
+		var hitbox := BoxShape3D.new()
+		hitbox.size = Vector3(1.35, 2.35, 0.25)
+		shape.shape = hitbox
+		shape.position.y = 1.6
+		collision.add_child(shape)
+		target_root.add_child(collision)
+		var number := Label3D.new()
+		number.name = "TargetNumber"
+		number.text = str(target_index + 1)
+		number.position = Vector3(0.0, 2.05, -0.09)
+		number.font_size = 30
+		number.outline_size = 5
+		number.modulate = Color("#14202A")
+		target_root.add_child(number)
 
 
 func set_diamond_bag_state(bag_payload: Dictionary) -> void:

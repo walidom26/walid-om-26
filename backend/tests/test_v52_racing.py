@@ -27,8 +27,15 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertIn('not vehicle or vehicle.stored or vehicle.health <= 0', RACING)
         self.assertIn("status='active' AND expires_at>:n", RACING)
         self.assertIn('not vehicle.lease_token or vehicle.lease_until <= now', RACING)
-        self.assertIn('يجب إخراج سيارة سليمة تملكها بعهدة قيادة نشطة قبل التسجيل', RACING)
-        self.assertIn('تحتاج إلى رخصة قيادة سارية للمشاركة في السباق', RACING)
+        self.assertIn('يجب إخراج مركبة مدنية سليمة بعهدة قيادة نشطة قبل التسجيل', RACING)
+        self.assertIn('تحتاج إلى رخصة قيادة سارية للمشاركة بهذا النوع من المركبات', RACING)
+        self.assertIn('if vehicle_spec.get("category") != "motorcycle":', RACING)
+
+    def test_motorcycles_do_not_require_a_car_license_but_job_fleet_is_excluded(self):
+        self.assertIn('vehicle_catalog = context["vehicle_catalog"]', RACING)
+        self.assertIn('if vehicle_spec.get("category") != "motorcycle":', RACING)
+        self.assertIn('if vehicle.job_run_id is not None or vehicle_spec.get("job_only", False) or vehicle_spec.get("faction"):', RACING)
+        self.assertIn('مركبات المهام والفصائل لا تدخل سباقات المواطنين', RACING)
 
     def test_checkpoint_requires_an_unexpired_owned_vehicle_lease(self):
         self.assertIn('vehicle = db.get(OwnedVehicle, entry.vehicle_id)', RACING)

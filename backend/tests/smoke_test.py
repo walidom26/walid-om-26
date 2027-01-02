@@ -292,6 +292,12 @@ with SessionLocal() as db:
     player_profile = db.scalar(select(Profile).where(Profile.account_id == player_id)); player_profile.bank = 5000000
     player_profile.cash = 100000
     db.commit()
+# Vehicle dispatch is tested only after the new car licence has been server-approved.
+license_req = client.post('/licenses/request', headers={"Authorization":"Bearer "+player_token}, json={"license_type":"car"})
+assert license_req.status_code == 200 and license_req.json()['status'] == 'pending'
+license_id = license_req.json()['id']
+assert client.patch(f'/admin/licenses/{license_id}', headers={"Authorization":"Bearer "+owner_token}, json={"status":"approved"}).status_code == 200
+assert client.get('/licenses', headers={"Authorization":"Bearer "+player_token}).json()[0]['status'] == 'approved'
 assert client.post('/vehicles/buy', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"economy_hatch"}).status_code == 200
 with SessionLocal() as db:
     fresh_vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == player_id))
@@ -310,10 +316,6 @@ assert client.post(f'/vehicles/{fresh_vehicle_id}/store', headers=vehicle_header
 assert client.post('/inventory/use', headers={"Authorization":"Bearer "+player_token}, json={"item_id":"water"}).status_code == 200
 print('PASS: V12.2 appearance save, garage retrieval, vehicle repair/refuel and inventory consumption')
 # V13: licenses, player reports, gang territories and once-per-day rewards.
-license_req = client.post('/licenses/request', headers={"Authorization":"Bearer "+player_token}, json={"license_type":"car"})
-assert license_req.status_code == 200 and license_req.json()['status'] == 'pending'
-license_id = license_req.json()['id']
-assert client.patch(f'/admin/licenses/{license_id}', headers={"Authorization":"Bearer "+owner_token}, json={"status":"approved"}).status_code == 200
 assert client.get('/licenses', headers={"Authorization":"Bearer "+player_token}).json()[0]['status'] == 'approved'
 report = client.post('/player-reports', headers={"Authorization":"Bearer "+player_token}, json={"target_account_id":owner_id,"category":"rule_break","description":"Player report test with enough details."})
 assert report.status_code == 200

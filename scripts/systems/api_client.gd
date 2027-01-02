@@ -3,6 +3,7 @@ extends Node
 signal request_finished(operation: String, success: bool, payload: Dictionary)
 signal request_started(operation: String)
 signal live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String)
+signal live_player_vehicle_update(account_id: int, in_vehicle: bool, vehicle_id: int, model_id: String, color: String, position: Vector3, heading: float, speed_mps: float)
 signal live_player_avatar(account_id: int, avatar: Dictionary)
 signal world_connection_changed(connected: bool)
 signal admin_notification(action: String, reason: String, duration_seconds: int)
@@ -895,13 +896,29 @@ func stop_world_session() -> void:
         _world_socket.close(1000, "client leaving")
     _set_status_world(false)
 
-func send_world_position(position: Vector3, heading: float) -> void:
+func send_world_position(position: Vector3, heading: float, vehicle_id: int, vehicle_lease_token: String, faction_lease_token: String, speed_mps: float) -> void:
     if _world_socket.get_ready_state() != WebSocketPeer.STATE_OPEN: return
     var now := Time.get_ticks_msec() / 1000.0
-    if now - _last_world_send < 0.05: return
+    if now - _last_world_send < 0.10: return
     _last_world_send = now
     _world_seq += 1
-    _world_socket.send_text(JSON.stringify({"type":"pose","seq":_world_seq,"x":position.x,"y":position.y,"z":position.z,"heading":heading,"rtt_ms":_world_rtt_ms}))
+    var packet := {
+        "seq":_world_seq,
+        "x":position.x,"y":position.y,"z":position.z,
+        "heading":heading,
+        "speed":absf(speed_mps),
+        "rtt_ms":_world_rtt_ms
+    }
+    if vehicle_id > 0 and vehicle_lease_token.length() >= 32:
+        packet["type"] = "vehicle_pose"
+        packet["vehicle_id"] = vehicle_id
+        packet["lease_token"] = vehicle_lease_token
+    elif faction_lease_token.length() >= 32:
+        packet["type"] = "faction_vehicle_pose"
+        packet["lease_token"] = faction_lease_token
+    else:
+        return
+    _world_socket.send_text(JSON.stringify(packet))
 
 func send_world_input(axis: Vector2, running: bool, animation_state: String = "") -> void:
     if _world_socket.get_ready_state() != WebSocketPeer.STATE_OPEN: return
@@ -968,7 +985,19 @@ func _process(_delta: float) -> void:
         var kind := str(parsed.get("type", ""))
         if kind == "player_position":
             var account_id := int(parsed.get("account_id", 0))
-            live_player_update.emit(account_id, Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0))), float(parsed.get("heading",0)), str(parsed.get("animation_state", "")))
+            var world_position := Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0)))
+            var world_heading := float(parsed.get("heading",0))
+            live_player_update.emit(account_id, world_position, world_heading, str(parsed.get("animation_state", "")))
+            live_player_vehicle_update.emit(
+                account_id,
+                bool(parsed.get("in_vehicle", false)),
+                int(parsed.get("vehicle_id", 0)),
+                str(parsed.get("vehicle_model_id", "")),
+                str(parsed.get("vehicle_color", "#20252b")),
+                world_position,
+                world_heading,
+                float(parsed.get("vehicle_speed", 0.0))
+            )
             if parsed.get("avatar", {}) is Dictionary:
                 live_player_avatar.emit(account_id, parsed.get("avatar", {}))
         elif kind == "player_left":
@@ -1463,6 +1492,24 @@ func fetch_v28_road_check(vehicle_id: int) -> Error:
 
 func fetch_v28_license_questions() -> Error:
     return _send("v28_license_questions", "/rp/civic/licenses/exam/questions", HTTPClient.METHOD_GET, {}, true)
+
+# V97: practical driving school and civilian firearm-permit training.
+func fetch_v97_training_state() -> Error:
+    return _send("v97_training_me", "/v97/training/me", HTTPClient.METHOD_GET, {}, true)
+
+func start_v97_training(course_id: String) -> Error:
+    if not ["driving", "weapon"].has(course_id): return ERR_INVALID_PARAMETER
+    return _send("v97_training_start", "/v97/training/start", HTTPClient.METHOD_POST, {"course_id":course_id}, true)
+
+func advance_v97_training_checkpoint(session_id: int, checkpoint_index: int) -> Error:
+    if session_id <= 0 or checkpoint_index < 0 or checkpoint_index > 4: return ERR_INVALID_PARAMETER
+    return _send("v97_training_checkpoint", "/v97/training/checkpoint", HTTPClient.METHOD_POST,
+        {"session_id":session_id,"checkpoint_index":checkpoint_index}, true)
+
+func record_v97_training_target_hit(session_id: int, target_index: int) -> Error:
+    if session_id <= 0 or target_index < 0 or target_index > 4: return ERR_INVALID_PARAMETER
+    return _send("v97_training_target_hit", "/v97/training/target-hit", HTTPClient.METHOD_POST,
+        {"session_id":session_id,"target_index":target_index}, true)
 
 # V39 mechanic and taxi service APIs.
 func v39_mechanic_create_order(x: float, z: float, vehicle_id: int = 0, kind: String = "repair", repair_type: String = "body") -> Error:
@@ -2151,7 +2198,7 @@ func fetch_v29_document_wallet() -> Error:
     return _send("v29_document_wallet", "/v29/documents/me", HTTPClient.METHOD_GET, {}, true)
 
 func present_v29_document(document_type: String, vehicle_id: int = 0) -> Error:
-    if not ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
+    if not ["identity", "driving_license", "weapon_permit", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
         return ERR_INVALID_PARAMETER
     if document_type == "vehicle_specs" and vehicle_id <= 0:
         return ERR_INVALID_PARAMETER
@@ -2161,7 +2208,7 @@ func present_v29_document(document_type: String, vehicle_id: int = 0) -> Error:
     return _send("v29_document_present", "/v29/documents/present", HTTPClient.METHOD_POST, body, true)
 
 func request_v29_document(target_account_id: int, document_type: String, vehicle_id: int = 0) -> Error:
-    if target_account_id <= 0 or not ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
+    if target_account_id <= 0 or not ["identity", "driving_license", "weapon_permit", "vehicle_specs", "work_record", "property_ownership"].has(document_type):
         return ERR_INVALID_PARAMETER
     if document_type == "vehicle_specs" and vehicle_id <= 0:
         return ERR_INVALID_PARAMETER

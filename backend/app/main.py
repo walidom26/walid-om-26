@@ -118,6 +118,9 @@ class OwnedVehicle(Base):
     world_z: Mapped[float] = mapped_column(Float, default=1.0)
     world_heading: Mapped[float] = mapped_column(Float, default=0.0)
     lease_token: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # Non-null only for temporary vehicles dispatched to one active V22 job shift.
+    # Such rows are never player-owned inventory and are removed when the shift closes.
+    job_run_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
     lease_until: Mapped[int] = mapped_column(Integer, default=0)
     last_state_at: Mapped[int] = mapped_column(Integer, default=0)
     last_reported_speed: Mapped[float] = mapped_column(Float, default=0.0)
@@ -567,6 +570,48 @@ class VehicleImpound(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
 Base.metadata.create_all(engine)
+# Safe schema upgrade: bind temporary job-fleet vehicles to one shift without
+# changing or reclassifying any existing player-owned vehicle rows.
+with engine.begin() as _job_vehicle_schema_conn:
+    _owned_vehicle_columns = {column["name"] for column in inspect(engine).get_columns("owned_vehicles")}
+    if "job_run_id" not in _owned_vehicle_columns:
+        _job_vehicle_schema_conn.execute(text("ALTER TABLE owned_vehicles ADD COLUMN job_run_id INTEGER NULL"))
+    _job_vehicle_schema_conn.execute(text(
+        "CREATE INDEX IF NOT EXISTS ix_owned_vehicles_job_run_id ON owned_vehicles(job_run_id)"
+    ))
+    # Legacy civilian purchases of buses/trucks are retained as audit/history rows,
+    # but their old driving leases are revoked. Current garage and API routes hide
+    # and reject these models unless a fresh V22 job run issues a temporary asset.
+    _job_vehicle_schema_conn.execute(text("""
+        UPDATE owned_vehicles
+        SET stored=1, locked=1, lease_token=NULL, lease_until=0, last_state_at=0
+        WHERE model_id IN ('city_bus','cargo_truck') AND job_run_id IS NULL
+    """))
+    # Retire any pre-rule civilian listings for legacy buses/trucks; keep their
+    # rows and history, but do not let an old bid or offer transfer them.
+    _job_vehicle_schema_conn.execute(text("""
+        UPDATE auction_listings SET status='cancelled'
+        WHERE item_type='vehicle'
+          AND item_ref IN (
+              SELECT CAST(id AS VARCHAR(48)) FROM owned_vehicles
+              WHERE model_id IN ('city_bus','cargo_truck') AND job_run_id IS NULL
+          )
+          AND status NOT IN ('settled','cancelled','expired')
+    """))
+    _job_vehicle_schema_conn.execute(text("""
+        UPDATE used_vehicle_listings SET status='cancelled'
+        WHERE vehicle_id IN (
+            SELECT id FROM owned_vehicles
+            WHERE model_id IN ('city_bus','cargo_truck') AND job_run_id IS NULL
+        ) AND status NOT IN ('sold','cancelled','expired')
+    """))
+    _job_vehicle_schema_conn.execute(text("""
+        UPDATE vehicle_sale_offers SET status='cancelled'
+        WHERE vehicle_id IN (
+            SELECT id FROM owned_vehicles
+            WHERE model_id IN ('city_bus','cargo_truck') AND job_run_id IS NULL
+        ) AND status NOT IN ('completed','cancelled','expired')
+    """))
 # Existing characters predate the first-entry guide; mark them as already onboarded.
 # New characters are explicitly initialized as incomplete in create_character below.
 with SessionLocal() as _onboarding_seed_db:
@@ -683,6 +728,11 @@ def current_user_account(authorization: Optional[str] = Header(default=None), db
         if int(payload["exp"]) < int(time.time()) or payload.get("kind") != "user": raise ValueError()
         user = db.get(UserAccount, int(payload["sub"]))
         if not user: raise ValueError()
+        # Do not keep an authentication read transaction open while a character
+        # creation endpoint acquires the serialized SQLite writer transaction.
+        # The detached object retains its loaded scalar fields (id/email/hash).
+        db.expunge(user)
+        db.rollback()
         return user
     except HTTPException:
         raise
@@ -1630,7 +1680,11 @@ def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends
 
 @app.get("/vehicles/mine")
 def my_vehicles(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == account.id)).all()
+    rows = db.scalars(select(OwnedVehicle).where(
+        OwnedVehicle.owner_account_id == account.id,
+        OwnedVehicle.job_run_id.is_(None),
+        OwnedVehicle.model_id.notin_(tuple(JOB_ONLY_VEHICLES.keys())),
+    )).all()
     result = [vehicle_payload(v) for v in rows]
     owned_ids = {int(v.id) for v in rows}
     now = int(time.time())
@@ -2325,7 +2379,165 @@ async def world_socket(websocket: WebSocket, room: str):
                     break
                 await live_world.send(websocket,{"type":"pong","nonce":str(packet.get("nonce",""))[:48],"server_time_ms":int(time.time()*1000)})
                 continue
+            if kind in {"vehicle_pose", "faction_vehicle_pose"}:
+                try:
+                    seq = int(packet.get("seq", current["last_seq"] + 1))
+                    xyz = [float(packet[k]) for k in ("x", "y", "z")]
+                    heading = float(packet.get("heading", 0.0))
+                    reported_speed = float(packet.get("speed", 0.0))
+                    lease_token = str(packet.get("lease_token", ""))
+                    vehicle_id = int(packet.get("vehicle_id", 0)) if kind == "vehicle_pose" else 0
+                    if (seq <= current["last_seq"] or seq > current["last_seq"] + 1000
+                            or len(lease_token) < 32 or len(lease_token) > 64
+                            or not all(math.isfinite(v) for v in xyz + [heading, reported_speed])
+                            or max(map(abs, xyz)) > 10000 or abs(heading) > 3600
+                            or reported_speed < 0.0 or vehicle_id < 0
+                            or (kind == "vehicle_pose" and vehicle_id <= 0)):
+                        raise ValueError()
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    live_world.metrics["rejected"] += 1
+                    continue
+                now_mono = time.monotonic()
+                if now_mono - float(current.get("last_pose_at", 0.0)) < live_world.POSE_INTERVAL:
+                    live_world.metrics["rejected"] += 1
+                    continue
+                jailed_until = refresh_socket_custody(account_id, current)
+                if jailed_until > int(time.time()) or refresh_socket_restraint(account_id, current):
+                    live_world.metrics["rejected"] += 1
+                    await live_world.send(websocket, {
+                        "type": "pose_rejected", "seq": seq, "reason": "vehicle_driving_forbidden"
+                    })
+                    continue
+
+                auth_cache = current.get("vehicle_auth_cache", {})
+                cache_valid = (
+                    isinstance(auth_cache, dict)
+                    and auth_cache.get("kind") == kind
+                    and int(auth_cache.get("vehicle_id", 0)) == vehicle_id
+                    and auth_cache.get("lease_token") == lease_token
+                    and now_mono < float(auth_cache.get("valid_until", 0.0))
+                )
+                if not cache_valid:
+                    try:
+                        now_wall = int(time.time())
+                        with SessionLocal() as vehicle_db:
+                            vehicle_account = vehicle_db.get(Account, account_id)
+                            if not vehicle_account or vehicle_account.server_id != character_server_id:
+                                raise HTTPException(403, "character_server_mismatch")
+                            vehicle_engine_level = 0
+                            vehicle_performance_level = 0
+                            if kind == "vehicle_pose":
+                                owned = vehicle_db.get(OwnedVehicle, vehicle_id)
+                                actor = authorize_vehicle_lease(
+                                    vehicle_db, owned, account_id, lease_token, now_wall, character_server_id
+                                )
+                                if not actor or not owned:
+                                    raise HTTPException(403, "vehicle_lease_invalid")
+                                _require_vehicle_driving_authority(vehicle_db, owned, vehicle_account, now_wall)
+                                vehicle_model_id = str(owned.model_id)
+                                vehicle_color = str(owned.color or "#20252b")
+                                vehicle_engine_level = max(0, min(10, int(owned.engine_level or 0)))
+                                vehicle_performance_level = max(0, min(10, int(owned.performance_level or 0)))
+                            else:
+                                faction_lease = vehicle_db.scalar(select(FactionVehicleLease).where(
+                                    FactionVehicleLease.account_id == account_id,
+                                    FactionVehicleLease.lease_token == lease_token,
+                                    FactionVehicleLease.active == True,
+                                    FactionVehicleLease.expires_at > now_wall,
+                                ))
+                                membership = vehicle_db.get(FactionMembership, account_id)
+                                if (not faction_lease or not membership or not membership.on_duty
+                                        or membership.faction_id != faction_lease.faction_id):
+                                    raise HTTPException(403, "faction_vehicle_lease_invalid")
+                                vehicle_model_id = str(faction_lease.model_id)
+                                vehicle_color = "#20252b"
+                                allowed_fleet = FACTION_FLEET.get(str(membership.faction_id), [])
+                                model_spec = VEHICLE_CATALOG.get(vehicle_model_id, {})
+                                if vehicle_model_id not in allowed_fleet or model_spec.get("faction") != membership.faction_id:
+                                    raise HTTPException(403, "faction_vehicle_not_authorized")
+                            model_spec = VEHICLE_CATALOG.get(vehicle_model_id, {})
+                            if not model_spec:
+                                raise HTTPException(403, "vehicle_model_unknown")
+                            max_speed = min(
+                                80.0,
+                                float(model_spec["max_speed"]) *
+                                (1.0 + 0.06 * vehicle_engine_level + 0.05 * vehicle_performance_level)
+                            )
+                        auth_cache = {
+                            "kind": kind,
+                            "vehicle_id": vehicle_id,
+                            "lease_token": lease_token,
+                            "model_id": vehicle_model_id,
+                            "color": vehicle_color,
+                            "max_speed": max_speed,
+                            "valid_until": now_mono + 0.75,
+                        }
+                        current["vehicle_auth_cache"] = auth_cache
+                    except HTTPException as exc:
+                        current.pop("vehicle_auth_cache", None)
+                        live_world.metrics["rejected"] += 1
+                        await live_world.send(websocket, {
+                            "type": "pose_rejected", "seq": seq,
+                            "reason": str(exc.detail)[:80],
+                        })
+                        continue
+
+                max_speed = float(auth_cache.get("max_speed", 0.0))
+                if max_speed <= 0.0 or reported_speed > max_speed * 1.35 + 0.5:
+                    live_world.metrics["rejected"] += 1
+                    await live_world.send(websocket, {
+                        "type": "pose_rejected", "seq": seq, "reason": "vehicle_speed_limit"
+                    })
+                    continue
+                prior = live_world.last_pose.get(account_id)
+                first_vehicle_pose = not current.get("vehicle_pose_seen", False)
+                dt = max(0.02, min(1.0, now_mono - float(current.get("last_vehicle_pose_at", now_mono))))
+                if prior:
+                    distance = math.sqrt(sum((xyz[i] - prior[i]) ** 2 for i in range(3)))
+                    movement_limit = 12.0 if first_vehicle_pose else max_speed * 1.35 * dt + 2.5
+                    if distance > min(650.0, movement_limit):
+                        live_world.metrics["rejected"] += 1
+                        await live_world.send(websocket, {
+                            "type": "pose_rejected", "seq": seq, "reason": "vehicle_movement_envelope"
+                        })
+                        continue
+
+                current["last_seq"] = seq
+                current["last_pose_at"] = now_mono
+                current["last_vehicle_pose_at"] = now_mono
+                current["vehicle_mode_active"] = True
+                current["vehicle_pose_seen"] = True
+                current["vehicle_pose_kind"] = kind
+                current["vehicle_pose_vehicle_id"] = vehicle_id
+                state = {
+                    "x": round(xyz[0], 3), "y": round(xyz[1], 3),
+                    "z": round(xyz[2], 3), "heading": round(heading % 360.0, 2),
+                }
+                current["state"] = state
+                live_world._index_pose(safe_room, account_id, current, state)
+                live_world.last_pose[account_id] = (xyz[0], xyz[1], xyz[2], now_mono, seq)
+                ack = {
+                    "type": "player_position", "account_id": account_id, "seq": seq,
+                    **state, "server_time_ms": int(time.time() * 1000),
+                    "vehicle_id": vehicle_id,
+                    "in_vehicle": True,
+                    "vehicle_model_id": str(auth_cache.get("model_id", "")),
+                    "vehicle_color": str(auth_cache.get("color", "#20252b")),
+                    "vehicle_speed": reported_speed,
+                }
+                ack["avatar"] = current.get("avatar", {})
+                await live_world.send(websocket, ack)
+                await live_world.broadcast_pose(safe_room, account_id, ack)
+                if now_mono - live_world.last_persist_at.get(account_id, 0.0) >= 5.0:
+                    live_world._queue_persist(account_id, state, current.get("session_epoch"))
+                    live_world.last_persist_at[account_id] = now_mono
+                continue
             if kind=="input":
+                current["vehicle_mode_active"] = False
+                current.pop("vehicle_auth_cache", None)
+                current["vehicle_pose_seen"] = False
+                current.pop("vehicle_pose_kind", None)
+                current.pop("vehicle_pose_vehicle_id", None)
                 jailed_until=refresh_socket_custody(account_id,current)
                 if jailed_until>int(time.time()):
                     cell=pin_socket_to_custody(safe_room,account_id,current)
@@ -2349,6 +2561,8 @@ async def world_socket(websocket: WebSocket, room: str):
                     await live_world.send(websocket,{"type":"input_rejected","seq":seq if "seq" in locals() else -1})
                     continue
                 room_name, ack=result
+                ack["in_vehicle"] = False
+                ack["vehicle_id"] = 0
                 ack["avatar"] = current.get("avatar", {})
                 await live_world.send(websocket, ack)
                 await live_world.broadcast_pose(room_name, account_id, ack)
@@ -2375,6 +2589,13 @@ async def world_socket(websocket: WebSocket, room: str):
                 await live_world.send(websocket, {"type":"pose_rejected", "reason":"legacy_position_disabled"})
                 continue
             if kind == "pose":
+                if current.get("vehicle_mode_active"):
+                    live_world.metrics["rejected"] += 1
+                    await live_world.send(websocket, {
+                        "type": "pose_rejected", "seq": int(packet.get("seq", -1)),
+                        "reason": "vehicle_pose_required",
+                    })
+                    continue
                 try:
                     xyz=[float(packet[k]) for k in ("x","y","z")]; heading=float(packet.get("heading",0)); seq=int(packet.get("seq",current["last_seq"]+1))
                     if not all(math.isfinite(v) for v in xyz+[heading]) or max(map(abs,xyz))>10000 or abs(heading)>3600 or seq<=current["last_seq"]: raise ValueError()
@@ -2390,14 +2611,15 @@ async def world_socket(websocket: WebSocket, room: str):
                     xyz=[float(previous.get("x",xyz[0])),float(previous.get("y",xyz[1])),float(previous.get("z",xyz[2]))]
                     heading=float(previous.get("heading",heading))
                 prior=live_world.last_pose.get(account_id)
-                # V66 pose packets are bounded for the fastest supported vehicle movement; legacy position packets are rejected.
+                # Generic pose packets represent an on-foot character only. Vehicle movement
+                # must use a lease-validated vehicle_pose packet with its speed envelope.
                 if prior:
                     dt=max(0.02,now-prior[3]); distance=math.sqrt(sum((xyz[i]-prior[i])**2 for i in range(3)))
-                    if distance>65.0*dt+2.0: live_world.metrics["rejected"]+=1; await live_world.send(websocket,{"type":"pose_rejected","seq":seq,"reason":"movement_envelope"}); continue
+                    if distance>8.5*dt+2.0: live_world.metrics["rejected"]+=1; await live_world.send(websocket,{"type":"pose_rejected","seq":seq,"reason":"movement_envelope"}); continue
                 current["last_seq"]=seq; current["last_pose_at"]=now
                 state={"x":round(xyz[0],3),"y":round(xyz[1],3),"z":round(xyz[2],3),"heading":round((heading%360),2)}
                 current["state"]=state; live_world._index_pose(safe_room,account_id,current,state); live_world.last_pose[account_id]=(*xyz,now,seq)
-                ack={"type":"player_position","account_id":account_id,"seq":seq,"x":state["x"],"y":state["y"],"z":state["z"],"heading":state["heading"],"server_time_ms":int(time.time()*1000)}
+                ack={"type":"player_position","account_id":account_id,"seq":seq,"x":state["x"],"y":state["y"],"z":state["z"],"heading":state["heading"],"server_time_ms":int(time.time()*1000),"in_vehicle":False,"vehicle_id":0}
                 ack["avatar"] = current.get("avatar", {})
                 await live_world.broadcast_pose(safe_room,account_id,ack)
                 if now-current.get("gang_security_check_at",0.0)>=1.0:
@@ -2549,8 +2771,8 @@ VEHICLE_CATALOG = {
     "spectral_gt_rs":{"name":"Spectral GT RS","price":780000,"category":"legendary","seats":2,"max_speed":88,"acceleration":20.0,"fuel_rate":1.85},
     "taxi_sedan":{"name":"City Taxi","price":22000,"category":"taxi","seats":5,"max_speed":40,"acceleration":8.5,"fuel_rate":0.75},
     "delivery_van":{"name":"Delivery Van","price":29000,"category":"delivery","seats":3,"max_speed":34,"acceleration":7.0,"fuel_rate":0.95},
-    "city_bus":{"name":"City Bus","price":90000,"category":"bus","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55},
-    "cargo_truck":{"name":"Cargo Truck","price":110000,"category":"truck","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75},
+    "city_bus":{"name":"City Bus","price":90000,"category":"bus","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55,"job_only":True,"required_job":"bus_driver"},
+    "cargo_truck":{"name":"Cargo Truck","price":110000,"category":"truck","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75,"job_only":True,"required_job":"trucker"},
     "police_sedan":{"name":"Police Patrol","price":0,"category":"police","faction":"police","seats":5,"max_speed":48,"acceleration":11.0,"fuel_rate":0.9},
     "police_suv":{"name":"Police SUV","price":0,"category":"police","faction":"police","seats":5,"max_speed":46,"acceleration":10.0,"fuel_rate":1.0},
     "swat_van":{"name":"SWAT Tactical Van","price":0,"category":"swat","faction":"police","seats":8,"max_speed":39,"acceleration":8.0,"fuel_rate":1.2},
@@ -2563,6 +2785,7 @@ VEHICLE_CATALOG = {
     "mechanic_tow":{"name":"Mechanic Tow Truck","price":0,"category":"mechanic","faction":"mechanic","seats":3,"max_speed":34,"acceleration":6.0,"fuel_rate":1.5},
     "taxi_minivan":{"name":"City Taxi Van","price":0,"category":"taxi","faction":"taxi","seats":7,"max_speed":38,"acceleration":7.5,"fuel_rate":1.0},
 }
+JOB_ONLY_VEHICLES = {"city_bus": "bus_driver", "cargo_truck": "trucker"}
 FACTION_FLEET = {
     "police":["police_sedan","police_suv","swat_van"],
     "army":["army_transport","army_suv"],
@@ -2571,8 +2794,87 @@ FACTION_FLEET = {
     "mechanic":["mechanic_tow"],
     "taxi":["taxi_minivan"],
 }
+def _active_job_vehicle_run(db, vehicle: OwnedVehicle, account: Account):
+    required_job = JOB_ONLY_VEHICLES.get(str(vehicle.model_id))
+    if not required_job or not vehicle.job_run_id or int(vehicle.owner_account_id) != int(account.id):
+        return None
+    return db.scalar(select(JobRun).where(
+        JobRun.id == int(vehicle.job_run_id),
+        JobRun.account_id == int(account.id),
+        JobRun.job_id == required_job,
+        JobRun.status == "active",
+    ))
+
+
+def _ensure_not_job_vehicle(vehicle: OwnedVehicle) -> None:
+    if vehicle.job_run_id is not None or str(vehicle.model_id) in JOB_ONLY_VEHICLES:
+        raise HTTPException(403, "مركبات الحافلات والشاحنات عهدة مهنية مؤقتة ولا تدخل ملكية المواطنين")
+
+
+V97_DRIVING_SCHOOL_POSITION = (-820.0, 0.0, 620.0)
+
+
+def _has_current_car_license(db: Session, account: Account, now: int) -> bool:
+    current = db.execute(text("""SELECT id FROM v28_license_applications
+        WHERE account_id=:account AND server_id=:server AND license_type='car'
+          AND status='active' AND expires_at>:now
+        ORDER BY id DESC LIMIT 1"""),
+        {"account": account.id, "server": account.server_id, "now": now}).first()
+    if current is not None:
+        return True
+    # Preserve legacy approved car licenses for characters created before V28;
+    # PlayerLicense is already keyed by account, so this fallback stays shard-local.
+    legacy = db.scalar(select(PlayerLicense.id).where(
+        PlayerLicense.account_id == account.id,
+        PlayerLicense.license_type == "car",
+        PlayerLicense.status == "active",
+    ).limit(1))
+    return legacy is not None
+
+
+def _has_active_driving_training(db: Session, account: Account, vehicle_id: int, now: int) -> bool:
+    return db.execute(text("""SELECT id FROM v97_training_sessions
+        WHERE account_id=:account AND server_id=:server AND course_id='driving'
+          AND vehicle_id=:vehicle AND status='active' AND expires_at>:now
+        ORDER BY id DESC LIMIT 1"""),
+        {"account": account.id, "server": account.server_id,
+         "vehicle": vehicle_id, "now": now}).first() is not None
+
+
+def _is_at_driving_school(account: Account) -> bool:
+    session = live_world.by_account.get(int(account.id))
+    pose = live_world.last_pose.get(int(account.id))
+    if not session or not pose or len(pose) < 4:
+        return False
+    room = str(session[0]) if isinstance(session, (tuple, list)) and session else ""
+    if not room.startswith(str(account.server_id) + ":"):
+        return False
+    if time.monotonic() - float(pose[3]) > 8.0:
+        return False
+    dx = float(pose[0]) - V97_DRIVING_SCHOOL_POSITION[0]
+    dz = float(pose[2]) - V97_DRIVING_SCHOOL_POSITION[2]
+    return math.hypot(dx, dz) <= 28.0
+
+
+def _require_vehicle_driving_authority(db: Session, row: OwnedVehicle, account: Account, now: int) -> None:
+    spec = VEHICLE_CATALOG.get(str(row.model_id), {})
+    if row.job_run_id is not None or spec.get("job_only", False):
+        if not _active_job_vehicle_run(db, row, account):
+            raise HTTPException(403, "انتهت عهدة مركبة العمل أو لا تطابق ورديتك النشطة")
+        return
+    if spec.get("faction"):
+        raise HTTPException(403, "مركبات الفصائل تُقاد بعهدة الفصيل فقط")
+    if spec.get("category") == "motorcycle":
+        return
+    if _has_current_car_license(db, account, now):
+        return
+    if _has_active_driving_training(db, account, int(row.id), now):
+        return
+    raise HTTPException(403, "رخصة سياقة السيارة مطلوبة؛ ابدأ من مدرسة السياقة بمركبتك المدنية")
+
+
 def vehicle_payload(v: OwnedVehicle) -> dict:
-    return {"id":v.id,"owner_account_id":v.owner_account_id,"model_id":v.model_id,"display_name":v.display_name,"plate":v.plate,"color":v.color,"health":v.health,"fuel":round(v.fuel,2),"odometer":round(v.odometer,2),"stored":v.stored,"locked":v.locked,"wheel_style":v.wheel_style,"engine_level":v.engine_level,"brakes_level":v.brakes_level,"suspension_level":v.suspension_level,"performance_level":v.performance_level,"extras":json.loads(v.extras_json or "[]"),"insurance_until":v.insurance_until,"position":{"x":v.world_x,"y":v.world_y,"z":v.world_z,"heading":v.world_heading}}
+    return {"id":v.id,"owner_account_id":v.owner_account_id,"model_id":v.model_id,"display_name":v.display_name,"plate":v.plate,"color":v.color,"health":v.health,"fuel":round(v.fuel,2),"odometer":round(v.odometer,2),"stored":v.stored,"locked":v.locked,"wheel_style":v.wheel_style,"engine_level":v.engine_level,"brakes_level":v.brakes_level,"suspension_level":v.suspension_level,"performance_level":v.performance_level,"extras":json.loads(v.extras_json or "[]"),"insurance_until":v.insurance_until,"job_vehicle":v.job_run_id is not None or str(v.model_id) in JOB_ONLY_VEHICLES,"position":{"x":v.world_x,"y":v.world_y,"z":v.world_z,"heading":v.world_heading}}
 PROPERTY_CATALOG = {
     "studio_01": ("استوديو سكني", 25000), "apartment_02": ("شقة عائلية", 65000),
     "villa_01": ("فيلا فاخرة", 240000), "garage_01": ("مرآب خاص", 42000)
@@ -2723,7 +3025,7 @@ def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account)
 
 @app.get("/vehicles/catalog")
 def vehicle_catalog():
-    return [{"id":key,**value,"available_to_players":value["price"] > 0} for key,value in VEHICLE_CATALOG.items()]
+    return [{"id":key,**value,"available_to_players":value["price"] > 0 and not value.get("faction") and not value.get("job_only", False)} for key,value in VEHICLE_CATALOG.items()]
 
 @app.get("/vehicles/showrooms")
 def vehicle_showrooms():
@@ -2731,7 +3033,7 @@ def vehicle_showrooms():
     civilian = [
         {"id": key, **value}
         for key, value in VEHICLE_CATALOG.items()
-        if value.get("price", 0) > 0 and not value.get("faction")
+        if value.get("price", 0) > 0 and not value.get("faction") and not value.get("job_only", False)
     ]
     # Keep each advertised dealership separate. In particular, sports and
     # legendary vehicles must never silently fall into the standard showroom.
@@ -2753,7 +3055,10 @@ def buy_vehicle(data: PurchaseIn, account: Account = Depends(current_account), d
     if data.item_id not in VEHICLE_CATALOG: raise HTTPException(404, "Vehicle not found")
     item = VEHICLE_CATALOG[data.item_id]
     name, price = item["name"], item["price"]
-    if price <= 0: raise HTTPException(403, "Faction vehicle is not sold to civilians")
+    if item.get("job_only", False):
+        raise HTTPException(403, "هذه المركبة مخصصة لوردية مهنية ولا تباع للمواطنين")
+    if price <= 0 or item.get("faction"):
+        raise HTTPException(403, "Faction vehicle is not sold to civilians")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
     profile.bank -= price
@@ -3492,6 +3797,8 @@ def _auction_escrow_integrity_error(row: AuctionListing) -> Optional[str]:
 def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     if data.item_type=="vehicle":
         item=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.item_id).with_for_update())
+        if item:
+            _ensure_not_job_vehicle(item)
         if not item or item.owner_account_id!=account.id or not item.stored: raise HTTPException(404,"Stored owned vehicle not found")
         now=int(time.time()); ref=str(item.id)
         active=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==ref,AuctionListing.status=="open"))
@@ -3585,6 +3892,8 @@ def auction_buy_now(listing_id:int,account:Account=Depends(current_account),db:S
     auction_vehicle=None
     if row.item_type=="vehicle":
         auction_vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
+        if auction_vehicle:
+            _ensure_not_job_vehicle(auction_vehicle)
         if not auction_vehicle or auction_vehicle.owner_account_id!=row.seller_id or auction_vehicle.stored or auction_vehicle.lease_token or auction_vehicle.lease_until>now:
             raise HTTPException(409,"Auction vehicle is no longer safely listed by its seller")
     else:
@@ -4170,6 +4479,8 @@ def cancel_auction(listing_id:int,account:Account=Depends(current_account),db:Se
         db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Cancelled auction #{row.id}"))
     if row.item_type=="vehicle":
         vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
+        if vehicle:
+            _ensure_not_job_vehicle(vehicle)
         if vehicle and vehicle.owner_account_id==row.seller_id:
             vehicle.stored=True
             vehicle.locked=True
@@ -4452,6 +4763,7 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
     # Serialize service requests and lock both owned vehicle and wallet before calculating charges.
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before service")
     if row.stored: raise HTTPException(400,"Take the vehicle out of the garage first")
@@ -4490,6 +4802,21 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     if not row: raise HTTPException(404,"Owned vehicle not found")
     now=int(time.time())
     is_owner = int(row.owner_account_id) == int(account.id)
+    job_only = str(row.model_id) in JOB_ONLY_VEHICLES
+    if job_only and not _active_job_vehicle_run(db, row, account):
+        raise HTTPException(403, "هذه المركبة لا تُستدعى إلا أثناء وردية الحافلة أو الشاحنة المرتبطة بها")
+    if row.job_run_id is not None and not job_only:
+        raise HTTPException(403, "عهدة المركبة المهنية غير صالحة لهذا الطراز")
+    vehicle_spec = VEHICLE_CATALOG.get(str(row.model_id))
+    if not vehicle_spec:
+        raise HTTPException(400, "Unknown vehicle model")
+    if vehicle_spec.get("faction"):
+        raise HTTPException(403, "مركبات الفصائل تُستدعى من مرآب الفصيل فقط")
+    if not job_only and vehicle_spec.get("category") != "motorcycle" and not _has_current_car_license(db, account, now):
+        # Learner vehicles may be spawned only at the academy gate, then movement
+        # is locked to an active V97 driving session bound to this exact vehicle.
+        if not _has_active_driving_training(db, account, int(row.id), now) and not (is_owner and _is_at_driving_school(account)):
+            raise HTTPException(403, "تحتاج إلى رخصة سياقة سيارة سارية؛ لا يسمح باستثناء المتدرب إلا لسيارته الشخصية من مدرسة السياقة")
     booking = None
     if not is_owner:
         booking = find_handover_booking(db, vehicle_id, account.id, row.owner_account_id, now, account.server_id)
@@ -4515,6 +4842,41 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             WHERE vehicle_id=:vehicle AND status='active_driving' AND expires_at<=:now"""),
             {"vehicle":vehicle_id,"now":now})
     saved_position=db.get(PlayerState,account.id)
+    learner_dispatch = (
+        not job_only
+        and vehicle_spec.get("category") != "motorcycle"
+        and not _has_current_car_license(db, account, now)
+        and not _has_active_driving_training(db, account, int(row.id), now)
+        and is_owner
+        and _is_at_driving_school(account)
+    )
+    if learner_dispatch:
+        live_pose = live_world.last_pose.get(int(account.id))
+        live_session = live_world.by_account.get(int(account.id))
+        live_state = None
+        if live_session:
+            room, live_socket = live_session
+            live_entry = live_world.rooms.get(room, {}).get(int(account.id))
+            live_state = live_entry.get("state") if live_entry and live_entry.get("ws") is live_socket else None
+        if live_state is not None or (live_pose is not None and len(live_pose) >= 3):
+            learner_x = float(live_state.get("x", live_pose[0] if live_pose else 0.0)) if live_state is not None else float(live_pose[0])
+            learner_y = float(live_state.get("y", live_pose[1] if live_pose else 0.15)) if live_state is not None else float(live_pose[1])
+            learner_z = float(live_state.get("z", live_pose[2] if live_pose else 0.0)) if live_state is not None else float(live_pose[2])
+            learner_heading = float(live_state.get("heading", saved_position.heading if saved_position else 0.0)) if live_state is not None else float(saved_position.heading if saved_position else 0.0)
+            if saved_position is None:
+                saved_position = PlayerState(
+                    account_id=account.id,
+                    x=learner_x,
+                    y=learner_y,
+                    z=learner_z,
+                    heading=learner_heading,
+                )
+                db.add(saved_position)
+            else:
+                saved_position.x = learner_x
+                saved_position.y = learner_y
+                saved_position.z = learner_z
+                saved_position.heading = learner_heading
     requested_coordinates = (data.x, data.y, data.z) if data is not None else (None, None, None)
     if any(value is not None for value in requested_coordinates):
         if any(value is None for value in requested_coordinates) or not saved_position:
@@ -4537,7 +4899,11 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
 def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
-    if not row: raise HTTPException(404,"Owned vehicle not found")
+    if not row or row.server_id != account.server_id:
+        # Hide vehicles belonging to another game server; never reveal their
+        # lease or custody state to a character on a different server.
+        raise HTTPException(404,"Owned vehicle not found")
+    _require_vehicle_driving_authority(db, row, account, now)
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
@@ -4568,6 +4934,7 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
+    _require_vehicle_driving_authority(db, row, account, now)
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
@@ -4586,7 +4953,41 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
 def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
-    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()),account.server_id)
+    store_now = int(time.time())
+    job_run = None
+    if str(row.model_id) in JOB_ONLY_VEHICLES:
+        job_run = _active_job_vehicle_run(db, row, account)
+        if not job_run:
+            raise HTTPException(403, "لا يمكن إرجاع هذه المركبة بعد انتهاء الوردية؛ راجع الإدارة")
+        route = JOB_STAGE_WAYPOINTS_V22.get(str(job_run.job_id), [])
+        final_point = route[-1] if route else None
+        current_position = _v22_current_world_position(account.id)
+        if not route or current_position is None:
+            raise HTTPException(409, "اتصل بعالم اللعب وأعد المركبة إلى نقطة تسليم الوظيفة")
+        live_session = live_world.by_account.get(int(account.id))
+        if not live_session:
+            raise HTTPException(409, "اتصل بعالم اللعب وأعد مركبة الوردية إلى ساحة التسليم")
+        live_room, live_socket = live_session
+        live_entry = live_world.rooms.get(live_room, {}).get(int(account.id))
+        if (not live_entry or live_entry.get("ws") is not live_socket
+                or not live_entry.get("vehicle_mode_active")
+                or live_entry.get("vehicle_pose_kind") != "vehicle_pose"
+                or int(live_entry.get("vehicle_pose_vehicle_id", 0)) != int(row.id)):
+            raise HTTPException(403, "يجب أن تكون داخل الحافلة أو الشاحنة المصروفة عند تسليمها")
+        vehicle_distance = math.hypot(
+            current_position["x"] - float(final_point["x"]),
+            current_position["z"] - float(final_point["z"]),
+        )
+        if vehicle_distance > 32.0:
+            raise HTTPException(403, "أعد الحافلة أو الشاحنة نفسها إلى ساحة التسليم المحددة")
+        # Persist the last authenticated vehicle pose before releasing its lease.
+        row.world_x = float(current_position["x"])
+        row.world_y = float(current_position.get("y", row.world_y))
+        row.world_z = float(current_position["z"])
+        row.world_heading = float(current_position.get("heading", row.world_heading))
+    elif row.job_run_id is not None:
+        raise HTTPException(403, "عهدة المركبة المهنية غير صالحة")
+    vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,store_now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
@@ -4605,6 +5006,7 @@ def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends
 def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     if int(row.owner_account_id) != int(account.id):
         if not data.lease_token or not authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()),account.server_id):
             raise HTTPException(403,"Only the legal owner or current delegated driver can change the vehicle lock")
@@ -4614,6 +5016,7 @@ def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Dep
 def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     if not row.stored: raise HTTPException(409,"Store the vehicle before customization")
     if not any([data.color,data.wheel_style,data.plate,data.extras is not None]): raise HTTPException(400,"No customization selected")
     extras_allowed={"spoiler","roof_rack","bullbar","lightbar","siren","taxi_sign","tow_hook"}
@@ -4636,6 +5039,7 @@ def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Accou
 def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     if not row.stored: raise HTTPException(409,"Store the vehicle before upgrading")
     fields={"engine":"engine_level","brakes":"brakes_level","suspension":"suspension_level","performance":"performance_level"}
     field=fields[data.upgrade]; level=int(getattr(row,field))
@@ -4651,6 +5055,7 @@ def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=D
 def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before insurance service")
     profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update()); now=int(time.time())
@@ -4674,6 +5079,7 @@ def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depend
     now=int(time.time())
     vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.vehicle_id).with_for_update())
     if not vehicle or vehicle.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(vehicle)
     if not vehicle.stored: raise HTTPException(409,"Store the vehicle before listing it")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
     auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(vehicle.id),AuctionListing.status=="open"))
@@ -4703,6 +5109,8 @@ def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_acco
     if not listing or listing.status!="open" or listing.expires_at<=now: raise HTTPException(404,"Used vehicle listing is no longer available")
     if listing.seller_id==account.id: raise HTTPException(400,"Cannot buy your own listing")
     vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==listing.vehicle_id).with_for_update())
+    if vehicle:
+        _ensure_not_job_vehicle(vehicle)
     seller_account=db.get(Account,listing.seller_id)
     if not seller_account or seller_account.server_id!=account.server_id: raise HTTPException(409,"Used-car listings are limited to the same server")
     seller=db.scalar(select(Profile).where(Profile.account_id==listing.seller_id).with_for_update())
@@ -4729,6 +5137,7 @@ def cancel_used_vehicle_listing(listing_id:int,account:Account=Depends(current_a
 def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    _ensure_not_job_vehicle(row)
     buyer_account=db.get(Account,data.buyer_account_id)
     if data.buyer_account_id==account.id or not buyer_account or buyer_account.server_id!=account.server_id: raise HTTPException(400,"Buyer must be a different account on the same server")
     if not row.stored: raise HTTPException(409,"Store the vehicle before sale")
@@ -4760,6 +5169,8 @@ def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_acco
         raise HTTPException(409,"Sale offer participants must belong to the same server")
     if offer.seller_confirmed and offer.buyer_confirmed:
         vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==offer.vehicle_id).with_for_update())
+        if vehicle:
+            _ensure_not_job_vehicle(vehicle)
         seller=db.scalar(select(Profile).where(Profile.account_id==offer.seller_id).with_for_update())
         buyer=db.scalar(select(Profile).where(Profile.account_id==offer.buyer_id).with_for_update())
         if not vehicle or vehicle.owner_account_id!=offer.seller_id or not vehicle.stored: raise HTTPException(409,"Vehicle ownership or storage changed")
@@ -6004,6 +6415,12 @@ JOB_STAGE_WAYPOINTS_V22 = {
         {"name": "مقر الحرس الجمهوري", "x": 2750.0, "z": -4075.0},
     ],
 }
+# Dispatch yards are separate from the first work checkpoint so the driver
+# must take the assigned vehicle and begin the route rather than auto-complete stage 1.
+JOB_VEHICLE_DEPOTS_V22 = {
+    "bus_driver": {"model_id": "city_bus", "name": "حافلة النقل البلدي", "x": -132.0, "z": -18.0, "radius": 26.0},
+    "trucker": {"model_id": "cargo_truck", "name": "شاحنة بضائع الميناء", "x": -4280.0, "z": 0.0, "radius": 30.0},
+}
 JOB_STAGE_WAYPOINT_RADIUS_V22 = 18.0
 JOB_STAGE_POSE_MAX_AGE_SECONDS_V22 = 12.0
 
@@ -6282,6 +6699,19 @@ def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_de
         JobRun.completed_at >= day_start,
     )).all()
     total_completed = db.query(JobRun).filter(JobRun.account_id==account.id,JobRun.status=="completed").count()
+    job_vehicle = db.scalar(select(OwnedVehicle).where(
+        OwnedVehicle.job_run_id == run.id,
+        OwnedVehicle.owner_account_id == account.id,
+    )) if run else None
+    job_vehicle_payload = None
+    if job_vehicle:
+        job_vehicle_payload = {
+            "vehicle_id": int(job_vehicle.id),
+            "model_id": str(job_vehicle.model_id),
+            "display_name": str(job_vehicle.display_name),
+            "stored": bool(job_vehicle.stored),
+            "lease_expires_at": int(job_vehicle.lease_until or 0),
+        }
     return {
         "job_id":profile.job,
         "active_run":run.id if run else None,
@@ -6297,6 +6727,7 @@ def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_de
         "career_progress":total_completed % 10,
         "career_next_rank_at":10 - (total_completed % 10),
         "next_waypoint": _v22_waypoint_payload(run.job_id, active_stages) if run else None,
+        "job_vehicle": job_vehicle_payload,
     }
 @app.post("/v22/jobs/accept")
 def v22_accept_job(data:V22JobStartIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -6315,9 +6746,83 @@ def v22_start_job(account:Account=Depends(current_account),db:Session=Depends(se
     p=_v22_profile(db,account.id); jid=p.job if p.job in JOB_CATALOG_V22 else None
     if not jid: raise HTTPException(400,"Choose an eligible V22 job first")
     if jid=="street_racer": raise HTTPException(409,"استخدم لوحة سباقات المدينة؛ لا تُحتسب مهنة السباق عبر مهام عامة")
-    if db.scalar(select(JobRun).where(JobRun.account_id==account.id,JobRun.status=="active")): raise HTTPException(409,"A job run is already active")
-    run=JobRun(account_id=account.id,job_id=jid,started_at=int(time.time())); db.add(run); db.commit(); db.refresh(run)
-    return {"run_id":run.id,"job_id":jid,"location":JOB_CATALOG_V22[jid][1],"stages":JOB_CATALOG_V22[jid][6],"started_at":run.started_at,"first_waypoint":_v22_waypoint_payload(jid,0)}
+    if db.scalar(select(JobRun).where(JobRun.account_id==account.id,JobRun.status=="active")):
+        raise HTTPException(409,"A job run is already active")
+    now = int(time.time())
+    depot = JOB_VEHICLE_DEPOTS_V22.get(jid)
+    current_position = _v22_current_world_position(account.id) if depot else None
+    if depot:
+        if current_position is None:
+            raise HTTPException(409, "اتصل بعالم اللعب وأرسل موقعاً حديثاً قبل استلام مركبة المهمة")
+        live_session = live_world.by_account.get(account.id)
+        if not live_session or not str(live_session[0]).startswith(str(account.server_id) + ":"):
+            raise HTTPException(403, "جلسة اللعب لا تطابق الخادم المحدد للشخصية")
+        depot_distance = math.hypot(
+            current_position["x"] - float(depot["x"]),
+            current_position["z"] - float(depot["z"]),
+        )
+        if depot_distance > float(depot["radius"]):
+            raise HTTPException(403, "ابدأ الوردية من مستودع المركبة المهنية المحدد على الخريطة")
+    run=JobRun(account_id=account.id,job_id=jid,started_at=now)
+    db.add(run)
+    db.flush()
+    job_vehicle_payload = None
+    if depot:
+        # Refresh the durable player position from the just-verified live world pose.
+        # The normal vehicle-spawn endpoint uses this position to place the dispatched fleet asset.
+        state = db.get(PlayerState, account.id)
+        if state is None:
+            state = PlayerState(
+                account_id=account.id,
+                x=float(current_position["x"]),
+                y=0.15,
+                z=float(current_position["z"]),
+                heading=0.0,
+            )
+            db.add(state)
+        else:
+            state.x = float(current_position["x"])
+            state.y = 0.15
+            state.z = float(current_position["z"])
+            state.updated_at = datetime.now(timezone.utc)
+        model_id = str(depot["model_id"])
+        model = VEHICLE_CATALOG[model_id]
+        job_vehicle = OwnedVehicle(
+            owner_account_id=account.id,
+            model_id=model_id,
+            display_name=str(depot["name"]),
+            plate="WJB" + secrets.token_hex(3).upper(),
+            color="#D4AF37",
+            stored=True,
+            locked=True,
+            fuel=100.0,
+            world_x=float(current_position["x"]) + 3.0,
+            world_y=0.55,
+            world_z=float(current_position["z"]),
+            job_run_id=int(run.id),
+        )
+        db.add(job_vehicle)
+        db.flush()
+        job_vehicle_payload = {
+            "vehicle_id": int(job_vehicle.id),
+            "model_id": model_id,
+            "display_name": str(depot["name"]),
+            "plate": job_vehicle.plate,
+            "dispatch_depot": str(JOB_CATALOG_V22[jid][1]),
+            "required_job": jid,
+            "available_to_players": False,
+        }
+    db.commit()
+    db.refresh(run)
+    return {
+        "run_id":run.id,
+        "job_id":jid,
+        "location":JOB_CATALOG_V22[jid][1],
+        "stages":JOB_CATALOG_V22[jid][6],
+        "started_at":run.started_at,
+        "first_waypoint":_v22_waypoint_payload(jid,0),
+        "job_vehicle":job_vehicle_payload,
+    }
 JOB_STAGE_MIN_GAP_SECONDS = 8
 
 @app.post("/v22/jobs/progress")
@@ -6339,6 +6844,45 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
         raise HTTPException(409, detail={"message": "يجب الاتصال بالعالم وإرسال موقع حديث قبل اعتماد نقطة العمل", "reason": "fresh_world_pose_required"})
     waypoint = route[idx]
     distance = math.hypot(current_position["x"] - float(waypoint["x"]), current_position["z"] - float(waypoint["z"]))
+    if run.job_id in JOB_VEHICLE_DEPOTS_V22:
+        # Bus/truck stages must be completed in the exact vehicle issued to this
+        # active shift. A player walking to the marker cannot progress a transport run.
+        job_vehicle = db.scalar(select(OwnedVehicle).where(
+            OwnedVehicle.job_run_id == run.id,
+            OwnedVehicle.owner_account_id == account.id,
+            OwnedVehicle.model_id == JOB_VEHICLE_DEPOTS_V22[run.job_id]["model_id"],
+        ).with_for_update())
+        now = int(time.time())
+        if (not job_vehicle or job_vehicle.stored or not job_vehicle.lease_token
+                or job_vehicle.lease_until <= now or job_vehicle.last_state_at < now - 25):
+            raise HTTPException(409, "استدعِ مركبة الوردية وأرسل حالتها الحديثة قبل اعتماد مرحلة النقل")
+        authority = authorize_vehicle_lease(
+            db, job_vehicle, account.id, str(job_vehicle.lease_token), now, account.server_id
+        )
+        if authority != "owner":
+            raise HTTPException(403, "عهدة الحافلة أو الشاحنة المهنية غير صالحة لهذه الوردية")
+        live_session = live_world.by_account.get(int(account.id))
+        if not live_session:
+            raise HTTPException(409, "يجب أن تبقى متصلاً بعالم اللعب داخل مركبة الوردية")
+        live_room, live_socket = live_session
+        live_entry = live_world.rooms.get(live_room, {}).get(int(account.id))
+        if (not live_entry or live_entry.get("ws") is not live_socket
+                or not live_entry.get("vehicle_mode_active")
+                or live_entry.get("vehicle_pose_kind") != "vehicle_pose"
+                or int(live_entry.get("vehicle_pose_vehicle_id", 0)) != int(job_vehicle.id)):
+            raise HTTPException(403, "حرّك الحافلة أو الشاحنة المصروفة نفسها؛ لا تُحتسب الحركة سيراً على الأقدام")
+        # _v22_current_world_position comes from this exact lease-validated
+        # vehicle_pose packet, not the slower durable vehicle snapshot.
+        distance = math.hypot(
+            current_position["x"] - float(waypoint["x"]),
+            current_position["z"] - float(waypoint["z"]),
+        )
+        if distance > JOB_STAGE_WAYPOINT_RADIUS_V22:
+            raise HTTPException(409, detail={
+                "message": "يجب وصول الحافلة أو الشاحنة المهنية نفسها إلى نقطة المهمة",
+                "distance_m": round(distance, 1),
+                "required_radius_m": JOB_STAGE_WAYPOINT_RADIUS_V22,
+            })
     if distance > JOB_STAGE_WAYPOINT_RADIUS_V22:
         raise HTTPException(409, detail={"message": "أنت بعيد عن نقطة العمل المحددة على الخريطة", "distance_m": round(distance, 1), "required_radius_m": JOB_STAGE_WAYPOINT_RADIUS_V22})
     if done:
@@ -6360,6 +6904,14 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
     if not run or run.account_id!=account.id: raise HTTPException(404,"Job run not found")
     if run.status!="active": raise HTTPException(409,"Job already completed")
     if run.job_id=="street_racer": raise HTTPException(409,"لا تُصرف مكافأة السباق عبر إكمال الوظائف العامة")
+    job_vehicle = db.scalar(select(OwnedVehicle).where(
+        OwnedVehicle.job_run_id == run.id,
+        OwnedVehicle.owner_account_id == account.id,
+    ).with_for_update())
+    if job_vehicle:
+        if not job_vehicle.stored or job_vehicle.lease_token:
+            raise HTTPException(409, "أعد الحافلة أو الشاحنة المهنية إلى ساحة التسليم قبل إنهاء الوردية")
+        db.delete(job_vehicle)
     # Serialize all paid completions for this account, not merely this run.
     # Locking only JobRun allows two different active runs to pass the daily
     # cap check concurrently and both issue a payout at the limit.
@@ -6391,6 +6943,14 @@ def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Sessi
         raise HTTPException(404,"Job run not found")
     if run.status!="active":
         raise HTTPException(409,"Only an active shift can be abandoned")
+    job_vehicle = db.scalar(select(OwnedVehicle).where(
+        OwnedVehicle.job_run_id == run.id,
+        OwnedVehicle.owner_account_id == account.id,
+    ).with_for_update())
+    if job_vehicle:
+        if not job_vehicle.stored or job_vehicle.lease_token:
+            raise HTTPException(409, "أعد الحافلة أو الشاحنة المهنية إلى ساحة التسليم قبل إلغاء الوردية")
+        db.delete(job_vehicle)
     run.status="cancelled"
     run.completed_at=int(time.time())
     db.commit()
@@ -6655,6 +7215,10 @@ register_v29(app, engine, current_account, db_dep, Profile, FactionMembership,
              FactionActionLog, FactionLeave, OwnedVehicle, OwnedProperty,
              BusinessOwnership, PlayerLicense, PlayerState, FactionMemberUnit, V23_FACTIONS)
 
+# V97: practical driving school and civilian firearm-permit training.
+from app.v97_training import register_v97
+register_v97(app, engine, current_account, db_dep, Profile, OwnedVehicle, live_world, authorize_vehicle_lease, VEHICLE_CATALOG)
+
 # V39: playable mechanic workshop and taxi dispatch, billing and trip records.
 from app.v39_services import register_v39
 register_v39(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
@@ -6699,7 +7263,8 @@ from app.v52_racing import register_v52
 register_v52(app, {"Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
                    "WalletTransaction": WalletTransaction, "OwnedVehicle": OwnedVehicle,
                    "PlayerState": PlayerState, "current_account": current_account,
-                   "admin_account": admin_account, "db_dep": db_dep})
+                   "admin_account": admin_account, "db_dep": db_dep,
+                   "vehicle_catalog": VEHICLE_CATALOG})
 
 
 # V64 persistent progression: created after all legacy models are registered.

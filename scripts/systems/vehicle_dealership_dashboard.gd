@@ -146,6 +146,9 @@ func open_dealership(dealer_id: String) -> void:
 func _belongs_to_dealership(item: Dictionary) -> bool:
     var category := str(item.get("category", "")).strip_edges().to_lower()
     var price := int(item.get("price", 0))
+    # Buses and cargo trucks are dispatched only by an active transport shift.
+    if bool(item.get("job_only", false)):
+        return false
     match _active_dealership:
         "regular":
             # Economy and family vehicles share one civilian showroom.

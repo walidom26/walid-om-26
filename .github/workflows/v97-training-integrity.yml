@@ -1,0 +1,64 @@
+name: V97 Driving School and Civilian Range Integrity
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/v97_training.py"
+      - "backend/app/v28_civic.py"
+      - "backend/app/v52_racing.py"
+      - "backend/app/v24_systems.py"
+      - "backend/app/main.py"
+      - "backend/app/documents_v29.py"
+      - "backend/tests/test_v97_training_contract.py"
+      - "backend/tests/test_v28_license_server_isolation.py"
+      - "backend/tests/test_v97_training_api.py"
+      - "backend/tests/test_vehicle_world_authority.py"
+      - "backend/tests/v24_test.py"
+      - "scripts/main.gd"
+      - "scripts/world_expansion.gd"
+      - "scripts/systems/v97_training_dashboard.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/ui/document_wallet_dashboard.gd"
+      - "data/city_venues_catalog.json"
+      - ".github/workflows/v97-training-integrity.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/v97_training.py"
+      - "backend/app/v28_civic.py"
+      - "backend/app/v52_racing.py"
+      - "backend/app/v24_systems.py"
+      - "backend/app/main.py"
+      - "backend/app/documents_v29.py"
+      - "backend/tests/test_v97_training_contract.py"
+      - "backend/tests/test_v28_license_server_isolation.py"
+      - "backend/tests/test_v97_training_api.py"
+      - "backend/tests/test_vehicle_world_authority.py"
+      - "backend/tests/v24_test.py"
+      - "scripts/main.gd"
+      - "scripts/world_expansion.gd"
+      - "scripts/systems/v97_training_dashboard.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/ui/document_wallet_dashboard.gd"
+      - "data/city_venues_catalog.json"
+      - ".github/workflows/v97-training-integrity.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  v97-contracts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend test dependencies
+        run: python -m pip install --disable-pip-version-check -r backend/requirements-dev.txt
+      - name: Validate V97 training integration
+        working-directory: backend
+        run: |
+          python -m pytest -q tests/test_v97_training_contract.py tests/test_v28_license_server_isolation.py tests/test_v97_training_api.py tests/test_vehicle_world_authority.py
+          python tests/v24_test.py

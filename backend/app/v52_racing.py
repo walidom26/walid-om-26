@@ -42,6 +42,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
     current_account = context["current_account"]
     admin_account = context["admin_account"]
     db_dep = context["db_dep"]
+    vehicle_catalog = context["vehicle_catalog"]
 
     def race_write_db_dep():
         """Serialize race/economy writes on SQLite; retain row locks on PostgreSQL."""
@@ -332,10 +333,16 @@ def register_v52(app, context: dict[str, Any]) -> None:
         now = int(datetime.now(timezone.utc).timestamp())
         vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.id == data.vehicle_id, OwnedVehicle.owner_account_id == account.id))
         if not vehicle or vehicle.stored or vehicle.health <= 0 or not vehicle.lease_token or vehicle.lease_until <= now:
-            raise HTTPException(409, "يجب إخراج سيارة سليمة تملكها بعهدة قيادة نشطة قبل التسجيل")
-        license_row = db.execute(text("SELECT id FROM v28_license_applications WHERE account_id=:a AND license_type='car' AND status='active' AND expires_at>:n ORDER BY id DESC LIMIT 1"), {"a": account.id, "n": now}).first()
-        if not license_row:
-            raise HTTPException(403, "تحتاج إلى رخصة قيادة سارية للمشاركة في السباق")
+            raise HTTPException(409, "يجب إخراج مركبة مدنية سليمة بعهدة قيادة نشطة قبل التسجيل")
+        vehicle_spec = vehicle_catalog.get(str(vehicle.model_id), {})
+        if vehicle.job_run_id is not None or vehicle_spec.get("job_only", False) or vehicle_spec.get("faction"):
+            raise HTTPException(403, "مركبات المهام والفصائل لا تدخل سباقات المواطنين")
+        # Motorcycles are exempt from the civilian car-driving license.
+        # The car license remains mandatory for every non-motorcycle race entry.
+        if vehicle_spec.get("category") != "motorcycle":
+            license_row = db.execute(text("SELECT id FROM v28_license_applications WHERE account_id=:a AND server_id=:s AND license_type='car' AND status='active' AND expires_at>:n ORDER BY id DESC LIMIT 1"), {"a": account.id, "s": account.server_id, "n": now}).first()
+            if not license_row:
+                raise HTTPException(403, "تحتاج إلى رخصة قيادة سارية للمشاركة بهذا النوع من المركبات")
         entry = V52RaceEntry(race_id=race_id, account_id=account.id, display_name=profile.display_name, vehicle_id=vehicle.id)
         db.add(entry)
         db.commit()

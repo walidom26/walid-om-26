@@ -64,9 +64,11 @@ with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=12
     db.commit()
 assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==410
-assert client.post('/v42/factions/members/promote',headers=h,json={
-    'target_account_id':target_account_id,'reason':'Promotion after documented review'
-}).status_code==200
+promotion_blocked=client.post('/v42/factions/members/promote',headers=h,json={
+    'target_account_id':target_account_id,'reason':'Promotion requires verified progression'
+})
+assert promotion_blocked.status_code==409, promotion_blocked.text
+assert promotion_blocked.json()['detail']['code']=='faction_promotion_requirements_not_met'
 # Regression: a deputy cannot use the legacy endpoint to push rank 10 to 11.
 with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=13

@@ -214,6 +214,10 @@ func _render() -> void:
         for lic in licenses:
             _add_label("النوع: %s  |  الحالة: %s" % [lic.get("type", "—"), lic.get("status", "—")])
     _present_button("عرض رخصة السياقة", "driving_license")
+    _heading("رخصة حمل السلاح")
+    var weapon_permit: Dictionary = _wallet.get("weapon_permit", {})
+    _add_label("الحالة: %s" % str(weapon_permit.get("status", "غير متوفرة")))
+    _present_button("عرض رخصة السلاح", "weapon_permit")
     var work: Dictionary = _wallet.get("work_record", {})
     var careers: Array = work.get("careers", [])
     if not careers.is_empty():
@@ -264,7 +268,7 @@ func _render() -> void:
         _body.add_child(_target_select)
         _refresh_nearby_options()
         _document_type = OptionButton.new()
-        for item in ["بطاقة التعريف", "رخصة السياقة", "مواصفات المركبة", "دفتر سجل العمل", "بطاقة الممتلكات"]:
+        for item in ["بطاقة التعريف", "رخصة السياقة", "رخصة السلاح", "مواصفات المركبة", "دفتر سجل العمل", "بطاقة الممتلكات"]:
             _document_type.add_item(item)
         _body.add_child(_document_type)
         _vehicle_id = LineEdit.new()
@@ -376,13 +380,20 @@ func _render_document(document: Dictionary, kind: String) -> void:
                 license_record.get("type", "—"), license_record.get("status", "—"),
                 _format_document_date(license_record.get("issued_at")),
                 _format_document_date(license_record.get("expires_at"))])
+    elif kind == "weapon_permit":
+        var permit: Dictionary = document.get("weapon_permit", {})
+        _add_label("رخصة حمل السلاح\nالحالة: %s\nتاريخ الإصدار: %s\nتاريخ الانتهاء: %s" % [
+            permit.get("status", "غير متوفرة"),
+            _format_document_date(permit.get("issued_at")),
+            _format_document_date(permit.get("expires_at"))])
+
 
 func _send_request() -> void:
     var target := int(_target_select.get_item_metadata(_target_select.selected)) if is_instance_valid(_target_select) and _target_select.item_count > 0 else 0
     if target <= 0:
         _status.text = "لا يوجد لاعب قريب ضمن مترين. اقترب منه أولاً."
         return
-    var types := ["identity", "driving_license", "vehicle_specs", "work_record", "property_ownership"]
+    var types := ["identity", "driving_license", "weapon_permit", "vehicle_specs", "work_record", "property_ownership"]
     var selected_index: int = clampi(_document_type.selected, 0, types.size() - 1)
     var selected_type: String = str(types[selected_index])
     var vehicle_id := int(_vehicle_id.text) if selected_type == "vehicle_specs" and is_instance_valid(_vehicle_id) else 0
@@ -416,7 +427,7 @@ func _add_label(value: String) -> void:
 
 func _document_ar(kind: String) -> String:
     return {"identity":"بطاقة التعريف", "driving_license":"رخصة السياقة",
-        "vehicle_specs":"مواصفات المركبة", "work_record":"دفتر سجل العمل",
+        "weapon_permit":"رخصة حمل السلاح", "vehicle_specs":"مواصفات المركبة", "work_record":"دفتر سجل العمل",
         "property_ownership":"بطاقة الممتلكات"}.get(kind, kind)
 
 
