@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, inspect as sa_inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
+from .vehicle_rules import vehicle_class
 
 try:
     WEEKLY_RACE_TIMEZONE = ZoneInfo("Africa/Algiers")
@@ -373,7 +374,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         if not vehicle or vehicle.stored or vehicle.health <= 0 or not vehicle.lease_token or vehicle.lease_until <= now:
             raise HTTPException(409, "يجب إخراج مركبة مدنية سليمة تملكها بعهدة قيادة نشطة قبل التسجيل")
         vehicle_spec = vehicle_catalog.get(str(vehicle.model_id), {})
-        vehicle_category = str(vehicle_spec.get("category", ""))
+        vehicle_category = vehicle_class(vehicle_spec)
         vehicle_extras = vehicle.extras_json or ""
         if (vehicle_category in {"bus", "truck"} or vehicle.model_id in {"city_bus", "cargo_truck"}
                 or vehicle_spec.get("faction")
