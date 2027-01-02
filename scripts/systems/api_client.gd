@@ -8,6 +8,7 @@ signal world_connection_changed(connected: bool)
 signal admin_notification(action: String, reason: String, duration_seconds: int)
 signal custody_notice(source_faction: String, reason: String, duration_seconds: int, facility: String)
 signal admin_teleport_received(position: Vector3)
+signal player_teleported(position: Vector3, reason: String)
 signal world_chat_received(channel: String, account_id: int, message: String, sender_name: String)
 signal world_player_left(account_id: int)
 signal world_protocol_notice(kind: String, payload: Dictionary)
@@ -1051,6 +1052,11 @@ func _process(_delta: float) -> void:
             custody_notice.emit(str(parsed.get("source_faction", "")), str(parsed.get("reason", "")), int(parsed.get("duration_seconds", 0)), str(parsed.get("facility", "")))
         elif kind == "admin_teleport":
             admin_teleport_received.emit(Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0))))
+        elif kind == "player_teleported":
+            player_teleported.emit(
+                Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0))),
+                str(parsed.get("reason",""))
+            )
 
 func submit_admin_action(target_account_id: int, action: String, reason: String, duration_seconds: int = 0) -> Error:
     return _send("admin_action", "/admin/actions", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"action":action,"reason":reason,"duration_seconds":duration_seconds}, true)
