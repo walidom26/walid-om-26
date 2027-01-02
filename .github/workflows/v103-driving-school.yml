@@ -22,6 +22,8 @@ on:
       - "backend/app/v52_racing.py"
       - "backend/app/v57_faction_fleet.py"
       - "backend/tests/test_v57_faction_fleet.py"
+      - "backend/tests/test_faction_payroll_progression_v42.py"
+      - "backend/tests/test_faction_armory_v68_regression.py"
       - "backend/app/vehicle_rules.py"
       - "backend/tests/test_v52_racing.py"
       - "backend/app/v104_weapon_range.py"
@@ -61,6 +63,8 @@ on:
       - "backend/app/v52_racing.py"
       - "backend/app/v57_faction_fleet.py"
       - "backend/tests/test_v57_faction_fleet.py"
+      - "backend/tests/test_faction_payroll_progression_v42.py"
+      - "backend/tests/test_faction_armory_v68_regression.py"
       - "backend/app/vehicle_rules.py"
       - "backend/tests/test_v52_racing.py"
       - "backend/app/v104_weapon_range.py"
@@ -115,4 +119,6 @@ jobs:
           python backend/tests/v22_test.py
           python backend/tests/v103_driving_school_test.py
           python -m pytest -q backend/tests/test_v104_weapon_range_authoritative.py backend/tests/test_v28_license_server_isolation.py
+          python -m pytest -q backend/tests/test_faction_armory_v68_regression.py
+          python -m pytest -q backend/tests/test_faction_payroll_progression_v42.py
           python backend/tests/account_character_flow_test.py
