@@ -24,7 +24,7 @@ assert registered.json().get("access_token"), registered.text
 global_token = registered.json()["access_token"]
 headers = {"Authorization": "Bearer " + global_token}
 
-directory = client.get("/multiplayer/servers")
+directory = client.get("/multiplayer/servers", headers=headers)
 if directory.status_code == 404:
     directory = client.get("/servers")
 assert directory.status_code == 200, directory.text
