@@ -174,5 +174,9 @@ def main():
         live_world.last_pose.pop(account_id, None)
 
 
+def test_v104_weapon_range_uses_server_scored_rays():
+    main()
+
+
 if __name__ == "__main__":
     main()
