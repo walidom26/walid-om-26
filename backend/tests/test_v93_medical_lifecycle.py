@@ -178,3 +178,14 @@ def test_hospital_treatment_button_updates_real_player_health_through_backend():
     assert 'payload.get("health",100)' in callback
     assert 'payload.get("cost",0)' in callback
     assert 'payload.get("cash",0)' in callback
+
+
+def test_hospital_respawn_updates_the_live_world_pose_and_broadcasts_to_nearby_players():
+    source = source_for("medical_respawn")
+    assert "session = live_world.by_account.get(account.id)" in source
+    assert 'current = live_world.rooms.get(room, {}).get(account.id)' in source
+    assert 'current["state"] = pose' in source
+    assert "live_world._index_pose(room, account.id, current, pose)" in source
+    assert 'live_world.last_pose[account.id] = (pose["x"], pose["y"], pose["z"], now_mono, seq)' in source
+    assert "await live_world.broadcast_pose(room, account.id" in source
+    assert '"type": "player_position"' in source

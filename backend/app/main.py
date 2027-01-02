@@ -5387,7 +5387,7 @@ def revive_player(data: HealIn, actor: Account = Depends(current_account), db: S
     return {"success": True, "target_account_id": target.id, "health": 50}
 
 @app.post("/medical/respawn")
-def medical_respawn(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+async def medical_respawn(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     db.scalar(select(Account).where(Account.id == account.id).with_for_update())
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     row = db.scalar(select(MedicalState).where(MedicalState.account_id == account.id).with_for_update())
@@ -5423,6 +5423,37 @@ def medical_respawn(account: Account = Depends(current_account), db: Session = D
         db.add(RpEmergencyEvent(incident_id=incident.id, actor_id=account.id,
             event="cancelled", details="Patient respawned after rescue timeout", created_at=now_ts))
     db.commit()
+
+    # Keep the accepted live-world socket in sync with the durable respawn pose.
+    # Otherwise its previous pose remains the movement baseline and the first
+    # post-respawn input can be rejected by the movement envelope.
+    session = live_world.by_account.get(account.id)
+    if session:
+        room, ws = session
+        current = live_world.rooms.get(room, {}).get(account.id)
+        if current and current.get("ws") is ws:
+            previous_pose = current.get("state") or {}
+            pose = {
+                "x": spawn["x"],
+                "y": spawn["y"],
+                "z": spawn["z"],
+                "heading": float(previous_pose.get("heading", 0.0)),
+            }
+            current["state"] = pose
+            live_world._index_pose(room, account.id, current, pose)
+            now_mono = time.monotonic()
+            seq = int(current.get("last_seq", -1))
+            current["last_pose_at"] = now_mono
+            live_world.last_pose[account.id] = (pose["x"], pose["y"], pose["z"], now_mono, seq)
+            live_world.last_persist_at[account.id] = now_mono
+            await live_world.broadcast_pose(room, account.id, {
+                "type": "player_position",
+                "account_id": account.id,
+                **pose,
+                "seq": seq,
+                "server_time_ms": int(time.time() * 1000),
+            })
+
     return {"success": True, "health": 75, "position": spawn, "respawned_at": now_ts}
 
 # V61: roleplay law-enforcement actions. All actions are server-authoritative.
