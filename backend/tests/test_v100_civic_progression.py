@@ -96,7 +96,8 @@ def test_identity_card_is_level_five_permanent_and_one_time():
 
 
 def test_driving_school_issues_permanent_licence_only_after_six_server_checkpoints():
-    account_id, headers = player("Driver", level=5, position=(-675.0, 0.15, -820.0))
+    # Deliberately stale saved position: the lesson car must use the current live pose.
+    account_id, headers = player("Driver", level=5, position=(1800.0, 0.15, 1800.0))
     issued = issue_identity(account_id, headers, "Driver")
     assert issued.status_code == 200, issued.text
     set_live_pose(account_id, -675.0, -820.0)
@@ -107,6 +108,10 @@ def test_driving_school_issues_permanent_licence_only_after_six_server_checkpoin
     session_id = int(payload["session_id"])
     vehicle_id = int(payload["vehicle"]["id"])
     assert len(payload["steps"]) == 6
+    lesson_position = payload["vehicle"]["position"]
+    assert abs(float(lesson_position["x"]) - (-672.0)) < 0.1, lesson_position
+    assert abs(float(lesson_position["z"]) - (-820.0)) < 0.1, lesson_position
+    assert abs(float(lesson_position["y"]) - 0.55) < 0.1, lesson_position
 
     for index, checkpoint in enumerate(DRIVING_STEPS):
         with SessionLocal() as db:
