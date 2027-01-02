@@ -391,11 +391,12 @@ print("V65 car challenge client integration checks passed; server position proof
 main_gd = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 showroom_block = main_gd.split("func _showroom_models_for_role(role: String) -> Array[String]:", 1)[1].split("\n\nfunc _showroom_model_label", 1)[0]
 showroom_contract = {
-    "Standard Dealership": ["compact_sedan", "economy_hatch", "family_sedan", "family_suv", "pickup", "offroad_4x4", "electric_sedan", "taxi_sedan", "delivery_van", "city_bus", "cargo_truck"],
+    "Standard Dealership": ["compact_sedan", "economy_hatch", "family_sedan", "family_suv", "pickup", "offroad_4x4", "electric_sedan", "taxi_sedan"],
     "Luxury Dealership": ["luxury_sedan", "luxury_limousine"],
     "Motorcycle Dealership": ["sport_motorcycle", "chopper_motorcycle", "scooter_motorcycle", "moped_motorcycle", "enduro_motorcycle"],
     "Sports Dealership": ["sport_coupe", "grand_tourer", "drag_coupe", "track_day_coupe", "rear_engine_sports_coupe"],
     "Legendary Dealership": ["hypercar", "spectral_gt_rs"],
+    "Commercial Dealership": ["delivery_van"],
 }
 all_showroom_models = []
 for role, model_ids in showroom_contract.items():
@@ -422,6 +423,14 @@ assert set(all_showroom_models) == backend_public_models, (
 print("PASS: in-world dealership inventories exactly match backend public vehicle catalog")
 assert not ({"police_sedan", "army_transport", "guard_suv", "ems_van", "mechanic_tow"} & set(all_showroom_models)), "Faction fleet vehicles must not appear in civilian showrooms"
 print("PASS: dealership inventories contain no duplicates or faction fleet vehicles")
+require("MISSION_ONLY_VEHICLE_MODELS = frozenset({\"city_bus\", \"cargo_truck\"})" in backend_main_source,
+        "city buses and cargo trucks are explicitly reserved for mission dispatch")
+require("is_mission_only_vehicle(data.item_id)" in backend_main_source and "is_mission_only_vehicle(row.model_id)" in backend_main_source,
+        "personal purchase, spawn and driving paths reject mission-only transport")
+require("not is_mission_only_vehicle(key)" in backend_main_source,
+        "mission-only vehicles are never advertised as citizen-buyable")
+require("city_bus" not in showroom_block and "cargo_truck" not in showroom_block,
+        "citizen showroom displays do not offer mission buses or cargo trucks")
 
 # Career selection must not mutate the job contract of an active server shift.
 backend_job_source = backend_main_source.split("def v22_accept_job(", 1)[1].split("\n@app.post(\"/v22/jobs/start\")", 1)[0]
