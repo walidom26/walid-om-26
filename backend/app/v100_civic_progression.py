@@ -289,7 +289,12 @@ def register_v100_civic(app, context: dict):
         state = entry.get("state")
         if not isinstance(state, dict):
             return None
-        pose_at = float(entry.get("last_pose_at") or 0.0)
+        # On foot, the server advances authoritative position from input packets;
+        # vehicle occupants send pose packets. Accept the freshest of both clocks.
+        pose_at = max(
+            float(entry.get("last_pose_at") or 0.0),
+            float(entry.get("last_input_at") or 0.0),
+        )
         age = time.monotonic() - pose_at
         if pose_at <= 0.0 or age < 0.0 or age > 10.0:
             return None
