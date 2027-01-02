@@ -1141,6 +1141,7 @@ func _build_vehicle() -> void:
     collider.position.y = 0.55
     vehicle.add_child(collider)
     VEHICLE_VISUAL_FACTORY.apply_model(vehicle, "compact_sedan")
+    vehicle.set_meta("vehicle_model_id", "compact_sedan")
     vehicle.set("drive_enabled", false)
 
 func _vehicle_box(parent: Node3D, label: String, pos: Vector3, size: Vector3, color: Color) -> void:
@@ -2112,8 +2113,7 @@ func _build_vehicle_panel(root: Control) -> void:
         ["تنفيذية فاخرة • 92,000","luxury_sedan"],["دفع رباعي • 52,000","family_suv"],
         ["طرق وعرة • 46,000","offroad_4x4"],["بيك أب • 36,000","pickup"],
         ["كهربائية • 61,000","electric_sedan"],["دراجة رياضية • 9,000","sport_motorcycle"],
-        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"],
-        ["حافلة • 90,000","city_bus"],["شاحنة نقل • 110,000","cargo_truck"]
+        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"]
     ]
     for item in models:
         vehicle_model_select.add_item(str(item[0]))
@@ -2127,6 +2127,7 @@ func _build_vehicle_panel(root: Control) -> void:
             return
         var preview_id := str(vehicle_model_select.get_item_metadata(vehicle_model_select.selected))
         if VEHICLE_VISUAL_FACTORY.apply_model(vehicle, preview_id):
+            vehicle.set_meta("vehicle_model_id", preview_id)
             vehicle.call("configure_vehicle", VEHICLE_VISUAL_FACTORY.get_model_config(preview_id), {})
             vehicle.global_position = player.global_position + Vector3(3.0, 0.55, 0.0)
             vehicle.global_rotation.y = player.global_rotation.y
@@ -2272,6 +2273,7 @@ func _build_vehicle_panel(root: Control) -> void:
             return
         var preview_id := str(faction_model_select.get_item_metadata(faction_model_select.selected))
         if VEHICLE_VISUAL_FACTORY.apply_model(vehicle, preview_id):
+            vehicle.set_meta("vehicle_model_id", preview_id)
             vehicle.call("configure_vehicle", VEHICLE_VISUAL_FACTORY.get_model_config(preview_id), {})
             vehicle.global_position = player.global_position + Vector3(3.0, 0.55, 0.0)
             vehicle.global_rotation.y = player.global_rotation.y
@@ -3292,6 +3294,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             vehicle.rotation.y = float(spawn_position.get("heading", 0.0))
             vehicle.call("configure_vehicle", payload.get("model", {}), saved_vehicle)
             var model_id := str(saved_vehicle.get("model_id", "compact_sedan"))
+            vehicle.set_meta("vehicle_model_id", model_id)
             VEHICLE_VISUAL_FACTORY.apply_model(vehicle, model_id, str(saved_vehicle.get("color", "")))
             VitalsVehicleSystem.set_vehicle_snapshot(str(active_server_vehicle_id), {
                 "fuel": float(saved_vehicle.get("fuel", 100.0)),
@@ -4088,6 +4091,11 @@ func _toggle_vehicle() -> void:
     if not in_vehicle and not ApiClient.access_token.is_empty() and active_server_vehicle_id <= 0 and active_faction_lease_token.is_empty():
         _set_status("القيادة المتصلة تتطلب مركبة مملوكة أو مركبة فصيل مستلمة من المرآب.")
         return
+    if not in_vehicle:
+        var candidate_model_id := str(vehicle.get_meta("vehicle_model_id", ""))
+        if candidate_model_id in ["city_bus", "cargo_truck"] and ApiClient.active_v22_job_run_id <= 0:
+            _set_status("الحافلات وشاحنات النقل مخصصة لورديات العمل فقط. ابدأ مهمة السائق واستلم مركبة المهمة من المستودع أولاً.")
+            return
     if not in_vehicle and vehicle and player.global_position.distance_to(vehicle.global_position) >= 5.0:
         if _try_enter_landmark():
             return
