@@ -140,6 +140,7 @@ var vehicle_color_input: LineEdit
 var vehicle_model_select: OptionButton
 var faction_model_select: OptionButton
 var active_server_vehicle_id := 0
+var active_server_vehicle_model_id := ""
 var active_vehicle_lease_token := ""
 var active_driving_course_session_id := 0
 var active_driving_course_step := 0
@@ -2822,6 +2823,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                     continue
                 var lesson_session_id := int(training.get("id", 0))
                 var lesson_vehicle_id := int(lesson_vehicle.get("id", 0))
+                active_server_vehicle_model_id = str(lesson_vehicle.get("model_id", ""))
                 var should_restore_vehicle := (
                     active_driving_course_session_id != lesson_session_id
                     or active_server_vehicle_id != lesson_vehicle_id
@@ -3332,6 +3334,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 var lesson_vehicle: Dictionary = payload.get("vehicle", {})
                 var lesson_position: Dictionary = lesson_vehicle.get("position", {})
                 active_server_vehicle_id = int(lesson_vehicle.get("id", 0))
+                active_server_vehicle_model_id = str(lesson_vehicle.get("model_id", ""))
                 active_vehicle_lease_token = str(payload.get("lease_token", ""))
                 active_driving_course_session_id = int(payload.get("session_id", 0))
                 active_driving_course_step = int(payload.get("step", 0))
@@ -3375,6 +3378,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             var saved_vehicle: Dictionary = payload.get("vehicle", {})
             var spawn_position: Dictionary = saved_vehicle.get("position", {})
             active_server_vehicle_id = int(saved_vehicle.get("id", 0))
+            active_server_vehicle_model_id = str(saved_vehicle.get("model_id", ""))
             active_vehicle_lease_token = str(payload.get("lease_token", ""))
             vehicle.visible = true
             vehicle.set_physics_process(true)
@@ -3429,7 +3433,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             player.set_physics_process(true); player.visible = true
             for child in vehicle.get_children():
                 if child is SpotLight3D: child.visible = false
-            active_server_vehicle_id = 0; active_vehicle_lease_token = ""
+            active_server_vehicle_id = 0; active_server_vehicle_model_id = ""; active_vehicle_lease_token = ""
             _online_feedback("تم حفظ المركبة وإقفالها في المرآب.")
         "vehicle_custom": _online_feedback("تم حفظ التخصيص على الخادم بتكلفة WC$ " + str(payload.get("cost", 0)) + ".")
         "vehicle_upgrade": _online_feedback("تم تثبيت " + str(payload.get("upgrade", "")) + " للمستوى " + str(payload.get("level", 0)) + " بتكلفة WC$ " + str(payload.get("cost", 0)) + ".")
@@ -4183,6 +4187,12 @@ func _toggle_vehicle() -> void:
     if not in_vehicle and not ApiClient.access_token.is_empty() and active_server_vehicle_id <= 0 and active_faction_lease_token.is_empty():
         _set_status("القيادة المتصلة تتطلب مركبة مملوكة أو مركبة فصيل مستلمة من المرآب.")
         return
+    if not in_vehicle and active_server_vehicle_id > 0 and active_driving_course_session_id <= 0:
+        var is_motorcycle := active_server_vehicle_model_id in ["sport_motorcycle", "chopper_motorcycle", "scooter_motorcycle", "moped_motorcycle", "enduro_motorcycle"]
+        if not is_motorcycle and not bool(GameCore.profile.get("has_driving_license", false)):
+            ApiClient.fetch_v100_civic_dashboard()
+            _set_status("تحتاج إلى رخصة سياقة للسيارات ومركبات الوظائف. الدراجات النارية الخمسة مستثناة من هذا الشرط.")
+            return
     if not in_vehicle and vehicle and player.global_position.distance_to(vehicle.global_position) >= 5.0:
         if _try_enter_landmark():
             return
@@ -4303,6 +4313,7 @@ func _clear_v100_training_vehicle() -> void:
         vehicle.collision_layer = 0
         vehicle.collision_mask = 0
     active_server_vehicle_id = 0
+    active_server_vehicle_model_id = ""
     active_vehicle_lease_token = ""
     active_driving_course_session_id = 0
     active_driving_course_step = 0
@@ -6186,6 +6197,7 @@ func _clear_job_mission_vehicle_after_server_return() -> void:
     # The server deletes the temporary job vehicle in the same transaction as shift completion.
     _clear_faction_vehicle_after_server_return()
     active_server_vehicle_id = 0
+    active_server_vehicle_model_id = ""
     active_vehicle_lease_token = ""
     if is_instance_valid(vehicle):
         vehicle.remove_from_group("local_player_vehicle")
