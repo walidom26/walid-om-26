@@ -4606,11 +4606,20 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             raise HTTPException(403, "مركبات الوظائف الحكومية لا تُعَار ولا تُنقل بين اللاعبين")
         fleet_session = _active_job_fleet_session(db, row, account, now)
         expected_job = "bus_driver" if row.model_id == "city_bus" else "trucker"
-        player_state = db.get(PlayerState, account.id)
-        if not player_state:
-            raise HTTPException(409, "اتصل بعالم المدينة قبل استلام مركبة النقل")
+        live_spawn_position = _rp_live_world_position(account.id)
+        active_session = live_world.by_account.get(account.id)
+        last_pose = live_world.last_pose.get(account.id)
+        if (
+            live_spawn_position is None
+            or not active_session
+            or not str(active_session[0]).startswith(str(account.server_id) + ":")
+            or not last_pose
+            or len(last_pose) < 4
+            or time.monotonic() - float(last_pose[3]) > 8.0
+        ):
+            raise HTTPException(409, "اتصل بعالم المدينة وتأكد من تحديث موقعك قبل استلام مركبة الوردية")
         depot = {"bus_driver": (-82.0, -18.0), "trucker": (-4200.0, 0.0)}[expected_job]
-        depot_distance = math.hypot(float(player_state.x) - depot[0], float(player_state.z) - depot[1])
+        depot_distance = math.hypot(float(live_spawn_position[0]) - depot[0], float(live_spawn_position[2]) - depot[1])
         if depot_distance > 45.0:
             raise HTTPException(409, "استلام الحافلة أو الشاحنة مسموح من مستودع الوظيفة فقط")
     elif is_training_vehicle:
@@ -4622,6 +4631,22 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         """), {"account": account.id, "server": account.server_id, "vehicle": row.id, "now": now}).first()
         if not is_owner or not training:
             raise HTTPException(403, "سيارة التدريب لا تعمل إلا أثناء حصة قيادة نشطة")
+        live_spawn_position = _rp_live_world_position(account.id)
+        active_session = live_world.by_account.get(account.id)
+        last_pose = live_world.last_pose.get(account.id)
+        if (
+            live_spawn_position is None
+            or not active_session
+            or not str(active_session[0]).startswith(str(account.server_id) + ":")
+            or not last_pose
+            or len(last_pose) < 4
+            or time.monotonic() - float(last_pose[3]) > 8.0
+        ):
+            raise HTTPException(409, "اتصل بعالم المدينة وحدّث موقعك قبل استدعاء سيارة التدريب")
+        school_distance = math.hypot(float(live_spawn_position[0]) - 320.0,
+                                     float(live_spawn_position[2]) + 1350.0)
+        if school_distance > 55.0:
+            raise HTTPException(409, "استدعاء سيارة التدريب مسموح من موقف مدرسة تعليم السياقة فقط")
     # Civilian cars and motorcycles are freely drivable. The driving-school course
     # remains an optional civic qualification and is never a gate for ordinary driving.
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
@@ -4642,16 +4667,28 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             WHERE vehicle_id=:vehicle AND status='active_driving' AND expires_at<=:now"""),
             {"vehicle":vehicle_id,"now":now})
     saved_position=db.get(PlayerState,account.id)
+    live_spawn_position = live_spawn_position if (is_job_fleet_vehicle or is_training_vehicle) else None
+    if live_spawn_position is not None:
+        spawn_x, spawn_y, spawn_z = live_spawn_position
+        current_session = live_world.by_account.get(account.id)
+        current_entry = live_world.rooms.get(current_session[0], {}).get(account.id) if current_session else None
+        spawn_heading = float((current_entry or {}).get("state", {}).get("heading", 0.0))
+    elif saved_position:
+        spawn_x, spawn_y, spawn_z = float(saved_position.x), float(saved_position.y), float(saved_position.z)
+        spawn_heading = float(saved_position.heading)
+    else:
+        spawn_x = spawn_y = spawn_z = None
+        spawn_heading = 0.0
     requested_coordinates = (data.x, data.y, data.z) if data is not None else (None, None, None)
     if any(value is not None for value in requested_coordinates):
-        if any(value is None for value in requested_coordinates) or not saved_position:
-            raise HTTPException(400,"A complete parking position and saved player position are required")
-        spawn_distance = math.sqrt((data.x-saved_position.x)**2 + (data.y-saved_position.y)**2 + (data.z-saved_position.z)**2)
+        if any(value is None for value in requested_coordinates) or spawn_x is None:
+            raise HTTPException(400,"A complete parking position and current player position are required")
+        spawn_distance = math.sqrt((data.x-spawn_x)**2 + (data.y-spawn_y)**2 + (data.z-spawn_z)**2)
         if spawn_distance > 12.0:
-            raise HTTPException(403,"Vehicle spawn point is too far from your last saved position")
-        row.world_x=data.x; row.world_y=data.y; row.world_z=data.z; row.world_heading=saved_position.heading
-    elif saved_position:
-        row.world_x=saved_position.x+3.0; row.world_y=saved_position.y; row.world_z=saved_position.z; row.world_heading=saved_position.heading
+            raise HTTPException(403,"Vehicle spawn point is too far from your current position")
+        row.world_x=data.x; row.world_y=data.y; row.world_z=data.z; row.world_heading=spawn_heading
+    elif spawn_x is not None:
+        row.world_x=spawn_x+3.0; row.world_y=spawn_y; row.world_z=spawn_z; row.world_heading=spawn_heading
     row.stored=False; row.locked=False; row.lease_token=secrets.token_hex(24); row.lease_until=now+90; row.last_state_at=now
     if booking:
         activate_shared_vehicle_lease(db, booking, row, account.id, row.lease_token, now, account.server_id)

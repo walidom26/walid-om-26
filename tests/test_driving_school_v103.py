@@ -152,3 +152,19 @@ def test_v104_weapon_range_requires_fresh_live_world_pose_for_enrolment_and_shot
     assert "time.monotonic() - float(last_pose[3])" in service
     assert "player = db.get(PlayerState, account.id)" not in service
     assert "PlayerState, PlayerLicense, Profile, WalletTransaction, live_world)" in main
+
+
+
+def test_job_fleet_and_training_vehicle_spawn_use_the_current_live_pose():
+    backend = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+    spawn = backend.split('@app.post("/vehicles/{vehicle_id}/spawn")', 1)[1].split(
+        '@app.post("/vehicles/{vehicle_id}/state")', 1
+    )[0]
+    assert "_rp_live_world_position(account.id)" in spawn
+    assert "live_world.by_account.get(account.id)" in spawn
+    assert "live_world.last_pose.get(account.id)" in spawn
+    assert "depot_distance = math.hypot(float(live_spawn_position[0]) - depot[0]" in spawn
+    assert "school_distance = math.hypot(float(live_spawn_position[0]) - 320.0" in spawn
+    assert "spawn_x, spawn_y, spawn_z = live_spawn_position" in spawn
+    assert "Vehicle spawn point is too far from your current position" in spawn
+    assert "player_state = db.get(PlayerState, account.id)" not in spawn
