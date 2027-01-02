@@ -3078,6 +3078,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 var shift_text := "الوظيفة: %s | الوردية: %d | المرحلة التالية: %d/%d | إنجاز اليوم: %d/%d | دخل اليوم: %d WC$ | رتبة المهنة: %d (باقي %d ورديات للترقية)" % [str(payload.get("job_id", "")), ApiClient.active_v22_job_run_id, ApiClient.active_v22_job_stage + 1, int(payload.get("required_stages", 0)), int(payload.get("daily_completed", 0)), int(payload.get("daily_limit", 8)), int(payload.get("daily_earnings", 0)), int(payload.get("career_rank", 1)), int(payload.get("career_next_rank_at", 10))]
                 if is_instance_valid(online_job_status_label): online_job_status_label.text = shift_text
                 _online_feedback("استُعيدت ورديتك المحفوظة. " + shift_text)
+                _ensure_job_fleet_dispatch_button()
             else:
                 var selected_job := str(payload.get("job_id", "Unemployed"))
                 var career_text := "وظيفتك الحالية: %s | ورديات اليوم: %d/%d | المتبقي: %d | دخل اليوم: %d WC$ | رتبة المهنة: %d" % [selected_job, int(payload.get("daily_completed", 0)), int(payload.get("daily_limit", 8)), int(payload.get("daily_remaining", 8)), int(payload.get("daily_earnings", 0)), int(payload.get("career_rank", 1))]
@@ -3092,11 +3093,23 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v22_job_progress":
             _online_feedback("تم اعتماد المرحلة: " + str(payload.get("stage_name", "")) + " (" + str(payload.get("completed_stages", 0)) + "/" + str(payload.get("required_stages", 0)) + ").")
             ApiClient.fetch_v22_job_state()
+        "v103_job_fleet_dispatch":
+            if bool(payload.get("vehicle_is_out", false)):
+                _online_feedback("مركبة الوردية موجودة بالفعل خارج المستودع. أعد الاتصال بها أو أعدها قبل طلب مركبة أخرى.")
+            elif active_server_vehicle_id > 0:
+                _online_feedback("أعد المركبة الحالية أولاً قبل استلام مركبة مهمة النقل.")
+            else:
+                var fleet_vehicle_id := int(payload.get("vehicle_id", 0))
+                var spawn_error: Error = ApiClient.spawn_owned_vehicle(fleet_vehicle_id)
+                if spawn_error != OK:
+                    _online_feedback("تم حجز مركبة المهمة، لكن تعذر استدعاؤها: " + str(spawn_error))
         "v22_job_complete":
-            _online_feedback("اكتملت الوردية! استلمت " + str(payload.get("reward", 0)) + " نقداً و " + str(payload.get("xp", 0)) + " خبرة.")
+            _clear_returned_job_fleet_vehicle(payload)
+            _online_feedback("اكتملت الوردية! استلمت " + str(payload.get("reward", 0)) + " نقداً و " + str(payload.get("xp", 0)) + " خبرة. أُعيدت مركبة النقل إلى مستودعها.")
             ApiClient.fetch_v22_job_state()
         "v22_job_abandon":
-            _online_feedback("تم إلغاء الوردية دون مكافأة.")
+            _clear_returned_job_fleet_vehicle(payload)
+            _online_feedback("تم إلغاء الوردية دون مكافأة، وأُعيدت مركبة النقل إلى مستودعها.")
             ApiClient.fetch_v22_job_state()
         "faction_apply": _online_feedback("تم إرسال طلب الانضمام للفصيل للإدارة.")
         "v27_faction_duty_start":
@@ -3379,7 +3392,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             })
             for child in vehicle.get_children():
                 if child is SpotLight3D: child.visible = true
-            _online_feedback("تم استدعاء المركبة " + str(saved_vehicle.get("plate", "")) + " بعهدة قيادة خادمية. أعدها إلى المرآب قبل انتهاء الجلسة.")
+            if model_id in ["city_bus", "cargo_truck"]:
+                _online_feedback("تم تسليم مركبة النقل الحكومية بعهدة الوردية. لا يمكن بيعها أو الاحتفاظ بها؛ ستعود إلى مستودعها عند إنهاء المهمة.")
+            else:
+                _online_feedback("تم استدعاء المركبة " + str(saved_vehicle.get("plate", "")) + " بعهدة قيادة خادمية. أعدها إلى المرآب قبل انتهاء الجلسة.")
         "vehicle_state":
             vehicle.set("fuel_percent", float(payload.get("fuel", vehicle.get("fuel_percent"))))
             if active_server_vehicle_id > 0:
@@ -3592,6 +3608,56 @@ func _on_v22_job_selected(job_id: String) -> void:
     var err: Error = ApiClient.accept_v22_job(job_id)
     if err != OK:
         _online_feedback("تعذر اختيار الوظيفة؛ تحقق من المستوى والاتصال.")
+
+func _ensure_job_fleet_dispatch_button() -> void:
+    if not is_instance_valid(online_jobs_container):
+        return
+    if ApiClient.active_v22_job_run_id <= 0 or ApiClient.active_v22_job_id not in ["bus_driver", "trucker"]:
+        return
+    for child in online_jobs_container.get_children():
+        if child is Button and child.name == "JobFleetDispatchButton":
+            return
+    var dispatch_button := Button.new()
+    dispatch_button.name = "JobFleetDispatchButton"
+    dispatch_button.text = "استلام الحافلة من المحطة" if ApiClient.active_v22_job_id == "bus_driver" else "استلام شاحنة البضائع من الميناء"
+    dispatch_button.custom_minimum_size = Vector2(0, 44)
+    dispatch_button.pressed.connect(func():
+        var dispatch_error: Error = ApiClient.dispatch_job_fleet_vehicle()
+        if dispatch_error != OK:
+            _online_feedback("لا يمكن استلام مركبة النقل: تأكد من بدء الوردية والوقوف في مستودع المهنة.")
+    )
+    online_jobs_container.add_child(dispatch_button)
+
+func _clear_returned_job_fleet_vehicle(payload: Dictionary) -> void:
+    var returned_ids: Variant = payload.get("fleet_vehicles_returned", [])
+    if returned_ids is Array and active_server_vehicle_id > 0 and returned_ids.has(active_server_vehicle_id):
+        _clear_job_fleet_local_vehicle()
+
+func _clear_job_fleet_local_vehicle() -> void:
+    var safe_exit_position := vehicle.global_position + vehicle.global_basis.x * 2.5
+    if in_vehicle:
+        in_vehicle = false
+        vehicle.remove_from_group("local_player_vehicle")
+        player.collision_layer = _player_collision_layer_before_vehicle
+        player.collision_mask = _player_collision_mask_before_vehicle
+        if is_instance_valid(camera_pivot) and is_instance_valid(player):
+            camera_pivot.reparent(player)
+            camera_pivot.position = Vector3(0, 1.45, 0)
+            camera_spring_arm.position = Vector3(0, 1.25, 0)
+        player.global_position = safe_exit_position
+        player.visible = true
+        player.set_physics_process(true)
+    if is_instance_valid(vehicle):
+        vehicle.set("drive_enabled", false)
+        vehicle.set_physics_process(false)
+        vehicle.visible = false
+        vehicle.collision_layer = 0
+        vehicle.collision_mask = 0
+        for child in vehicle.get_children():
+            if child is SpotLight3D: child.visible = false
+    active_server_vehicle_id = 0
+    active_vehicle_lease_token = ""
+    vehicle_state_elapsed = 0.0
 
 func _online_feedback(message: String) -> void:
     if is_instance_valid(online_status_label):
