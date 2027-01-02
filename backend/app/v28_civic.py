@@ -7,6 +7,42 @@ from pydantic import BaseModel, Field
 from sqlalchemy import inspect, text
 
 
+def _upgrade_license_server_scope(engine):
+    """Safely add and backfill the per-server licence owner key on legacy databases."""
+    license_columns = {column["name"] for column in inspect(engine).get_columns("v28_license_applications")}
+    if "server_id" not in license_columns:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "ALTER TABLE v28_license_applications "
+                "ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"
+            ))
+    with engine.begin() as conn:
+        # V28.5 introduced this column as VARCHAR(32) on some upgrade paths.
+        conn.execute(text("""
+            UPDATE v28_license_applications
+            SET server_id = COALESCE(
+                (SELECT accounts.server_id FROM accounts
+                 WHERE accounts.id = v28_license_applications.account_id),
+                server_id
+            )
+            WHERE server_id = 'main'
+              AND EXISTS (
+                  SELECT 1 FROM accounts
+                  WHERE accounts.id = v28_license_applications.account_id
+                    AND accounts.server_id <> 'main'
+              )
+        """))
+        if engine.dialect.name == "postgresql":
+            conn.execute(text(
+                "ALTER TABLE v28_license_applications "
+                "ALTER COLUMN server_id TYPE VARCHAR(40)"
+            ))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS ix_v28_license_server_owner
+            ON v28_license_applications(account_id, server_id, license_type, id)
+        """))
+
+
 def register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle):
     serial = "SERIAL" if engine.dialect.name == "postgresql" else "INTEGER"
     ddl = [
@@ -26,28 +62,7 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
     with engine.begin() as conn:
         for stmt in ddl:
             conn.execute(text(stmt))
-    # Upgrade existing V28 installations without dropping player licence history.
-    # Legacy rows inherit the server attached to their character account.
-    license_columns = {column["name"] for column in inspect(engine).get_columns("v28_license_applications")}
-    if "server_id" not in license_columns:
-        with engine.begin() as conn:
-            conn.execute(text(
-                "ALTER TABLE v28_license_applications "
-                "ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"
-            ))
-            conn.execute(text("""
-                UPDATE v28_license_applications
-                SET server_id = COALESCE(
-                    (SELECT server_id FROM accounts
-                     WHERE accounts.id = v28_license_applications.account_id),
-                    server_id
-                )
-            """))
-    with engine.begin() as conn:
-        conn.execute(text("""
-            CREATE INDEX IF NOT EXISTS ix_v28_license_server_owner
-            ON v28_license_applications(account_id, server_id, license_type, id)
-        """))
+    _upgrade_license_server_scope(engine)
 
     class LicenseApplyIn(BaseModel):
         license_type: str = Field(pattern="^(car|commercial)$")
