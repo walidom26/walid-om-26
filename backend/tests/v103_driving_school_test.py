@@ -12,7 +12,7 @@ os.environ["JWT_SECRET"] = "test-only-v103-driving-school-secret"
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, live_world
+from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, PlayerLicense, live_world, _has_current_car_license
 from app.v103_driving_school import DRIVING_ROUTE
 
 client = TestClient(app)
@@ -80,6 +80,17 @@ assert foreign_state.json()["license"] is None, foreign_state.json()
 identity_state = client.get("/rp/civic/identity", headers=headers)
 assert identity_state.status_code == 200, identity_state.text
 assert identity_state.json()["licenses"] == [], identity_state.json()
+
+# Legacy approvals have no server id: keep them on main only, never reuse
+# them as authority on another selected world.
+with SessionLocal() as db:
+    db.add(PlayerLicense(account_id=account_id, license_type="car", status="active"))
+    db.commit()
+    assert not _has_current_car_license(db, account_id, server_id + "-secondary", int(time.time()))
+    if server_id == "main":
+        assert _has_current_car_license(db, account_id, server_id, int(time.time()))
+    else:
+        assert not _has_current_car_license(db, account_id, server_id, int(time.time()))
 
 
 # Enrolment is charged once and requires a real live-world position at the school.
