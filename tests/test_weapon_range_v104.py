@@ -113,3 +113,14 @@ assert range_venue["category"] == "weapon_training_range"
 assert range_venue["building_position"] == [920, 0, -1320]
 assert range_venue["entry_position"] == [920, 0, -1340]
 print("PASS: V104 public target range, timed course, permit issuance and legacy approval guard")
+
+
+
+def test_weapon_range_presence_uses_live_session_not_playerstate_snapshot():
+    service = (ROOT / "backend/app/v104_weapon_range.py").read_text(encoding="utf-8")
+    guard = service.split("def require_range_presence", 1)[1].split("@app.get", 1)[0]
+    assert "live_world.by_account.get(account_id)" in guard
+    assert "current.get(\"ws\") is not websocket" in guard
+    assert "live_world.last_pose.get(account_id)" in guard
+    assert "max_distance" in guard
+    assert "db.get(PlayerState, account.id)" not in guard

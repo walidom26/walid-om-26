@@ -20,7 +20,7 @@ ZONE_POINTS = {"center": 10, "inner": 5, "outer": 2, "miss": 0}
 
 
 def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
-                  PlayerState, PlayerLicense, Profile, WalletTransaction):
+                  PlayerState, PlayerLicense, Profile, WalletTransaction, live_world):
     serial = "BIGSERIAL" if engine.dialect.name == "postgresql" else "INTEGER"
     with engine.begin() as conn:
         conn.execute(text(f"""
@@ -107,11 +107,29 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
         }
 
     def require_range_presence(db, account, max_distance=38.0):
-        player = db.get(PlayerState, account.id)
-        if not player:
-            raise HTTPException(409, "اتصل بعالم المدينة قبل بدء تدريب الرماية")
-        distance = math.hypot(float(player.x) - RANGE_CENTER["x"],
-                              float(player.z) - RANGE_CENTER["z"])
+        account_id = int(account.id)
+        active = live_world.by_account.get(account_id)
+        if not active or len(active) < 2:
+            raise HTTPException(409, "يجب الاتصال بعالم المدينة قبل بدء تدريب الرماية")
+        room, websocket = active
+        if not str(room).startswith(str(account.server_id) + ":"):
+            raise HTTPException(403, "جلسة اللعب لا تطابق خادم الشخصية")
+        current = live_world.rooms.get(room, {}).get(account_id)
+        if not current or current.get("ws") is not websocket:
+            raise HTTPException(409, "جلسة العالم الحي غير صالحة؛ أعد الاتصال وحاول مجدداً")
+        state = current.get("state")
+        last_pose = live_world.last_pose.get(account_id)
+        if not isinstance(state, dict) or not last_pose or len(last_pose) < 4:
+            raise HTTPException(409, "موقع اللاعب الحي غير متاح؛ تحرك قليلاً ثم أعد المحاولة")
+        try:
+            age = time.monotonic() - float(last_pose[3])
+            x = float(state.get("x", 0.0))
+            z = float(state.get("z", 0.0))
+        except (TypeError, ValueError, OverflowError):
+            raise HTTPException(409, "تعذر التحقق من موقع اللاعب الحي")
+        if age < 0.0 or age > 8.0 or not math.isfinite(x) or not math.isfinite(z):
+            raise HTTPException(409, "موقع اللاعب غير محدث؛ تحرك قليلاً ثم أعد المحاولة")
+        distance = math.hypot(x - RANGE_CENTER["x"], z - RANGE_CENTER["z"])
         if distance > max_distance:
             raise HTTPException(409, detail={
                 "message": "توجه إلى مركز تدريب السلاح للوصول إلى مكتب التسجيل والميدان.",
@@ -119,7 +137,7 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
                 "required_radius_m": max_distance,
                 "range_position": {"x": RANGE_CENTER["x"], "z": RANGE_CENTER["z"]},
             })
-        return player
+        return (x, z)
 
     @app.get("/rp/weapon-range/state")
     def weapon_range_state(account=Depends(current_account), db=Depends(db_dep)):

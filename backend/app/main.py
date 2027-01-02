@@ -7023,7 +7023,7 @@ register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, F
 # V103: practical driving-school sessions and shift-locked bus/truck fleet.
 from app.v103_driving_school import register_v103
 register_v103(app, engine, current_account, db_dep, serialized_write_db_dep,
-              Profile, WalletTransaction, OwnedVehicle, PlayerState, JobRun, VEHICLE_CATALOG)
+              Profile, WalletTransaction, OwnedVehicle, PlayerState, JobRun, VEHICLE_CATALOG, live_world)
 
 # V23 official faction catalog must populate the shared namespace before V29/V40.
 from . import factions_v23 as _factions_v23
@@ -7627,5 +7627,5 @@ register_v96_live_events(
 # V104: public non-lethal target range and one-year civilian weapon permits.
 from app.v104_weapon_range import register_v104
 register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
-              PlayerState, PlayerLicense, Profile, WalletTransaction)
+              PlayerState, PlayerLicense, Profile, WalletTransaction, live_world)
 

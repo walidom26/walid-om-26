@@ -125,3 +125,30 @@ assert "يجب اجتياز التدريب العملي في مدرسة تعلي
 assert 'licence_days = 365 if row["license_type"] == "car" else 30' in civic
 assert "fleet_vehicles_returned" in backend_main
 print("PASS: V103 practical driving school, optional driving-school qualification, unrestricted civilian car driving and job-only bus/truck fleet")
+
+
+
+def test_v103_driving_school_and_transport_depot_use_fresh_live_world_pose():
+    backend = (ROOT / "backend/app/v103_driving_school.py").read_text(encoding="utf-8")
+    main = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+    signature = backend.split("def register_v103(", 1)[1].split("):", 1)[0]
+    assert "live_world" in signature
+    assert "def live_position(account):" in backend
+    assert "live_world.by_account.get(account_id)" in backend
+    assert "live_world.last_pose.get(account_id)" in backend
+    assert "time.monotonic() - float(last_pose[3])" in backend
+    assert "live_x, live_y, live_z = live_position(account)" in backend
+    assert "player_state = db.get(PlayerState, account.id)" not in backend
+    assert "VEHICLE_CATALOG, live_world)" in main
+
+
+def test_v104_weapon_range_requires_fresh_live_world_pose_for_enrolment_and_shots():
+    service = (ROOT / "backend/app/v104_weapon_range.py").read_text(encoding="utf-8")
+    main = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+    signature = service.split("def register_v104(", 1)[1].split("):", 1)[0]
+    assert "live_world" in signature
+    assert "live_world.by_account.get(account_id)" in service
+    assert "live_world.last_pose.get(account_id)" in service
+    assert "time.monotonic() - float(last_pose[3])" in service
+    assert "player = db.get(PlayerState, account.id)" not in service
+    assert "PlayerState, PlayerLicense, Profile, WalletTransaction, live_world)" in main

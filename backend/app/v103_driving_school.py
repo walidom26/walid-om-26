@@ -5,6 +5,7 @@ server-saved vehicle position. Temporary school cars and job-fleet vehicles are
 never returned as civilian garage inventory and cannot be traded.
 """
 import json
+import math
 import secrets
 import time
 
@@ -69,8 +70,37 @@ def register_v103(
     PlayerState,
     JobRun,
     vehicle_catalog,
+    live_world,
 ):
     serial = "BIGSERIAL" if engine.dialect.name == "postgresql" else "INTEGER"
+    def live_position(account):
+        account_id = int(account.id)
+        active = live_world.by_account.get(account_id)
+        if not active or len(active) < 2:
+            raise HTTPException(409, "يجب الاتصال بعالم المدينة قبل بدء التدريب أو استلام مركبة الوردية")
+        room, websocket = active
+        if not str(room).startswith(str(account.server_id) + ":"):
+            raise HTTPException(403, "جلسة اللعب لا تطابق خادم الشخصية")
+        current = live_world.rooms.get(room, {}).get(account_id)
+        if not current or current.get("ws") is not websocket:
+            raise HTTPException(409, "جلسة العالم الحي غير صالحة؛ أعد الاتصال وحاول مجدداً")
+        state = current.get("state")
+        last_pose = live_world.last_pose.get(account_id)
+        if not isinstance(state, dict) or not last_pose or len(last_pose) < 4:
+            raise HTTPException(409, "موقع اللاعب الحي غير متاح؛ تحرك قليلاً ثم أعد المحاولة")
+        try:
+            age = time.monotonic() - float(last_pose[3])
+            position = (
+                float(state.get("x", 0.0)),
+                float(state.get("y", 0.15)),
+                float(state.get("z", 0.0)),
+            )
+        except (TypeError, ValueError, OverflowError):
+            raise HTTPException(409, "تعذر التحقق من موقع اللاعب الحي")
+        if age < 0.0 or age > 8.0 or not all(math.isfinite(value) for value in position):
+            raise HTTPException(409, "موقع اللاعب غير محدث؛ تحرك قليلاً ثم أعد المحاولة")
+        return position
+
     with engine.begin() as conn:
         conn.execute(text(f"""
             CREATE TABLE IF NOT EXISTS v103_driving_school_sessions (
@@ -246,10 +276,8 @@ def register_v103(
             current_vehicle = db.get(OwnedVehicle, int(current["vehicle_id"]))
             vehicle_is_out = bool(current_vehicle and not current_vehicle.stored and int(current_vehicle.lease_until) > now)
             return {"success": True, **session_payload(current), "resumed": True, "vehicle_is_out": vehicle_is_out}
-        player_state = db.get(PlayerState, account.id)
-        if not player_state:
-            raise HTTPException(409, "اتصل بعالم المدينة أولاً ثم توجه إلى مدرسة تعليم السياقة")
-        school_distance = ((float(player_state.x) - 320.0) ** 2 + (float(player_state.z) + 1350.0) ** 2) ** 0.5
+        live_x, live_y, live_z = live_position(account)
+        school_distance = ((live_x - 320.0) ** 2 + (live_z + 1350.0) ** 2) ** 0.5
         if school_distance > 55.0:
             raise HTTPException(409, detail={
                 "message": "توجه إلى مدخل مدرسة تعليم السياقة لبدء الحصة العملية.",
@@ -441,13 +469,11 @@ def register_v103(
         ).with_for_update())
         if not run:
             raise HTTPException(409, "Start your transport shift before collecting its vehicle")
-        player_state = db.get(PlayerState, account.id)
-        if not player_state:
-            raise HTTPException(409, "اتصل بعالم المدينة قبل استلام مركبة الوردية")
+        live_x, live_y, live_z = live_position(account)
         depot = {"bus_driver": {"x": -82.0, "z": -18.0, "name": "محطة الحافلات المركزية"},
                  "trucker": {"x": -4200.0, "z": 0.0, "name": "مستودع الميناء"}}[job_id]
-        depot_distance = ((float(player_state.x) - depot["x"]) ** 2
-                          + (float(player_state.z) - depot["z"]) ** 2) ** 0.5
+        depot_distance = ((live_x - depot["x"]) ** 2
+                          + (live_z - depot["z"]) ** 2) ** 0.5
         if depot_distance > 45.0:
             raise HTTPException(409, detail={
                 "message": f"توجه إلى {depot['name']} لاستلام مركبة الوردية.",
