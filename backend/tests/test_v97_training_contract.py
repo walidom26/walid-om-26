@@ -104,7 +104,10 @@ def test_v97_car_license_gate_exempts_motorcycles_and_only_allows_learner_spawns
     assert 'spec.get("category") == "motorcycle"' in main
     assert "def _has_active_driving_training" in main
     assert "def _is_at_driving_school" in main
-    assert "if not _has_active_driving_training(db, account, int(row.id), now) and not _is_at_driving_school(account):" in main
+    assert "not _has_active_driving_training(db, account, int(row.id), now)" in main
+    assert "not (is_owner and _is_at_driving_school(account))" in main
+    assert "learner_dispatch" in main
+    assert "learner_x" in main
     assert "def _require_vehicle_driving_authority" in main
     assert "_require_vehicle_driving_authority(db, row, account, now)" in main
     assert '"id":"driving_school_students"' in world
