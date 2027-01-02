@@ -3,6 +3,7 @@ from pathlib import Path
 _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "emergency.db")
 os.environ["JWT_SECRET"] = "test-only-v284-emergency-secret-000000000"
+os.environ["APP_ENV"] = "test"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from app.main import app, SessionLocal, Account, FactionMembership, PlayerState, MedicalState, PlayerItem, RpEmergencyIncident, RpEmergencyEvent, RpMedicalCareLog, RpMedicalSupplyIssue, live_world
@@ -12,19 +13,22 @@ client = TestClient(app)
 def register(email, name):
     response = client.post("/auth/register", json={"email":email,"password":"StrongPass!12345","display_name":name})
     assert response.status_code == 200, response.text
-    return response.json()["access_token"]
+    body = response.json()
+    assert int(body.get("account_id", 0)) > 0, body
+    return body["access_token"], int(body["account_id"])
 
-caller_token = register("caller@rp.test", "Caller")
-medic_token = register("medic@rp.test", "Medic")
-other_medic_token = register("other@rp.test", "OtherMedic")
+caller_token, caller_id = register("caller@rp.test", "Caller")
+medic_token, medic_account_id = register("medic@rp.test", "Medic")
+other_medic_token, other_account_id = register("other@rp.test", "OtherMedic")
 caller_headers = {"Authorization":"Bearer "+caller_token}
 medic_headers = {"Authorization":"Bearer "+medic_token}
 other_headers = {"Authorization":"Bearer "+other_medic_token}
 
 with SessionLocal() as db:
-    caller = db.scalar(select(Account).where(Account.email=="caller@rp.test"))
-    medic = db.scalar(select(Account).where(Account.email=="medic@rp.test"))
-    other = db.scalar(select(Account).where(Account.email=="other@rp.test"))
+    caller = db.get(Account, caller_id)
+    medic = db.get(Account, medic_account_id)
+    other = db.get(Account, other_account_id)
+    assert caller and medic and other, "test character registration must return usable character IDs"
     db.add_all([
         PlayerState(account_id=caller.id,x=10,y=0,z=20),
         PlayerState(account_id=medic.id,x=100,y=0,z=100),
