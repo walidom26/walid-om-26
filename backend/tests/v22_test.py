@@ -105,12 +105,28 @@ for job_id, model_id, depot in [
         assert mission_vehicle and mission_vehicle.model_id == model_id and mission_vehicle.stored
         mission_plate = mission_vehicle.plate
     assert all(row["id"] != mission_id for row in c.get('/vehicles/mine', headers=h(a)).json())
+    state_before_spawn = c.get('/v22/jobs/me', headers=h(a)).json()
+    assert state_before_spawn["mission_vehicle_id"] == mission_id
+    assert state_before_spawn["mission_vehicle_active"] is False
+    run_id = started.json()["run_id"]
+    blocked_on_foot = c.post('/v22/jobs/progress', headers=h(a), json={
+        "run_id":run_id, "stage":"1", "idempotency_key":f"mission-walk-{job_id}-0001"
+    })
+    assert blocked_on_foot.status_code == 409, blocked_on_foot.text
     spawned_mission = c.post(f'/vehicles/{mission_id}/spawn', headers=h(a), json={})
     assert spawned_mission.status_code == 200, spawned_mission.text
     mission_lease = spawned_mission.json()["lease_token"]
+    assert spawned_mission.json()["vehicle"]["position"]["x"] == depot["x"]
+    assert spawned_mission.json()["vehicle"]["position"]["z"] == depot["z"]
+    state_after_spawn = c.get('/v22/jobs/me', headers=h(a)).json()
+    assert state_after_spawn["mission_vehicle_active"] is True
+    first_stage = c.post('/v22/jobs/progress', headers=h(a), json={
+        "run_id":run_id, "stage":"1", "idempotency_key":f"mission-drive-{job_id}-0001"
+    })
+    assert first_stage.status_code == 200, first_stage.text
     assert c.post(f'/vehicles/{mission_id}/store', headers=h(a), json={"lease_token":mission_lease}).status_code == 403
-    assert c.post(f'/vehicles/buy', headers=h(a), json={"item_id":model_id}).status_code == 403
-    abandoned = c.post(f'/v22/jobs/abandon/{started.json()["run_id"]}', headers=h(a))
+    assert c.post('/vehicles/buy', headers=h(a), json={"item_id":model_id}).status_code == 403
+    abandoned = c.post(f'/v22/jobs/abandon/{run_id}', headers=h(a))
     assert abandoned.status_code == 200, abandoned.text
     assert abandoned.json()["mission_vehicle_returned"] is True
     with SessionLocal() as db:
