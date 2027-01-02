@@ -131,6 +131,8 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertIn('str(race.get("entry_fee", 30000))', RACING_UI)
         self.assertNotIn("سباق الجمعة الأسبوعي", RACING_UI)
         self.assertNotIn("1,000,000$ + 15 ذهب", RACING_UI)
+        self.assertIn('var is_civilian_vehicle := not bool(item.get("job_vehicle", false)) and not training_lease', RACING_UI)
+        self.assertIn('payload.get("detail", "لم يستوفِ طلبك شروط السباق أو رصيد المشاركة.")', RACING_UI)
 
     def test_duplicate_join_is_idempotent_and_never_charges_twice(self):
         duplicate_branch = RACING.split("if existing:", 1)[1].split("total = len(", 1)[0]
