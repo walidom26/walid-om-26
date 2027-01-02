@@ -51,6 +51,7 @@ def test_v96_event_circuit_is_registered_and_exposed_to_godot():
 
 
 def test_v96_diamond_roster_is_not_misrepresented_as_a_completed_heist():
+    main_game = read("scripts/main.gd")
     module = read("backend/app/v96_live_events.py")
     dashboard = read("scripts/systems/v26_social_dashboard.gd")
     assert '"playable_objectives_enabled": False' in module
