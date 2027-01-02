@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, String, Integer, BigInteger, Float, DateTi
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session, with_loader_criteria
 from sqlalchemy.exc import IntegrityError
 from .server_directory import public_directory
+from .vehicle_rules import vehicle_class
 from .cluster_registry import ClusterRegistry
 from .v83_gang_vehicle_driving import (authorize_vehicle_lease, has_delegated_vehicle_history, find_handover_booking, activate_shared_vehicle_lease, refresh_shared_vehicle_lease, close_shared_vehicle_lease)
 
@@ -272,7 +273,7 @@ def _require_vehicle_driving_authority(
     if not spec:
         raise HTTPException(400, "Unknown vehicle model")
     extras = vehicle.extras_json or ""
-    category = str(spec.get("category", ""))
+    category = vehicle_class(spec)
 
     if vehicle.model_id in {"city_bus", "cargo_truck"} or category in {"bus", "truck"}:
         if '"job_fleet"' not in extras:
