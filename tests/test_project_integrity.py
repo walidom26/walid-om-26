@@ -425,6 +425,11 @@ assert not ({"police_sedan", "army_transport", "guard_suv", "ems_van", "mechanic
 print("PASS: dealership inventories contain no duplicates or faction fleet vehicles")
 require("MISSION_ONLY_VEHICLE_MODELS = frozenset({\"city_bus\", \"cargo_truck\"})" in backend_main_source,
         "city buses and cargo trucks are explicitly reserved for mission dispatch")
+require('def is_motorcycle_vehicle(model_id: str) -> bool:' in backend_main_source
+        and 'get("category") == "motorcycle"' in backend_main_source,
+        "only catalogue-classified motorcycles are exempt from a driving licence")
+require('require_vehicle_driving_license(db, account.id, row)' in backend_main_source,
+        "cars and occupational vehicles remain licence-gated on server vehicle operations")
 require("is_mission_only_vehicle(data.item_id)" in backend_main_source and "is_mission_only_vehicle(row.model_id)" in backend_main_source,
         "personal purchase, spawn and driving paths reject mission-only transport")
 require("not is_mission_only_vehicle(key)" in backend_main_source,
