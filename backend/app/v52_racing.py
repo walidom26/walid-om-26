@@ -39,6 +39,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
     WalletTransaction = context["WalletTransaction"]
     OwnedVehicle = context["OwnedVehicle"]
     PlayerState = context["PlayerState"]
+    vehicle_catalog = context["vehicle_catalog"]
     current_account = context["current_account"]
     admin_account = context["admin_account"]
     db_dep = context["db_dep"]
@@ -332,10 +333,25 @@ def register_v52(app, context: dict[str, Any]) -> None:
         now = int(datetime.now(timezone.utc).timestamp())
         vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.id == data.vehicle_id, OwnedVehicle.owner_account_id == account.id))
         if not vehicle or vehicle.stored or vehicle.health <= 0 or not vehicle.lease_token or vehicle.lease_until <= now:
-            raise HTTPException(409, "يجب إخراج سيارة سليمة تملكها بعهدة قيادة نشطة قبل التسجيل")
-        license_row = db.execute(text("SELECT id FROM v28_license_applications WHERE account_id=:a AND license_type='car' AND status='active' AND expires_at>:n ORDER BY id DESC LIMIT 1"), {"a": account.id, "n": now}).first()
-        if not license_row:
-            raise HTTPException(403, "تحتاج إلى رخصة قيادة سارية للمشاركة في السباق")
+            raise HTTPException(409, "يجب إخراج مركبة مدنية سليمة تملكها بعهدة قيادة نشطة قبل التسجيل")
+        vehicle_spec = vehicle_catalog.get(str(vehicle.model_id), {})
+        vehicle_category = str(vehicle_spec.get("category", ""))
+        vehicle_extras = vehicle.extras_json or ""
+        if (vehicle_category in {"bus", "truck"} or vehicle.model_id in {"city_bus", "cargo_truck"}
+                or vehicle_spec.get("faction")
+                or '"job_fleet"' in vehicle_extras or '"driving_school"' in vehicle_extras):
+            raise HTTPException(403, "مركبات الوظائف والتدريب والفصائل غير مؤهلة لسباقات المواطنين")
+        # Motorcycles have a separate licence class and are explicitly exempt
+        # from the civilian car-driving licence requirement.
+        if vehicle_category != "motorcycle":
+            license_row = db.execute(text("""
+                SELECT id FROM v28_license_applications
+                WHERE account_id=:a AND server_id=:server AND license_type='car'
+                  AND status='active' AND expires_at>:n
+                ORDER BY id DESC LIMIT 1
+            """), {"a": account.id, "server": account.server_id, "n": now}).first()
+            if not license_row:
+                raise HTTPException(403, "تحتاج إلى رخصة قيادة سيارة سارية للمشاركة بهذا النوع من المركبات")
         entry = V52RaceEntry(race_id=race_id, account_id=account.id, display_name=profile.display_name, vehicle_id=vehicle.id)
         db.add(entry)
         db.commit()
