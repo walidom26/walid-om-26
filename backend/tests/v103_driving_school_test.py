@@ -135,6 +135,7 @@ with SessionLocal() as db:
     vehicle.world_x = float(first["x"])
     vehicle.world_z = float(first["z"])
     vehicle.last_reported_speed = 0.0
+    vehicle.last_state_at = int(time.time())
     session = db.execute(
         text("SELECT updated_at FROM v103_driving_school_sessions WHERE id=:id"),
         {"id": session_id},
@@ -153,10 +154,27 @@ too_early = client.post(
 )
 assert too_early.status_code == 429, too_early.text
 
+# A stored coordinate cannot be reused after the vehicle stops reporting state.
+with SessionLocal() as db:
+    vehicle = db.get(OwnedVehicle, training_vehicle_id)
+    vehicle.last_state_at = int(time.time()) - 20
+    db.execute(
+        text("UPDATE v103_driving_school_sessions SET updated_at=:now WHERE id=:id"),
+        {"now": int(time.time()) - int(first["min_seconds"]) - 2, "id": session_id},
+    )
+    db.commit()
+stale_pose = client.post(
+    "/rp/driving-school/checkpoint",
+    headers=headers,
+    json={"session_id": session_id, "session_token": session_token},
+)
+assert stale_pose.status_code == 409, stale_pose.text
+
 # The checkpoint must be reached at or below its permitted stop-line speed.
 with SessionLocal() as db:
     vehicle = db.get(OwnedVehicle, training_vehicle_id)
     vehicle.last_reported_speed = float(first["max_speed"]) + 2.0
+    vehicle.last_state_at = int(time.time())
     db.execute(
         text("UPDATE v103_driving_school_sessions SET updated_at=:now WHERE id=:id"),
         {"now": int(time.time()) - int(first["min_seconds"]) - 2, "id": session_id},
@@ -184,6 +202,7 @@ for index, checkpoint in enumerate(DRIVING_ROUTE):
         vehicle.world_x = float(checkpoint["x"])
         vehicle.world_z = float(checkpoint["z"])
         vehicle.last_reported_speed = 0.0
+        vehicle.last_state_at = int(time.time())
         db.execute(
             text("UPDATE v103_driving_school_sessions SET updated_at=:now WHERE id=:id"),
             {"now": int(time.time()) - int(checkpoint["min_seconds"]) - 2,
