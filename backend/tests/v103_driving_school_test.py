@@ -42,7 +42,7 @@ with SessionLocal() as db:
     server_id = str(account.server_id)
     profile = db.get(Profile, account_id)
     assert profile is not None
-    profile.bank = 50000
+    profile.bank = 500000
     db.commit()
 
 room = f"{server_id}:v103-driving-school-{account_id}"
@@ -68,7 +68,7 @@ assert enrol.status_code == 200, enrol.text
 assert enrol.json()["fee"] == 500
 application_id = int(enrol.json()["application_id"])
 with SessionLocal() as db:
-    assert db.get(Profile, account_id).bank == 49500
+    assert db.get(Profile, account_id).bank == 499500
 
 # Starting away from the campus is rejected; the actual campus entry is accepted.
 set_live_pose(500.0, -1350.0)
