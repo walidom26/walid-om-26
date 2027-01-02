@@ -102,3 +102,37 @@ def test_fleet_can_be_checked_then_returned_without_losing_checkout_inspection()
         "lease_token":token,"fuel_percent":60,"condition":"good","damage_note":""
     })
     assert duplicate.status_code == 404
+
+
+def test_expired_active_flag_is_not_reported_as_an_active_faction_vehicle():
+    account_id, headers = register("v57-expired-lease@test.invalid")
+    with SessionLocal() as db:
+        db.add(FactionMembership(account_id=account_id, faction_id="army", rank=4, on_duty=True))
+        db.add(FactionVehicleLease(
+            account_id=account_id, faction_id="army", model_id="army_suv",
+            lease_token="v57-expired-lease-token-01234567890123456789",
+            active=True, expires_at=int(__import__("time").time()) - 1,
+        ))
+        db.commit()
+    response = client.get("/v57/fleet/active", headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"active": False, "vehicle": None}
+
+
+def test_active_fleet_snapshot_does_not_expose_vehicle_after_faction_membership_changes():
+    account_id, headers = register("v57-switched-faction@test.invalid")
+    with SessionLocal() as db:
+        db.add(FactionMembership(account_id=account_id, faction_id="police", rank=4, on_duty=True))
+        db.add(FactionVehicleLease(
+            account_id=account_id, faction_id="police", model_id="police_suv",
+            lease_token="v57-switched-faction-token-01234567890123456789",
+            active=True, expires_at=9999999999,
+        ))
+        db.commit()
+    with SessionLocal() as db:
+        member = db.get(FactionMembership, account_id)
+        member.faction_id = "army"
+        db.commit()
+    response = client.get("/v57/fleet/active", headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json() == {"active": False, "vehicle": None}
