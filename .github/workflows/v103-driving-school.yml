@@ -7,6 +7,7 @@ on:
       - "backend/tests/v19_test.py"
       - "backend/tests/v22_test.py"
       - "backend/tests/v103_driving_school_test.py"
+      - "backend/tests/test_v104_weapon_range_authoritative.py"
       - "backend/tests/test_v28_license_server_isolation.py"
       - "backend/tests/account_character_flow_test.py"
       - "backend/app/faction_armory_v68.py"
@@ -44,6 +45,7 @@ on:
       - "backend/tests/v19_test.py"
       - "backend/tests/v22_test.py"
       - "backend/tests/v103_driving_school_test.py"
+      - "backend/tests/test_v104_weapon_range_authoritative.py"
       - "backend/tests/test_v28_license_server_isolation.py"
       - "backend/app/faction_armory_v68.py"
       - "backend/app/v24_systems.py"
@@ -107,5 +109,5 @@ jobs:
           python backend/tests/v19_test.py
           python backend/tests/v22_test.py
           python backend/tests/v103_driving_school_test.py
-          python -m pytest -q backend/tests/test_v28_license_server_isolation.py
+          python -m pytest -q backend/tests/test_v104_weapon_range_authoritative.py backend/tests/test_v28_license_server_isolation.py
           python backend/tests/account_character_flow_test.py
