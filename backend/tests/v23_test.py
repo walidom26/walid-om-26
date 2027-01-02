@@ -4,7 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, refresh_socket_restraint, live_world
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, refresh_socket_restraint, live_world, FACTION_PAYROLL_TABLE, FACTION_RANK_XP_REQUIRED
 c = TestClient(app)
 
 def register(email, name):
@@ -188,8 +188,20 @@ pass_course(ems,"ems_advanced")
 revive=c.post("/v23/ems/revive",headers=h(ems),json={"target_account_id":tid,"details":"إنعاش مؤهل"})
 assert revive.status_code==200 and revive.json()["health"]==50,revive.text
 assert c.post("/v23/ems/transport",headers=h(ems),json={"target_account_id":tid,"details":"نقل إلى جناح الطوارئ"}).status_code==200
-# Attendance is durable and salaries are rank-dependent while the member is on duty.
-assert c.post("/factions/salary",headers=h(police)).status_code==200
+# Automatic 30-minute payroll: no repeat payout before the interval, rank 0 values are exact.
+first_payroll=c.post("/factions/salary",headers=h(police)); assert first_payroll.status_code==200,first_payroll.text
+if first_payroll.json().get("paid"):
+    second_payroll=c.post("/factions/salary",headers=h(police)); assert second_payroll.status_code==200 and second_payroll.json()["paid"] is False
+else:
+    with SessionLocal() as db:
+        membership=db.get(FactionMembership,pid); membership.last_salary=int(time.time())-1801; db.commit()
+    paid=c.post("/factions/salary",headers=h(police)); assert paid.status_code==200 and paid.json()["paid"] is True,paid.text
+    expected_salary=FACTION_PAYROLL_TABLE["police"]["salary"][6]
+    expected_xp=FACTION_PAYROLL_TABLE["police"]["xp"][6]
+    expected_next_xp=FACTION_RANK_XP_REQUIRED[7]
+    assert paid.json()["amount"]==expected_salary,paid.text
+    assert paid.json()["xp_awarded"]==expected_xp and paid.json()["faction_xp"]==expected_xp,paid.text
+    assert paid.json()["xp_required_for_next_rank"]==expected_next_xp,paid.text
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 attendance=c.get("/v23/factions/attendance",headers=h(police)); assert attendance.status_code==200 and len(attendance.json())>=1
