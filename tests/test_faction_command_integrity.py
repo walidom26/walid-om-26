@@ -4,6 +4,7 @@ ROOT = Path(__file__).resolve().parents[1]
 V27 = (ROOT / "backend/app/factions_v27.py").read_text(encoding="utf-8")
 V40 = (ROOT / "backend/app/faction_command_v40.py").read_text(encoding="utf-8")
 V23 = (ROOT / "backend/app/factions_v23.py").read_text(encoding="utf-8")
+BACKEND_MAIN = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
 MAIN = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 
 
@@ -38,3 +39,9 @@ def test_leadership_panel_uses_authenticated_server_appointments():
     assert '"v40_faction_appoint":' in MAIN
     assert "سجل أعضاء الجيش والترقيات والتعيينات" in MAIN
     assert "سجل أعضاء الحرس والتعيينات" in MAIN
+
+
+def test_global_account_auth_releases_sqlite_read_transaction_before_character_create():
+    auth = BACKEND_MAIN.split("def current_user_account", 1)[1].split("\ndef ", 1)[0]
+    assert "db.expunge(user)" in auth
+    assert "db.rollback()" in auth
