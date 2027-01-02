@@ -4,7 +4,7 @@ _tmp=tempfile.TemporaryDirectory()
 os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'tasks.db')
 os.environ['JWT_SECRET']='test-only-task-secret-000000000000000000000'
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit,FactionActionLog,live_world
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'task@test.invalid','password':'TaskPass!123','display_name':'TaskTester'})
