@@ -427,7 +427,8 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
                     "status": session_status, "shots_fired": new_stage, "shots_required": SHOT_COUNT,
                     "hits": new_hits, "misses": new_misses, "score": new_score,
                     "pass_hits_required": PASS_HITS, "pass_score_required": PASS_SCORE,
-                    "permit_expires_at": permit_expiry, "next_target_index": 0}
+                    "permit_expires_at": permit_expiry, "next_target_index": 0,
+                    "last_target_index": expected_target, "last_zone": zone, "last_points": points}
         db.execute(text("""
             UPDATE v104_weapon_range_sessions
             SET stage=:stage,score=:score,hits=:hits,misses=:misses,last_shot_at=:now
