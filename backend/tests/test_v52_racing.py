@@ -96,6 +96,8 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertEqual(next_weekly_race_start(after_tuesday).astimezone(local), datetime(2026, 12, 11, 20, 0, tzinfo=local))
         self.assertIn('WEEKLY_RACE_WEEKDAYS = (1, 4)', RACING)
         self.assertIn('week_key = scheduled_local.strftime("%Y%m%d")', RACING)
+        self.assertIn('local_day_start = scheduled_local.replace(hour=0, minute=0, second=0, microsecond=0)', RACING)
+        self.assertIn('existing_legacy.week_key = week_key', RACING)
         self.assertIn('weekday": "Tuesday" if scheduled_local.weekday() == 1 else "Friday"', RACING)
         self.assertIn('@app.get("/v52/races/schedule")', RACING)
         self.assertIn('schedule.status = "running"', RACING)
