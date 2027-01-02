@@ -2140,8 +2140,7 @@ func _build_vehicle_panel(root: Control) -> void:
         ["تنفيذية فاخرة • 92,000","luxury_sedan"],["دفع رباعي • 52,000","family_suv"],
         ["طرق وعرة • 46,000","offroad_4x4"],["بيك أب • 36,000","pickup"],
         ["كهربائية • 61,000","electric_sedan"],["دراجة رياضية • 9,000","sport_motorcycle"],
-        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"],
-        ["حافلة • 90,000","city_bus"],["شاحنة نقل • 110,000","cargo_truck"]
+        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"]
     ]
     for item in models:
         vehicle_model_select.add_item(str(item[0]))
@@ -4162,11 +4161,6 @@ func _toggle_vehicle() -> void:
             return
         _exit_interior()
         return
-    if not in_vehicle and active_driving_course_session_id <= 0 and not bool(GameCore.profile.get("has_driving_license", false)):
-        if not ApiClient.access_token.is_empty():
-            ApiClient.fetch_v100_civic_dashboard()
-        _set_status("لا يمكنك قيادة أي مركبة دون رخصة سياقة دائمة. توجه إلى مدرسة تعليم السياقة واجتز مسار المدينة أولاً.")
-        return
     if not in_vehicle and not ApiClient.access_token.is_empty() and active_server_vehicle_id <= 0 and active_faction_lease_token.is_empty():
         _set_status("القيادة المتصلة تتطلب مركبة مملوكة أو مركبة فصيل مستلمة من المرآب.")
         return
@@ -5185,7 +5179,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
     # Every civilian model appears in exactly one dealership and faction fleets stay private.
     match role:
         "Standard Dealership":
-            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan","delivery_van","city_bus","cargo_truck"]
+            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan"]
         "Luxury Dealership":
             return ["luxury_sedan","luxury_limousine"]
         "Motorcycle Dealership":
@@ -5195,7 +5189,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
         "Legendary Dealership":
             return ["hypercar","spectral_gt_rs"]
         "Commercial Dealership":
-            return ["delivery_van","city_bus","cargo_truck"]
+            return ["delivery_van"]
     return []
 
 
