@@ -93,6 +93,9 @@ def _move_vehicle(vehicle_id: int, clock: FakeClock, position: tuple[float, floa
         assert row is not None
         row.world_x, row.world_y, row.world_z = position
         row.last_state_at = clock.wall
+        # A connected training vehicle renews its short driving lease with each
+        # accepted server state packet; keep the test lease alive like gameplay.
+        row.lease_until = clock.wall + 90
         db.commit()
 
 
