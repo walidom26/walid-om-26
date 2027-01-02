@@ -118,6 +118,10 @@ for job_id, model_id, depot in [
     mission_lease = spawned_mission.json()["lease_token"]
     assert spawned_mission.json()["vehicle"]["position"]["x"] == depot["x"]
     assert spawned_mission.json()["vehicle"]["position"]["z"] == depot["z"]
+    reissued_mission = c.post(f'/vehicles/{mission_id}/spawn', headers=h(a), json={})
+    assert reissued_mission.status_code == 200, reissued_mission.text
+    assert reissued_mission.json()["lease_token"] != mission_lease
+    mission_lease = reissued_mission.json()["lease_token"]
     state_after_spawn = c.get('/v22/jobs/me', headers=h(a)).json()
     assert state_after_spawn["mission_vehicle_active"] is True
     first_stage = c.post('/v22/jobs/progress', headers=h(a), json={
