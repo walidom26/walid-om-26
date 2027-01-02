@@ -32,6 +32,9 @@ jobs:
       - name: Fetch and verify premium CC0 vehicles, architecture, street detail, PBR and HDRI assets
         run: python tools/fetch_premium_world_assets.py
 
+      - name: Fetch and verify 21 additional CC0 city and interior GLB assets
+        run: python tools/fetch_mint_cc0_asset_batch.py
+
       - name: Fetch checksum-verified CC0 city and furniture models
         run: python tools/fetch_cc0_city_assets.py
 
@@ -967,6 +970,12 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Fetch and verify premium CC0 vehicles, architecture, street detail, PBR and HDRI assets
+        run: python tools/fetch_premium_world_assets.py
+
+      - name: Fetch and verify 21 additional CC0 city and interior GLB assets
+        run: python tools/fetch_mint_cc0_asset_batch.py
+
       - name: Fetch checksum-verified CC0 city and furniture models
         run: python tools/fetch_cc0_city_assets.py
 
@@ -1009,6 +1018,7 @@ jobs:
           python tests/test_kenney_audio_intake.py
           python -m pytest -q tests/test_cc0_furniture_manifest.py tests/test_vinish_asset_packs.py tests/test_v67_faction_training_ui.py tests/test_faction_command_integrity.py
           python -m py_compile tools/integrate_mint_cc0_asset_batch.py
+          python tests/test_mint_cc0_asset_integration.py
 
       - name: Audit real asset payloads and missing categories
         run: python tools/asset_readiness_audit.py
