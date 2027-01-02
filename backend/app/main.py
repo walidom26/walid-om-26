@@ -5337,11 +5337,16 @@ def medical_choose_death(account: Account = Depends(current_account), db: Sessio
 @app.post("/medical/hospital")
 def hospital_treatment(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     db.scalar(select(Account).where(Account.id == account.id).with_for_update())
-    position = db.scalar(select(PlayerState).where(PlayerState.account_id == account.id).with_for_update())
-    if not position:
-        raise HTTPException(409, "موقعك الحالي غير متاح؛ اقترب من المستشفى وحاول مجدداً")
-    hospital_distance = math.sqrt((float(position.x) - 14.0) ** 2 + float(position.y) ** 2 + (float(position.z) + 14.0) ** 2)
-    inside_hospital_interior = abs(float(position.x)) <= 18.0 and -160.0 <= float(position.y) <= -140.0 and -15.0 <= float(position.z) <= 15.0
+    durable_position = db.scalar(select(PlayerState).where(PlayerState.account_id == account.id).with_for_update())
+    live_position = _rp_live_world_position(account.id)
+    if live_position is None and not durable_position:
+        raise HTTPException(409, "موقعك الحالي غير متاح؛ ادخل العالم الجماعي واقترب من المستشفى ثم حاول مجدداً")
+    if live_position is not None:
+        px, py, pz = live_position
+    else:
+        px, py, pz = float(durable_position.x), float(durable_position.y), float(durable_position.z)
+    hospital_distance = math.sqrt((px - 14.0) ** 2 + py ** 2 + (pz + 14.0) ** 2)
+    inside_hospital_interior = abs(px) <= 18.0 and -160.0 <= py <= -140.0 and -15.0 <= pz <= 15.0
     if hospital_distance > 30.0 and not inside_hospital_interior:
         raise HTTPException(409, "يجب أن تكون داخل المستشفى أو عند مدخله لتلقي العلاج")
 
@@ -7315,7 +7320,32 @@ def _rp_emergency_responder(account: Account, db: Session, service: str) -> Fact
         raise HTTPException(403, "Responder must be an eligible on-duty member of this service")
     return member
 
+def _rp_live_world_position(account_id: int) -> tuple[float, float, float] | None:
+    session = live_world.by_account.get(int(account_id))
+    if not session:
+        return None
+    room, websocket = session
+    entry = live_world.rooms.get(room, {}).get(int(account_id))
+    if not entry or entry.get("ws") is not websocket:
+        return None
+    pose = entry.get("state")
+    if not isinstance(pose, dict):
+        return None
+    try:
+        xyz = (float(pose.get("x", 0.0)), float(pose.get("y", 0.15)), float(pose.get("z", 0.0)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not all(math.isfinite(value) for value in xyz):
+        return None
+    return xyz
+
+
 def _rp_player_position(db: Session, account_id: int) -> tuple[float, float, float]:
+    # The live gateway is the movement authority. A recent durable snapshot is
+    # only a fallback for disconnected players and test fixtures.
+    live_position = _rp_live_world_position(account_id)
+    if live_position is not None:
+        return live_position
     state = db.get(PlayerState, account_id)
     if state:
         return (float(state.x), float(state.y), float(state.z))
