@@ -3074,6 +3074,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _show_v22_jobs(payload)
             _online_feedback("تم تحميل قائمة الوظائف المدنية من الخادم.")
         "v22_job_state":
+            _clear_returned_job_fleet_vehicle(payload)
+            if not (payload.get("fleet_vehicles_returned", []) as Array).is_empty():
+                _online_feedback("اكتُشفت عهدة نقل منتهية عند استعادة الاتصال، وأُعيدت المركبة إلى مستودعها وأُقفلت.")
             if ApiClient.active_v22_job_run_id > 0:
                 var shift_text := "الوظيفة: %s | الوردية: %d | المرحلة التالية: %d/%d | إنجاز اليوم: %d/%d | دخل اليوم: %d WC$ | رتبة المهنة: %d (باقي %d ورديات للترقية)" % [str(payload.get("job_id", "")), ApiClient.active_v22_job_run_id, ApiClient.active_v22_job_stage + 1, int(payload.get("required_stages", 0)), int(payload.get("daily_completed", 0)), int(payload.get("daily_limit", 8)), int(payload.get("daily_earnings", 0)), int(payload.get("career_rank", 1)), int(payload.get("career_next_rank_at", 10))]
                 if is_instance_valid(online_job_status_label): online_job_status_label.text = shift_text
