@@ -20,8 +20,8 @@ registered = client.post(
     json={"email": email, "password": password},
 )
 assert registered.status_code == 200, registered.text
-assert registered.json().get("global_access_token"), registered.text
-global_token = registered.json()["global_access_token"]
+assert registered.json().get("access_token"), registered.text
+global_token = registered.json()["access_token"]
 headers = {"Authorization": "Bearer " + global_token}
 
 directory = client.get("/multiplayer/servers")
