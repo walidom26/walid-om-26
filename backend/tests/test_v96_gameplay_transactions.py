@@ -237,3 +237,13 @@ def test_achievement_claims_lock_character_wallet_and_claim_state():
     assert "Achievement.achievement_key == achievement_key).with_for_update()" in source
     assert "Profile.account_id == account.id).with_for_update()" in source
     assert 'kind="achievement"' in source
+
+
+
+def test_global_auth_releases_sqlite_read_transaction_before_character_write():
+    auth = source_for("current_user_account")
+    character = source_for("create_character")
+    assert "db.expunge(user)" in auth
+    assert "db.rollback()" in auth
+    assert "Depends(serialized_write_db_dep)" in character
+    assert "db.commit()" in character
