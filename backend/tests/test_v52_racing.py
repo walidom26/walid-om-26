@@ -26,9 +26,17 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertIn('OwnedVehicle.id == data.vehicle_id, OwnedVehicle.owner_account_id == account.id', RACING)
         self.assertIn('not vehicle or vehicle.stored or vehicle.health <= 0', RACING)
         self.assertIn("status='active' AND expires_at>:n", RACING)
+        self.assertIn('server_id=:server', RACING)
         self.assertIn('not vehicle.lease_token or vehicle.lease_until <= now', RACING)
-        self.assertIn('يجب إخراج سيارة سليمة تملكها بعهدة قيادة نشطة قبل التسجيل', RACING)
-        self.assertIn('تحتاج إلى رخصة قيادة سارية للمشاركة في السباق', RACING)
+        self.assertIn('vehicle_category != "motorcycle"', RACING)
+        self.assertIn('"job_fleet" in vehicle_extras', RACING)
+        self.assertIn('تحتاج إلى رخصة قيادة سيارة سارية للمشاركة بهذا النوع من المركبات', RACING)
+
+    def test_race_vehicle_classes_keep_motorcycles_and_job_fleet_separate(self):
+        self.assertIn('vehicle_catalog = context["vehicle_catalog"]', RACING)
+        self.assertIn('vehicle_category = str(vehicle_spec.get("category", ""))', RACING)
+        self.assertIn('vehicle_category in {"bus", "truck"}', RACING)
+        self.assertIn('"driving_school" in vehicle_extras', RACING)
 
     def test_checkpoint_requires_an_unexpired_owned_vehicle_lease(self):
         self.assertIn('vehicle = db.get(OwnedVehicle, entry.vehicle_id)', RACING)
