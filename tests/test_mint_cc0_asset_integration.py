@@ -22,10 +22,11 @@ world = (ROOT / "scripts/world_expansion.gd").read_text(encoding="utf-8")
 main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 for name in [
     "modern_apartment_building", "modern_commercial_building", "modern_library_building",
-    "modern_university_building", "modern_office_building", "modern_coffee_shop",
-    "modern_shopping_mall", "city_hall_building", "parliament_building", "natural_history_museum",
+    "modern_office_building", "modern_coffee_shop", "modern_shopping_mall",
+    "city_hall_building", "parliament_building", "natural_history_museum",
 ]:
     assert name in world, f"city integration missing: {name}"
+assert "modern_university_building.glb" not in world, "the project specification excludes a university"
 assert 'relative_path.begins_with("external/cc0_buildings/mint/")' in world
 for name in [
     "police_station_interior", "prison_cell_interior", "pub_bar_interior",
