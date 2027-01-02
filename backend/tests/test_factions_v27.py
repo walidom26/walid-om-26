@@ -88,9 +88,18 @@ with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=12
     db.commit()
 assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==410
-assert client.post('/v42/factions/members/promote',headers=h,json={
+promotion=client.post('/v42/factions/members/promote',headers=h,json={
     'target_account_id':target_account_id,'reason':'Promotion after documented review'
-}).status_code==200
+})
+assert promotion.status_code==200,promotion.text
+promotion_result=promotion.json()
+assert promotion_result['success'] is True
+assert promotion_result['rank_number']==1
+assert promotion_result['faction_xp']==6000
+assert promotion_result['unique_tasks']==3 and promotion_result['unique_task_types']==2
+with SessionLocal() as db:
+    # Storage keeps rank values one-based while the public rank is zero-based.
+    assert db.get(FactionMembership,target_account_id).rank==2
 # Regression: a deputy cannot use the legacy endpoint to push rank 10 to 11.
 with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=13

@@ -97,6 +97,7 @@ def test_shared_fleet_and_task_windows_are_faction_aware_and_null_safe():
     assert 'var active_value: Variant = payload.get("active_checkout", null)' in MAIN
     assert 'active_value if active_value is Dictionary else {}' in MAIN
     assert 'match str(payload.get("faction", "")):' in MAIN
+    assert '_army_label(column, "الفصيل: " + str(payload.get("faction_id", "army")))' in MAIN
     assert '"army":\n            nearest_army_point = point_index\n            _interact_army_hq()' in MAIN
     assert "ApiClient.return_v27_faction_vehicle()" in MAIN
 

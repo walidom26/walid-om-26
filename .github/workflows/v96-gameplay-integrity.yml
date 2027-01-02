@@ -1,31 +1,51 @@
-name: V96 Gameplay Transaction and Server Isolation Integrity
+name: V96 and V112 Live Gameplay Integrity
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/civic-licensing-progression]
     paths:
       - "backend/app/main.py"
+      - "backend/app/v96_live_events.py"
       - "backend/tests/test_v96_gameplay_transactions.py"
+      - "backend/tests/test_v96_live_events.py"
+      - "backend/tests/test_v96_dashboard_wiring.py"
+      - "backend/tests/test_v112_live_event_rotation.py"
       - ".github/workflows/v96-gameplay-integrity.yml"
   push:
     branches: [main]
     paths:
       - "backend/app/main.py"
+      - "backend/app/v96_live_events.py"
       - "backend/tests/test_v96_gameplay_transactions.py"
+      - "backend/tests/test_v96_live_events.py"
+      - "backend/tests/test_v96_dashboard_wiring.py"
+      - "backend/tests/test_v112_live_event_rotation.py"
       - ".github/workflows/v96-gameplay-integrity.yml"
 
 permissions:
   contents: read
 
 jobs:
-  gameplay-transaction-contract:
+  gameplay-live-event-contract:
     runs-on: ubuntu-24.04
+    env:
+      APP_ENV: test
+      PYTHONPATH: backend
+      JWT_SECRET: test-only-v96-v112-live-event-contract-secret-00000000
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install pytest
-        run: python -m pip install --disable-pip-version-check pytest
-      - name: Validate gameplay transactions and server isolation
-        run: python -m pytest -q backend/tests/test_v96_gameplay_transactions.py
+      - name: Install backend test dependencies
+        run: python -m pip install --disable-pip-version-check -r backend/requirements.txt pytest
+      - name: Validate V96 transaction, live-event and V112 rotation contracts
+        shell: bash
+        run: |
+          tests=(backend/tests/test_v96_gameplay_transactions.py
+                 backend/tests/test_v96_live_events.py
+                 backend/tests/test_v96_dashboard_wiring.py)
+          if [[ -f backend/tests/test_v112_live_event_rotation.py ]]; then
+            tests+=(backend/tests/test_v112_live_event_rotation.py)
+          fi
+          python -m pytest -q "${tests[@]}"
