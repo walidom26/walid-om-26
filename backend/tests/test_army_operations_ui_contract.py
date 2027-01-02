@@ -98,6 +98,7 @@ def test_shared_fleet_and_task_windows_are_faction_aware_and_null_safe():
     assert 'active_value if active_value is Dictionary else {}' in MAIN
     assert 'var permission_faction_v40 := str(payload.get("faction_id", "")).to_lower() if v40_member else "civilian"' in MAIN
     assert "PermissionManager.apply_server_profile({\"faction_id\":permission_faction_v40" in MAIN
+    assert 'var faction_names := {"police":"الشرطة","army":"الجيش","republican_guard":"الحرس الجمهوري","ems":"الإسعاف"}' in MAIN
     assert "ApiClient.return_v27_faction_vehicle()" in MAIN
 
 
