@@ -14,7 +14,7 @@ class V55AssignIn(BaseModel):
     mentee_account_id: int = Field(gt=0)
 
 
-def register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, civilian_job_catalog):
+def register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile, WalletTransaction, JobRun, civilian_job_catalog, award_xp=None):
     class Mentorship(Base):
         __tablename__ = "v55_gang_mentorships"
         __table_args__ = (Index("uq_v55_active_mentee", "mentee_account_id", unique=True, sqlite_where=text("status = 'active'"), postgresql_where=text("status = 'active'")),)
@@ -136,7 +136,9 @@ def register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile,
         db.add(MentorshipClaim(mentorship_id=row.id, milestone=milestone, account_id=account.id,
                                cash=cash, xp=xp, claimed_at=int(time.time())))
         profile.cash += cash
-        profile.xp += xp
+        level_ups = award_xp(db, profile, xp, "mentorship") if award_xp else []
+        if award_xp is None:
+            profile.xp += xp
         db.add(WalletTransaction(account_id=account.id, amount=cash, kind="gang_mentor",
                                  reason=f"V55 mentorship {row.id} milestone {milestone} ({role})"))
         if milestone == 5:
@@ -148,4 +150,5 @@ def register_v55_mentorship(app, Base, engine, current_account, db_dep, Profile,
             raise HTTPException(409, "Milestone reward already claimed")
         return {"success": True, "mentorship_id": row.id, "milestone": milestone,
                 "role": role, "reward": {"cash": cash, "xp": xp},
-                "cash": profile.cash, "xp": profile.xp}
+                "cash": profile.cash, "xp": profile.xp, "level": profile.level,
+                "level_ups": level_ups}

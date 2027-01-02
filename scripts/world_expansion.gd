@@ -128,6 +128,7 @@ func build_world() -> void:
 	_load_city_reserved_positions()
 	_create_complete_city()
 	_create_civic_faction_landmarks()
+	_create_civic_training_facilities()
 	_create_mountain_military_complex()
 	_create_traffic_infrastructure()
 	_create_commercial_venues()
@@ -893,6 +894,9 @@ func get_world_summary() -> Dictionary:
 		"gang_hq_rooms_per_building": 6,
 		"gang_hq_parking": get_tree().get_nodes_in_group("gang_headquarters_parking").size(),
 		"civic_faction_landmarks": get_tree().get_nodes_in_group("wise_city_civic_landmarks").size(),
+		"civic_training_facilities": get_tree().get_nodes_in_group("wise_city_civic_training_facilities").size(),
+		"driving_training_checkpoints": get_tree().get_nodes_in_group("wise_city_driving_training_checkpoints").size(),
+		"weapon_training_target_lanes": get_tree().get_nodes_in_group("wise_city_weapon_training_targets").size(),
 		"civic_vehicle_parking": get_tree().get_nodes_in_group("wise_city_civic_vehicle_parking").size(),
 		"civic_vehicle_access_zones": get_tree().get_nodes_in_group("wise_city_civic_vehicle_access_zones").size(),
 		"weapon_shops": weapon_shop_count,
@@ -1854,6 +1858,8 @@ func _create_civic_faction_landmarks() -> void:
 		{"id":"republican_guard_hq","name":"مقر الحرس الجمهوري","role":"Republican Guard","asset":"user_pack/landmarks/قصر/domed-palace.glb","position":Vector3(2750,0,-4075),"scale":0.58},
 		{"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","asset":"external/cc0_mint/buildings/hospital-building.glb","position":Vector3(180,0,-1362),"scale":0.46},
 		{"id":"city_hall_annex","name":"مبنى البلدية","role":"Government","asset":"external/cc0_buildings/mint/city_hall_building.glb","position":Vector3(500,0,-800),"scale":0.72},
+		{"id":"driving_school","name":"مدرسة وايز لتعليم السياقة","role":"Driving School","asset":"external/cc0_buildings/modern_school_building.glb","position":Vector3(-675,0,-820),"scale":0.70},
+		{"id":"weapon_training","name":"مركز وايز لتدريب السلاح","role":"Weapon Training","asset":"user_pack/new_city_bundle/buildings/aircraft_hangar.glb","position":Vector3(1825,0,-820),"scale":0.62},
 		{"id":"parliament","name":"مبنى البرلمان","role":"Government","asset":"external/cc0_buildings/mint/parliament_building.glb","position":Vector3(900,0,-800),"scale":0.72},
 		{"id":"natural_history_museum","name":"متحف التاريخ الطبيعي","role":"Museum","asset":"external/cc0_buildings/mint/natural_history_museum.glb","position":Vector3(1300,0,-800),"scale":0.72}
 	]
@@ -1960,6 +1966,300 @@ func _create_civic_vehicle_compound(landmark_id: String, center: Vector3, access
 		bollard.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		lot.add_child(bollard)
 
+
+
+func _create_civic_training_facilities() -> void:
+	_create_driving_school_practice_course()
+	_create_civic_weapon_training_range()
+
+
+func _add_training_box(parent: Node3D, node_name: String, size: Vector3,
+		local_position: Vector3, material: Material) -> MeshInstance3D:
+	var visual := MeshInstance3D.new()
+	visual.name = node_name
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	visual.mesh = mesh
+	visual.position = local_position
+	visual.material_override = material
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(visual)
+	return visual
+
+
+func _add_training_cylinder(parent: Node3D, node_name: String, top_radius: float,
+		bottom_radius: float, height: float, local_position: Vector3,
+		material: Material) -> MeshInstance3D:
+	var visual := MeshInstance3D.new()
+	visual.name = node_name
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = top_radius
+	mesh.bottom_radius = bottom_radius
+	mesh.height = height
+	mesh.radial_segments = 20
+	visual.mesh = mesh
+	visual.position = local_position
+	visual.material_override = material
+	visual.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	parent.add_child(visual)
+	return visual
+
+
+func _add_training_collision_box(parent: Node3D, node_name: String, size: Vector3,
+		local_position: Vector3) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = local_position
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	body.add_child(shape)
+	parent.add_child(body)
+	return body
+
+
+func _add_training_collision_cylinder(parent: Node3D, node_name: String, radius: float,
+		height: float, local_position: Vector3) -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	body.position = local_position
+	var shape := CollisionShape3D.new()
+	var cylinder := CylinderShape3D.new()
+	cylinder.radius = radius
+	cylinder.height = height
+	shape.shape = cylinder
+	body.add_child(shape)
+	parent.add_child(body)
+	return body
+
+
+func _create_driving_school_practice_course() -> void:
+	var center := Vector3(-675.0, 0.0, -820.0)
+	var course := Node3D.new()
+	course.name = "WiseCityDrivingSchoolCourse"
+	course.add_to_group("wise_city_driving_school_course")
+	course.set_meta("course_type", "server_verified_six_checkpoint")
+	course.set_meta("school_asset", "external/cc0_buildings/modern_school_building.glb")
+	add_child(course)
+	course.global_position = center
+
+	var asphalt_material := _colored_material(Color("#303941"), 0.02, 0.94)
+	var line_material := _colored_material(Color("#E7D5A1"), 0.08, 0.72)
+	var gold_material := _colored_material(Color("#D4AF37"), 0.62, 0.34)
+	var cone_material := _colored_material(Color("#E87532"), 0.04, 0.48)
+	var reflector_material := _colored_material(Color("#F4E9C7"), 0.26, 0.30)
+
+	# A compact manoeuvring apron beside the school entrance, with real collision.
+	var apron := _add_training_box(course, "DrivingSchoolPracticeApron",
+		Vector3(56.0, 0.16, 38.0), Vector3(78.0, -0.08, 34.0), asphalt_material)
+	apron.add_to_group("wise_city_driving_training_surfaces")
+	var apron_body := StaticBody3D.new()
+	apron_body.name = "DrivingSchoolPracticeApronCollision"
+	apron_body.position = Vector3(78.0, -0.08, 34.0)
+	var apron_shape := CollisionShape3D.new()
+	apron_shape.name = "CollisionShape3D"
+	var apron_box := BoxShape3D.new()
+	apron_box.size = Vector3(56.0, 0.16, 38.0)
+	apron_shape.shape = apron_box
+	apron_body.collision_layer = 1
+	apron_body.collision_mask = 1
+	apron_body.add_child(apron_shape)
+	course.add_child(apron_body)
+
+	# Marked parking bays and a stop line teach basic low-speed manoeuvres.
+	for bay in range(4):
+		_add_training_box(course, "DrivingSchoolParkingLine_%d" % bay,
+			Vector3(0.12, 0.035, 8.0),
+			Vector3(57.0 + float(bay) * 7.0, 0.012, 38.0), line_material)
+	_add_training_box(course, "DrivingSchoolStopLine",
+		Vector3(28.0, 0.035, 0.18), Vector3(78.0, 0.018, 17.0), line_material)
+	_add_training_box(course, "DrivingSchoolLaneDivider",
+		Vector3(0.14, 0.035, 22.0), Vector3(78.0, 0.018, 34.0), gold_material)
+
+	# Reflective cones bound the practice pad without closing its vehicle entrance.
+	for index in range(8):
+		var side := -1.0 if index < 4 else 1.0
+		var row := index % 4
+		var cone_x := 53.0 + float(row) * 16.0
+		var cone_z := 16.0 if side < 0.0 else 52.0
+		_add_training_cylinder(course, "DrivingSchoolCone_%02d" % index,
+			0.055, 0.22, 0.62, Vector3(cone_x, 0.31, cone_z), cone_material)
+		_add_training_cylinder(course, "DrivingSchoolConeReflector_%02d" % index,
+			0.14, 0.17, 0.075, Vector3(cone_x, 0.43, cone_z), reflector_material)
+		_add_training_collision_cylinder(course, "DrivingSchoolConeCollision_%02d" % index,
+			0.22, 0.62, Vector3(cone_x, 0.31, cone_z))
+
+	var school_sign := Label3D.new()
+	school_sign.name = "DrivingSchoolCourseSign"
+	school_sign.text = "WISE CITY  •  مدرسة تعليم السياقة"
+	school_sign.position = Vector3(78.0, 4.2, 58.0)
+	school_sign.font_size = 34
+	school_sign.outline_size = 7
+	school_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	school_sign.modulate = Color("#F2E2BD")
+	course.add_child(school_sign)
+
+	# Six understated route markers correspond one-to-one with the backend's
+	# server-scored checkpoints; they sit beside the road rather than blocking it.
+	var checkpoint_positions: Array[Vector3] = [
+		Vector3(-750.0, 0.0, -610.0),
+		Vector3(-500.0, 0.0, -500.0),
+		Vector3(-250.0, 0.0, -500.0),
+		Vector3(-250.0, 0.0, -100.0),
+		Vector3(-500.0, 0.0, -100.0),
+		Vector3(-675.0, 0.0, -820.0),
+	]
+	var checkpoint_titles: Array[String] = [
+		"الخروج الآمن", "المسار الحضري", "التقاطع", "الشارع الرئيسي",
+		"الانعطاف والعودة", "الاصطفاف النهائي",
+	]
+	for index in range(checkpoint_positions.size()):
+		var marker := Node3D.new()
+		marker.name = "DrivingTrainingCheckpoint_%02d" % (index + 1)
+		marker.add_to_group("wise_city_driving_training_checkpoints")
+		marker.set_meta("checkpoint_index", index)
+		marker.set_meta("checkpoint_title_ar", checkpoint_titles[index])
+		course.add_child(marker)
+		marker.position = checkpoint_positions[index] - center
+		var ring := _add_training_cylinder(marker, "CheckpointGroundRing",
+			2.3, 2.3, 0.08, Vector3(0.0, 0.055, 0.0), gold_material)
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var number := Label3D.new()
+		number.name = "CheckpointNumber"
+		number.text = "%02d" % (index + 1)
+		number.position = Vector3(0.0, 2.1, 0.0)
+		number.font_size = 28
+		number.outline_size = 6
+		number.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		number.modulate = Color("#FFF0BD")
+		marker.add_child(number)
+
+	var school_audit := Node3D.new()
+	school_audit.name = "DrivingSchoolPracticalTraining"
+	school_audit.add_to_group("wise_city_civic_training_facilities")
+	school_audit.set_meta("facility_id", "driving_school")
+	school_audit.set_meta("checkpoint_count", checkpoint_positions.size())
+	course.add_child(school_audit)
+
+
+func _create_civic_weapon_training_range() -> void:
+	var center := Vector3(1825.0, 0.0, -820.0)
+	var range_root := Node3D.new()
+	range_root.name = "WiseCityWeaponTrainingRange"
+	range_root.add_to_group("wise_city_civic_training_facilities")
+	range_root.add_to_group("wise_city_civic_weapon_training_range")
+	range_root.set_meta("facility_id", "weapon_training")
+	range_root.set_meta("target_lanes", 3)
+	add_child(range_root)
+	range_root.global_position = center
+
+	var concrete_material := _colored_material(Color("#565D62"), 0.04, 0.88)
+	var dark_metal := _colored_material(Color("#202A31"), 0.76, 0.38)
+	var safety_gold := _colored_material(Color("#D4AF37"), 0.58, 0.34)
+	var target_material := _colored_material(Color("#E8E3D3"), 0.03, 0.76)
+	var target_red := _colored_material(Color("#A83A32"), 0.05, 0.48)
+	var berm_material := _colored_material(Color("#766B55"), 0.0, 1.0)
+
+	# Outdoor lanes extend from the WISE training hangar with a protected backstop.
+	_add_training_box(range_root, "WeaponRangeConcreteApron",
+		Vector3(88.0, 0.18, 76.0), Vector3(0.0, -0.09, -40.0), concrete_material)
+	var apron_body := StaticBody3D.new()
+	apron_body.name = "WeaponRangeApronCollision"
+	apron_body.position = Vector3(0.0, -0.09, -40.0)
+	var apron_shape := CollisionShape3D.new()
+	var apron_box := BoxShape3D.new()
+	apron_box.size = Vector3(88.0, 0.18, 76.0)
+	apron_shape.shape = apron_box
+	apron_body.add_child(apron_shape)
+	range_root.add_child(apron_body)
+
+	_add_training_box(range_root, "WeaponRangeBackstop",
+		Vector3(88.0, 5.0, 8.0), Vector3(0.0, 2.35, -76.0), berm_material)
+	_add_training_collision_box(range_root, "WeaponRangeBackstopCollision",
+		Vector3(88.0, 5.0, 8.0), Vector3(0.0, 2.35, -76.0))
+	_add_training_box(range_root, "WeaponRangeLeftSafetyWall",
+		Vector3(1.2, 2.8, 72.0), Vector3(-43.0, 1.4, -40.0), dark_metal)
+	_add_training_collision_box(range_root, "WeaponRangeLeftSafetyWallCollision",
+		Vector3(1.2, 2.8, 72.0), Vector3(-43.0, 1.4, -40.0))
+	_add_training_box(range_root, "WeaponRangeRightSafetyWall",
+		Vector3(1.2, 2.8, 72.0), Vector3(43.0, 1.4, -40.0), dark_metal)
+	_add_training_collision_box(range_root, "WeaponRangeRightSafetyWallCollision",
+		Vector3(1.2, 2.8, 72.0), Vector3(43.0, 1.4, -40.0))
+	_add_training_box(range_root, "WeaponRangeFiringLine",
+		Vector3(84.0, 0.045, 0.28), Vector3(0.0, 0.035, -12.0), safety_gold)
+
+	# Three separated lanes mirror the server's left/centre/right target layout.
+	for divider_index in range(2):
+		var divider_x := -13.0 + float(divider_index) * 26.0
+		_add_training_box(range_root, "WeaponRangeLaneDivider_%d" % divider_index,
+			Vector3(0.35, 1.7, 46.0), Vector3(divider_x, 0.85, -43.0), dark_metal)
+		_add_training_collision_box(range_root, "WeaponRangeLaneDividerCollision_%d" % divider_index,
+			Vector3(0.35, 1.7, 46.0), Vector3(divider_x, 0.85, -43.0))
+	var lane_offsets: Array[float] = [-26.0, 0.0, 26.0]
+	for lane_index in range(lane_offsets.size()):
+		var lane_x := lane_offsets[lane_index]
+		var target := StaticBody3D.new()
+		target.name = "WeaponTrainingTargetLane_%d" % (lane_index + 1)
+		target.add_to_group("wise_city_weapon_training_targets")
+		target.set_meta("lane_index", lane_index)
+		target.set_meta("server_lane_name", ["left", "centre", "right"][lane_index])
+		target.position = Vector3(lane_x, 0.0, -66.0)
+		range_root.add_child(target)
+
+		# Stable metal uprights and crossbar support the replaceable target board.
+		_add_training_box(target, "TargetStandLeft",
+			Vector3(0.10, 2.2, 0.10), Vector3(-0.62, 1.1, 0.0), dark_metal)
+		_add_training_box(target, "TargetStandRight",
+			Vector3(0.10, 2.2, 0.10), Vector3(0.62, 1.1, 0.0), dark_metal)
+		_add_training_box(target, "TargetStandCrossbar",
+			Vector3(1.35, 0.10, 0.10), Vector3(0.0, 2.05, 0.0), dark_metal)
+		_add_training_box(target, "TargetBoard",
+			Vector3(1.12, 1.45, 0.12), Vector3(0.0, 1.25, 0.08), target_material)
+		for ring_index in range(3):
+			var ring := MeshInstance3D.new()
+			ring.name = "TargetBullseye_%d" % ring_index
+			var ring_mesh := CylinderMesh.new()
+			var radius: float = [0.43, 0.29, 0.14][ring_index]
+			ring_mesh.top_radius = radius
+			ring_mesh.bottom_radius = radius
+			ring_mesh.height = 0.035
+			ring_mesh.radial_segments = 32
+			ring.mesh = ring_mesh
+			ring.rotation.x = PI * 0.5
+			ring.position = Vector3(0.0, 1.27, 0.17 + float(ring_index) * 0.012)
+			ring.material_override = target_red if ring_index != 1 else dark_metal
+			target.add_child(ring)
+
+		var hit_shape := CollisionShape3D.new()
+		hit_shape.name = "TargetHitShape"
+		var hit_box := BoxShape3D.new()
+		hit_box.size = Vector3(1.15, 1.5, 0.2)
+		hit_shape.shape = hit_box
+		hit_shape.position = Vector3(0.0, 1.25, 0.08)
+		target.add_child(hit_shape)
+
+		var lane_label := Label3D.new()
+		lane_label.name = "TargetLaneNumber"
+		lane_label.text = "LANE  %02d" % (lane_index + 1)
+		lane_label.position = Vector3(0.0, 2.65, 0.08)
+		lane_label.font_size = 22
+		lane_label.outline_size = 5
+		lane_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		lane_label.modulate = Color("#F3E6C4")
+		target.add_child(lane_label)
+
+	_add_training_box(range_root, "WeaponRangeSafetyNotice",
+		Vector3(11.0, 2.1, 0.18), Vector3(0.0, 1.25, 12.0), dark_metal)
+	var range_sign := Label3D.new()
+	range_sign.name = "WeaponRangeArabicSign"
+	range_sign.text = "WISE CITY  •  ميدان تدريب الأهداف"
+	range_sign.position = Vector3(0.0, 2.9, 12.2)
+	range_sign.font_size = 32
+	range_sign.outline_size = 7
+	range_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	range_sign.modulate = Color("#F2E2BD")
+	range_root.add_child(range_sign)
 
 
 func _create_six_gang_headquarters() -> void:

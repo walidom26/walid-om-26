@@ -35,6 +35,7 @@ const FACTION_TEST_PANEL = preload("res://scripts/ui/faction_test_panel.gd")
 const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.gd")
 const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estate_dashboard.gd")
 const DOCUMENT_WALLET_DASHBOARD = preload("res://scripts/ui/document_wallet_dashboard.gd")
+const CIVIC_SERVICES_DASHBOARD = preload("res://scripts/ui/civic_services_dashboard.gd")
 const PROPERTY_FURNITURE_TOUCH_STUDIO = preload("res://scripts/ui/property_furniture_touch_studio.gd")
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
@@ -140,6 +141,11 @@ var vehicle_model_select: OptionButton
 var faction_model_select: OptionButton
 var active_server_vehicle_id := 0
 var active_vehicle_lease_token := ""
+var active_driving_course_session_id := 0
+var active_driving_course_step := 0
+var active_driving_course_checkpoint: Dictionary = {}
+var _v100_checkpoint_marker: Node3D
+var _v100_checkpoint_request_pending := false
 var active_faction_lease_token := ""
 var vehicle_state_elapsed := 0.0
 var world_sync_elapsed := 0.0
@@ -150,6 +156,7 @@ var world_weather := "clear"
 var world_audio: Node
 var world_traffic_level := 1
 var player_experience_ui: CanvasLayer
+var civic_services_dashboard: CanvasLayer
 var admin_dashboard: CanvasLayer
 var v26_social_dashboard: CanvasLayer
 var business_dashboard: CanvasLayer
@@ -347,6 +354,10 @@ func _ready() -> void:
     player_experience_ui.control_settings_requested.connect(_show_touch_settings)
     player_experience_ui.map_requested.connect(_show_map_from_phone)
     player_experience_ui.appearance_ready.connect(_apply_saved_appearance)
+    civic_services_dashboard = CIVIC_SERVICES_DASHBOARD.new()
+    civic_services_dashboard.name = "CivicServicesDashboard"
+    add_child(civic_services_dashboard)
+    civic_services_dashboard.configure(self)
     admin_dashboard = ADMIN_DASHBOARD.new()
     add_child(admin_dashboard)
     v26_social_dashboard = V26_SOCIAL_DASHBOARD.new()
@@ -471,6 +482,8 @@ func _create_city_entry_markers() -> void:
     var civic_entries: Array[Dictionary] = [
         {"id":"police_hq","name":"مركز الشرطة الرئيسي","role":"Police","position":Vector3(-2800,0,2808)},
         {"id":"city_hall","name":"مقر البلدية","role":"Government","position":Vector3(0,0,-104)},
+        {"id":"driving_school","name":"مدرسة تعليم السياقة","role":"Driving School","position":Vector3(-675,0,-800)},
+        {"id":"weapon_training","name":"مركز تدريب السلاح","role":"Weapon Training","position":Vector3(1825,0,-800)},
         {"id":"hospital","name":"المستشفى المركزي","role":"Hospital","position":Vector3(0,0,-1354)},
         {"id":"ems_clinic","name":"عيادة الإسعاف","role":"EMS","position":Vector3(180,0,-1354)},
         {"id":"guard_hq","name":"مقر الحرس الجمهوري","role":"Republican Guard","position":Vector3(2750,0,-4067)},
@@ -479,8 +492,16 @@ func _create_city_entry_markers() -> void:
     ]
     for site in civic_entries:
         var pos: Vector3 = site["position"]
-        var civic_marker := _create_city_marker("CityEntry_" + str(site["id"]), "دخول • " + str(site["name"]),
-            "landmark_entry", pos, {"name":str(site["name"]),"role":str(site["role"]),"position":pos,"venue_id":str(site["id"])},
+        var action_key := "landmark_entry"
+        if str(site["id"]) == "city_hall":
+            action_key = "civic_identity"
+        elif str(site["id"]) == "driving_school":
+            action_key = "driving_school"
+        elif str(site["id"]) == "weapon_training":
+            action_key = "weapon_training"
+        var marker_title := "خدمات البلدية • " + str(site["name"]) if action_key == "civic_identity" else ("بدء التدريب • " + str(site["name"]) if action_key in ["driving_school", "weapon_training"] else "دخول • " + str(site["name"]))
+        var civic_marker := _create_city_marker("CityEntry_" + str(site["id"]), marker_title,
+            action_key, pos, {"name":str(site["name"]),"role":str(site["role"]),"position":pos,"venue_id":str(site["id"])},
             Color("#54D6A0"), "E", false, 4.8)
         if is_instance_valid(civic_marker):
             civic_marker.add_to_group("wise_city_entry_markers")
@@ -604,6 +625,24 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
             player_experience_ui.call("open_appearance_service_app", "barber")
         else:
             _set_status("واجهة الحلاق غير جاهزة حالياً.")
+        return
+    if action_key == &"civic_identity":
+        if is_instance_valid(civic_services_dashboard):
+            civic_services_dashboard.call("open_service", "identity")
+        else:
+            _set_status("واجهة البلدية غير جاهزة حالياً.")
+        return
+    if action_key == &"driving_school":
+        if is_instance_valid(civic_services_dashboard):
+            civic_services_dashboard.call("open_service", "driving")
+        else:
+            _set_status("واجهة مدرسة السياقة غير جاهزة حالياً.")
+        return
+    if action_key == &"weapon_training":
+        if is_instance_valid(civic_services_dashboard):
+            civic_services_dashboard.call("open_service", "weapon")
+        else:
+            _set_status("واجهة مركز تدريب السلاح غير جاهزة حالياً.")
         return
     if action_key == &"landmark_entry":
         var target_position: Vector3 = payload.get("position", Vector3.ZERO)
@@ -2573,6 +2612,7 @@ func _on_player_entered_world() -> void:
         if err != OK:
             _set_status("تم تحميل الشخصية، لكن تعذر بدء جلسة العالم: " + str(err))
         else:
+            ApiClient.fetch_v100_civic_dashboard()
             _set_status("اكتملت رحلة الدخول — جارٍ الاتصال بالعالم الجماعي")
     else:
         var saved_position: Array = GameCore.profile.get("last_spawn", [])
@@ -2695,6 +2735,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 ApiClient.fetch_v96_diamond_state()
         return
     if not success:
+        if operation == "v100_driving_checkpoint":
+            _v100_checkpoint_request_pending = false
+            _set_status("لم تُسجل نقطة تدريب السياقة: " + str(payload.get("detail", payload)))
+            return
+        if operation == "v100_training_start":
+            _set_status("تعذر بدء التدريب: " + str(payload.get("detail", payload)))
+            return
+        if operation == "v100_training_cancel":
+            _set_status("تعذر إلغاء التدريب: " + str(payload.get("detail", payload)))
+            return
         if operation == "nearby_players":
             pending_quick_action = ""
             _set_status("تعذر تحميل اللاعبين القريبين: " + str(payload.get("detail", payload)))
@@ -2745,6 +2795,62 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         _online_feedback("فشل " + operation + ": " + str(payload.get("detail", payload)))
         return
     match operation:
+        "v100_civic_dashboard":
+            var card: Dictionary = payload.get("identity_card", {}) if payload.get("identity_card", {}) is Dictionary else {}
+            var has_driving := false
+            var has_weapon := false
+            for license_item in payload.get("licenses", []):
+                if not license_item is Dictionary:
+                    continue
+                if str(license_item.get("type", "")) == "driving":
+                    has_driving = true
+                elif str(license_item.get("type", "")) == "weapon":
+                    has_weapon = true
+            GameCore.profile["has_identity_card"] = not card.is_empty()
+            GameCore.profile["has_driving_license"] = has_driving
+            GameCore.profile["has_weapon_license"] = has_weapon
+            GameCore.profile["civic_eligibility"] = payload.get("eligibility", {}).duplicate(true)
+            GameCore.profile["level"] = int(payload.get("level", GameCore.profile.get("level", 1)))
+            GameCore.profile["xp"] = int(payload.get("xp", GameCore.profile.get("xp", 0)))
+            GameCore.profile["cash"] = int(payload.get("cash", GameCore.profile.get("cash", 0)))
+            GameCore.profile["level_rewards"] = payload.get("level_rewards", []).duplicate(true)
+            var active_training: Array = payload.get("active_training", [])
+            for training in active_training:
+                if not training is Dictionary or str(training.get("course", "")) != "driving":
+                    continue
+                var lesson_vehicle: Dictionary = training.get("vehicle", {}) if training.get("vehicle", {}) is Dictionary else {}
+                if lesson_vehicle.is_empty():
+                    continue
+                var lesson_session_id := int(training.get("id", 0))
+                var lesson_vehicle_id := int(lesson_vehicle.get("id", 0))
+                var should_restore_vehicle := (
+                    active_driving_course_session_id != lesson_session_id
+                    or active_server_vehicle_id != lesson_vehicle_id
+                    or not is_instance_valid(vehicle)
+                    or not vehicle.visible
+                )
+                var lesson_position: Dictionary = lesson_vehicle.get("position", {})
+                active_driving_course_session_id = lesson_session_id
+                active_server_vehicle_id = lesson_vehicle_id
+                active_vehicle_lease_token = str(lesson_vehicle.get("lease_token", ""))
+                active_driving_course_step = int(training.get("step", 0))
+                active_driving_course_checkpoint = training.get("next_checkpoint", {})
+                _v100_checkpoint_request_pending = false
+                _set_v100_checkpoint_marker(active_driving_course_checkpoint)
+                if should_restore_vehicle and is_instance_valid(vehicle) and is_instance_valid(player):
+                    vehicle.visible = true
+                    vehicle.set_physics_process(true)
+                    vehicle.collision_layer = _vehicle_collision_layer_before_storage
+                    vehicle.collision_mask = _vehicle_collision_mask_before_storage
+                    vehicle.global_position = Vector3(float(lesson_position.get("x", player.global_position.x + 3.0)), float(lesson_position.get("y", 0.55)), float(lesson_position.get("z", player.global_position.z)))
+                    vehicle.rotation.y = float(lesson_position.get("heading", player.rotation.y))
+                    vehicle.call("configure_vehicle", lesson_vehicle.get("model", {}), lesson_vehicle)
+                    VEHICLE_VISUAL_FACTORY.apply_model(vehicle, str(lesson_vehicle.get("model_id", "compact_sedan")), str(lesson_vehicle.get("color", "#E7E9E9")))
+                    vehicle.set("drive_enabled", false)
+                _online_feedback("استعدت جلسة مدرسة السياقة من آخر نقطة. سيارة التعليم ومسارك ما زالا محفوظين.")
+                break
+            if not has_driving:
+                _set_status("الرخصة غير موجودة — القيادة مقفلة حتى اجتياز مدرسة السياقة.")
         "nearby_players":
             _show_nearby_quick_action_picker(payload)
         "rp_documents_request":
@@ -3205,6 +3311,50 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 var first_vehicle: Dictionary = owned_list[0]
                 if is_instance_valid(vehicle_id_input) and vehicle_id_input.text.is_empty(): vehicle_id_input.text = str(first_vehicle.get("id", ""))
             _online_feedback("مرآبي: " + str(owned_list))
+        "v100_training_start":
+            if str(payload.get("course", "")) == "driving":
+                var lesson_vehicle: Dictionary = payload.get("vehicle", {})
+                var lesson_position: Dictionary = lesson_vehicle.get("position", {})
+                active_server_vehicle_id = int(lesson_vehicle.get("id", 0))
+                active_vehicle_lease_token = str(payload.get("lease_token", ""))
+                active_driving_course_session_id = int(payload.get("session_id", 0))
+                active_driving_course_step = int(payload.get("step", 0))
+                active_driving_course_checkpoint = payload.get("next_checkpoint", {})
+                _v100_checkpoint_request_pending = false
+                _set_v100_checkpoint_marker(active_driving_course_checkpoint)
+                vehicle.visible = true
+                vehicle.set_physics_process(true)
+                vehicle.collision_layer = _vehicle_collision_layer_before_storage
+                vehicle.collision_mask = _vehicle_collision_mask_before_storage
+                vehicle.global_position = Vector3(float(lesson_position.get("x", player.global_position.x + 3.0)), float(lesson_position.get("y", 0.55)), float(lesson_position.get("z", player.global_position.z)))
+                vehicle.rotation.y = float(lesson_position.get("heading", player.rotation.y))
+                vehicle.call("configure_vehicle", payload.get("model", {}), lesson_vehicle)
+                VEHICLE_VISUAL_FACTORY.apply_model(vehicle, str(lesson_vehicle.get("model_id", "compact_sedan")), str(lesson_vehicle.get("color", "#E7E9E9")))
+                vehicle.set("drive_enabled", false)
+                _online_feedback("استلمت سيارة التعليم المؤقتة. اقترب منها واضغط دخول/خروج، ثم اتبع نقاط المسار حتى موقف المدرسة.")
+            return
+        "v100_driving_checkpoint":
+            _v100_checkpoint_request_pending = false
+            if bool(payload.get("completed", false)):
+                for level_reward in payload.get("level_ups", []):
+                    if level_reward is Dictionary:
+                        _online_feedback("ترقية المستوى %d • %s • $%d" % [
+                            int(level_reward.get("level", 0)),
+                            str(level_reward.get("gift", "هدية المستوى")),
+                            int(level_reward.get("cash_reward", 0))
+                        ])
+                _finish_v100_driving_course()
+            else:
+                active_driving_course_step = int(payload.get("step", active_driving_course_step + 1))
+                active_driving_course_checkpoint = payload.get("next_checkpoint", {})
+                _set_v100_checkpoint_marker(active_driving_course_checkpoint)
+                _set_status("تم اجتياز نقطة التدريب %d من 6. تابع إلى النقطة التالية." % active_driving_course_step)
+            return
+        "v100_training_cancel":
+            if active_driving_course_session_id > 0:
+                _clear_v100_training_vehicle()
+            _set_status("تم إلغاء التدريب وإرجاع سيارة التعليم.")
+            return
         "vehicle_spawn":
             var saved_vehicle: Dictionary = payload.get("vehicle", {})
             var spawn_position: Dictionary = saved_vehicle.get("position", {})
@@ -4012,6 +4162,11 @@ func _toggle_vehicle() -> void:
             return
         _exit_interior()
         return
+    if not in_vehicle and active_driving_course_session_id <= 0 and not bool(GameCore.profile.get("has_driving_license", false)):
+        if not ApiClient.access_token.is_empty():
+            ApiClient.fetch_v100_civic_dashboard()
+        _set_status("لا يمكنك قيادة أي مركبة دون رخصة سياقة دائمة. توجه إلى مدرسة تعليم السياقة واجتز مسار المدينة أولاً.")
+        return
     if not in_vehicle and not ApiClient.access_token.is_empty() and active_server_vehicle_id <= 0 and active_faction_lease_token.is_empty():
         _set_status("القيادة المتصلة تتطلب مركبة مملوكة أو مركبة فصيل مستلمة من المرآب.")
         return
@@ -4060,6 +4215,95 @@ func _toggle_vehicle() -> void:
             engine_state["engine_on"] = false
             VitalsVehicleSystem.set_vehicle_snapshot(str(active_server_vehicle_id), engine_state)
         _set_status("خرجت من السيارة.")
+
+func _set_v100_checkpoint_marker(checkpoint: Dictionary) -> void:
+    if is_instance_valid(_v100_checkpoint_marker):
+        _v100_checkpoint_marker.queue_free()
+        _v100_checkpoint_marker = null
+    if checkpoint.is_empty():
+        return
+    var x := float(checkpoint.get("x", 0.0))
+    var z := float(checkpoint.get("z", 0.0))
+    var title := str(checkpoint.get("title", "نقطة التدريب"))
+    var beacon := Node3D.new()
+    beacon.name = "V100DrivingCheckpoint"
+    add_child(beacon)
+    beacon.global_position = Vector3(x, 0.08, z)
+    _v100_checkpoint_marker = beacon
+
+    var pole := MeshInstance3D.new()
+    var pole_mesh := CylinderMesh.new()
+    pole_mesh.top_radius = 0.16
+    pole_mesh.bottom_radius = 0.24
+    pole_mesh.height = 5.2
+    pole.mesh = pole_mesh
+    pole.position.y = 2.6
+    var gold_material := StandardMaterial3D.new()
+    gold_material.albedo_color = Color("#D4AF37")
+    gold_material.emission_enabled = true
+    gold_material.emission = Color("#D4AF37")
+    gold_material.emission_energy_multiplier = 1.8
+    gold_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    pole.material_override = gold_material
+    pole.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    beacon.add_child(pole)
+
+    var halo := MeshInstance3D.new()
+    var halo_mesh := TorusMesh.new()
+    halo_mesh.inner_radius = 3.1
+    halo_mesh.outer_radius = 3.7
+    halo.mesh = halo_mesh
+    halo.rotation_degrees.x = 90.0
+    halo.position.y = 0.2
+    halo.material_override = gold_material
+    halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    beacon.add_child(halo)
+
+    var caption := Label3D.new()
+    caption.text = title
+    caption.position.y = 6.2
+    caption.font_size = 64
+    caption.pixel_size = 0.012
+    caption.modulate = Color("#FFF0B5")
+    caption.outline_size = 12
+    caption.outline_modulate = Color("#111722")
+    beacon.add_child(caption)
+
+
+func _clear_v100_training_vehicle() -> void:
+    if in_vehicle:
+        in_vehicle = false
+        vehicle.remove_from_group("local_player_vehicle")
+        player.collision_layer = _player_collision_layer_before_vehicle
+        player.collision_mask = _player_collision_mask_before_vehicle
+        if is_instance_valid(camera_pivot) and is_instance_valid(player):
+            camera_pivot.reparent(player)
+            camera_pivot.position = Vector3(0, 1.45, 0)
+            camera_spring_arm.position = Vector3(0, 1.25, 0)
+        player.global_position = Vector3(-750.0, 0.2, -770.0)
+        player.visible = true
+        player.set_physics_process(true)
+    if is_instance_valid(vehicle):
+        vehicle.set("drive_enabled", false)
+        vehicle.set_physics_process(false)
+        vehicle.visible = false
+        vehicle.collision_layer = 0
+        vehicle.collision_mask = 0
+    active_server_vehicle_id = 0
+    active_vehicle_lease_token = ""
+    active_driving_course_session_id = 0
+    active_driving_course_step = 0
+    active_driving_course_checkpoint.clear()
+    _set_v100_checkpoint_marker({})
+    _v100_checkpoint_request_pending = false
+    vehicle_state_elapsed = 0.0
+
+
+func _finish_v100_driving_course() -> void:
+    _clear_v100_training_vehicle()
+    _set_status("ممتاز! أكملت مسار المدينة وحصلت على رخصة قيادة دائمة. يمكنك الآن استخدام مركباتك.")
+    ApiClient.fetch_v100_civic_dashboard()
+
 
 func _try_enter_landmark() -> bool:
     var landmarks := [
@@ -6144,10 +6388,23 @@ func _process(delta: float) -> void:
         ApiClient.save_player_position(save_target.global_position, save_target.rotation.y)
     if in_vehicle and active_server_vehicle_id > 0 and not active_vehicle_lease_token.is_empty():
         vehicle_state_elapsed += delta
-        if vehicle_state_elapsed >= 10.0:
+        var state_interval := 3.0 if active_driving_course_session_id > 0 else 10.0
+        if vehicle_state_elapsed >= state_interval:
             vehicle_state_elapsed = 0.0
             var movement_speed := float(vehicle.get("speed"))
             ApiClient.save_owned_vehicle_state(active_server_vehicle_id, active_vehicle_lease_token, vehicle.global_position, vehicle.rotation.y, absf(movement_speed))
+    if in_vehicle and active_driving_course_session_id > 0 and not _v100_checkpoint_request_pending and not active_driving_course_checkpoint.is_empty():
+        var checkpoint_position := Vector3(
+            float(active_driving_course_checkpoint.get("x", 0.0)),
+            vehicle.global_position.y,
+            float(active_driving_course_checkpoint.get("z", 0.0))
+        )
+        if vehicle.global_position.distance_to(checkpoint_position) <= 34.0:
+            _v100_checkpoint_request_pending = true
+            var checkpoint_error := ApiClient.complete_v100_driving_checkpoint(active_driving_course_session_id, active_driving_course_step)
+            if checkpoint_error != OK:
+                _v100_checkpoint_request_pending = false
+                _set_status("تعذر إرسال نقطة التدريب: " + error_string(checkpoint_error))
     if not ApiClient.access_token.is_empty():
         world_sync_elapsed += delta
         if world_sync_elapsed >= 15.0:

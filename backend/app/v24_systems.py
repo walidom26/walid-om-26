@@ -38,7 +38,7 @@ def install(engine):
             conn.execute(text("ALTER TABLE v24_gang_members ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 1"))
 
 
-def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account):
+def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account, civic_eligibility=None, require_license=None):
     install(engine)
     router = APIRouter(prefix="/v24", tags=["V24 Crime and Justice"])
     now = lambda: int(time.time())
@@ -57,6 +57,19 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
         if not g: raise HTTPException(403, "Gang membership required")
         if ranks and g["rank"] not in ranks: raise HTTPException(403, "Gang rank required")
         return g
+    def require_gang_eligibility(db, aid):
+        if civic_eligibility is None:
+            return
+        gate = civic_eligibility(db, aid, "gang")
+        if gate.get("eligible"):
+            return
+        labels = {"level_8":"المستوى 8", "identity":"بطاقة التعريف",
+                  "driving":"رخصة السياقة", "weapon":"رخصة حمل السلاح"}
+        missing = [labels.get(item, item) for item in gate.get("missing", [])]
+        raise HTTPException(403, "لا يمكنك إنشاء عصابة قبل استيفاء الشروط: " + "، ".join(missing) + ".")
+    def require_weapon_permit(db, aid):
+        if require_license is not None:
+            require_license(db, aid, "weapon")
     class GangCreate(BaseModel): name:str=Field(min_length=3,max_length=48); tag:str=Field(min_length=2,max_length=8); headquarters_key:str=Field(default="safehouse_1",max_length=48)
     class InviteIn(BaseModel): account_id:int=Field(gt=0)
     class AcceptIn(BaseModel): invite_id:int=Field(gt=0)
@@ -81,6 +94,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def catalog(): return {"version":"V24","gang_ranks":["leader","deputy","officer","member"],"crime_risks":[1,2,3,4,5],"weapons":{"sidearm":{"magazine":12,"damage":20},"smg":{"magazine":30,"damage":12},"nonlethal":{"magazine":6,"damage":5}},"justice_roles":["judge","lawyer"]}
     @router.post("/gangs")
     def create_gang(data:GangCreate, account=Depends(current_account), db=Depends(db_dep)):
+        require_gang_eligibility(db, account.id)
         if gang_for(db,account.id): raise HTTPException(409,"Already in a gang")
         try:
             r=db.execute(text("INSERT INTO v24_gangs(name,tag,owner_account_id,headquarters_key,created_at) VALUES(:n,:t,:a,:h,:x) RETURNING id"), {"n":data.name.strip(),"t":data.tag.upper(),"a":account.id,"h":data.headquarters_key,"x":now()}).first()
@@ -144,18 +158,22 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def cases(account=Depends(current_account),db=Depends(db_dep)): return [dict(x) for x in many(db,"SELECT * FROM v24_offenses WHERE account_id=:a OR filed_by=:a ORDER BY id DESC",a=account.id)]
     @router.put("/combat/loadout")
     def loadout(data:LoadoutIn,account=Depends(current_account),db=Depends(db_dep)):
+        require_weapon_permit(db, account.id)
         db.execute(text("INSERT INTO v24_loadouts(account_id,weapon_id,ammo,reserve_ammo,updated_at) VALUES(:a,:w,:m,:r,:t) ON CONFLICT(account_id) DO UPDATE SET weapon_id=:w,ammo=:m,reserve_ammo=:r,updated_at=:t"), {'a': account.id, 'w': data.weapon_id, 'm': data.ammo, 'r': data.reserve_ammo, 't': now()}); audit(db,account.id,"combat.loadout",None,data.weapon_id); db.commit(); return {"weapon_id":data.weapon_id,"ammo":data.ammo,"reserve_ammo":data.reserve_ammo}
     @router.post("/combat/aim")
     def aim(data:AimIn,account=Depends(current_account),db=Depends(db_dep)):
+        require_weapon_permit(db, account.id)
         if data.target_id==account.id or not db.get(Account,data.target_id): raise HTTPException(400,"Invalid target")
         db.add(__import__('app.main',fromlist=['ZoneSecurityLog']).ZoneSecurityLog(actor_account_id=account.id,target_account_id=data.target_id,action="v24_"+data.action,decision="logged",reason="server combat intent")); db.commit(); return {"authorized":True,"action":data.action,"anti_cheat":"server_logged"}
     @router.post("/combat/fire")
     def fire(data:DamageIn,account=Depends(current_account),db=Depends(db_dep)):
+        require_weapon_permit(db, account.id)
         l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
         if not l or l["weapon_id"]!=data.weapon_id or l["ammo"]<1: raise HTTPException(409,"No authorized ammo or loadout")
         lmax=30 if data.weapon_id=="smg" else 12; amount=min(data.amount,50); db.execute(text("UPDATE v24_loadouts SET ammo=ammo-1,updated_at=:t WHERE account_id=:a"), {'t': now(), 'a': account.id}); db.execute(text("INSERT INTO v24_combat_events(actor_id,target_id,action,amount,reason,created_at) VALUES(:a,:t,'damage',:n,'server_clamped',:x)"), {'a': account.id, 't': data.target_id, 'n': amount, 'x': now()}); audit(db,account.id,"combat.fire",data.target_id,data.weapon_id); db.commit(); return {"damage":amount,"ammo":l["ammo"]-1,"target_id":data.target_id,"clamped":amount!=data.amount}
     @router.post("/combat/reload")
     def reload(account=Depends(current_account),db=Depends(db_dep)):
+        require_weapon_permit(db, account.id)
         l=one(db,"SELECT * FROM v24_loadouts WHERE account_id=:a",a=account.id)
         if not l: raise HTTPException(404,"Loadout not found")
         cap=30 if l["weapon_id"]=="smg" else 12; need=max(0,cap-l["ammo"]); moved=min(need,l["reserve_ammo"]); db.execute(text("UPDATE v24_loadouts SET ammo=ammo+:m,reserve_ammo=reserve_ammo-:m,updated_at=:t WHERE account_id=:a"), {'m': moved, 't': now(), 'a': account.id}); audit(db,account.id,"combat.reload"); db.commit(); return {"ammo":l["ammo"]+moved,"reserve_ammo":l["reserve_ammo"]-moved}

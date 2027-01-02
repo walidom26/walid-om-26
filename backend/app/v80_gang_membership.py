@@ -45,7 +45,7 @@ class LeaveIn(BaseModel):
     reason: str = Field(min_length=8, max_length=180)
 
 
-def register_v80_gang_membership(app, engine, current_account, db_dep):
+def register_v80_gang_membership(app, engine, current_account, db_dep, civic_eligibility=None):
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v80_gang_member_actions (
@@ -261,6 +261,17 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             id=data.invite_id, actor=account.id, now=now, server=account.server_id)
         if not invite:
             raise HTTPException(404, "Pending invitation not found")
+        if civic_eligibility is not None:
+            gate = civic_eligibility(db, account.id, "gang")
+            if not gate.get("eligible"):
+                labels = {
+                    "level_8": "المستوى 8",
+                    "identity": "بطاقة التعريف",
+                    "driving": "رخصة السياقة",
+                    "weapon": "رخصة حمل السلاح",
+                }
+                missing = [labels.get(item, item) for item in gate.get("missing", [])]
+                raise HTTPException(403, "شروط الانضمام إلى العصابة غير مكتملة: " + "، ".join(missing) + ".")
         member_count = active_member_count(db, int(invite["gang_id"]), account.server_id)
         if member_count >= 25:
             raise HTTPException(409, "Gang is full (maximum 25 active members)")

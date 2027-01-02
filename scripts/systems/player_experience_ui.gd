@@ -1147,34 +1147,19 @@ func _open_phone_app(app: String) -> void:
             _button("إلغاء البلاغ المفتوح الذي أنشأته", func(): ApiClient.update_rp_emergency_incident(int(incident_field.text), "cancelled", "إلغاء من صاحب البلاغ"))
             _button("عرض سجل البلاغ والعلاج", func(): ApiClient.fetch_rp_emergency_history(int(incident_field.text)))
         "civic":
-            _message("السجل المدني: بطاقة مواطن رقمية، رخصة قيادة باختبار نظري، تسجيل مركبات وفحص مروري للشرطة. جميع الرسوم والقرارات تحفظ على الخادم.")
-            _button("عرض بطاقة المواطن والرخص والتسجيلات", func(): ApiClient.fetch_v28_civic_identity(), true)
-            _button("التقديم على رخصة قيادة سيارة — 500 WCR", func(): ApiClient.apply_v28_driver_license("car"), true)
-            _button("التقديم على رخصة قيادة تجارية — 1500 WCR", func(): ApiClient.apply_v28_driver_license("commercial"), true)
-            var application_id := _field("رقم طلب الرخصة للاختبار أو قرار الموظف")
-            application_id.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-            _button("فتح اختبار قواعد المرور", func():
-                var e := ApiClient.fetch_v28_license_questions()
-                _message("تعذر تحميل الاختبار: " + str(e) if e != OK else "جارٍ تحميل أسئلة الاختبار.")
-            , true)
-            var decision_reason := _field("سبب قرار موظف السجل المدني (5 أحرف على الأقل)")
-            _button("اعتماد الطلب (لموظف حكومي مناوب رتبة 2+)", func():
-                var e := ApiClient.decide_v28_driver_license(int(application_id.text), "approve", decision_reason.text)
-                _message("تعذر الاعتماد: " + str(e) if e != OK else "أُرسل قرار الاعتماد إلى الخادم.")
-            , true)
-            _button("رفض الطلب (لموظف حكومي مناوب رتبة 2+)", func():
-                var e := ApiClient.decide_v28_driver_license(int(application_id.text), "reject", decision_reason.text)
-                _message("تعذر الرفض: " + str(e) if e != OK else "أُرسل قرار الرفض إلى الخادم.")
+            _message("المعاملات المدنية: بطاقة تعريف دائمة من البلدية، ورخصتا السياقة وحمل السلاح بعد التدريب العملي. تُحفظ الوثائق على الخادم.")
+            _button("حالة بطاقة التعريف والرخص", func(): ApiClient.fetch_v100_civic_dashboard(), true)
+            _button("فتح خدمات البلدية", func():
+                var board := get_tree().get_first_node_in_group("civic_services_dashboard")
+                if is_instance_valid(board): board.call("open_service", "identity")
             )
-            var vehicle_id := _field("رقم مركبتك المسجلة في المرآب")
-            vehicle_id.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-            _button("تسجيل المركبة — 750 WCR / 30 يوماً", func():
-                var e := ApiClient.register_v28_owned_vehicle(int(vehicle_id.text))
-                _message("تعذر تسجيل المركبة: " + str(e) if e != OK else "أُرسل طلب التسجيل إلى الخادم.")
-            , true)
-            _button("فحص مروري للمركبة (للشرطة المناوبة رتبة 2+)", func():
-                var e := ApiClient.fetch_v28_road_check(int(vehicle_id.text))
-                _message("تعذر الفحص: " + str(e) if e != OK else "أُرسل طلب الفحص المروري إلى الخادم.")
+            _button("فتح مدرسة تعليم السياقة", func():
+                var board := get_tree().get_first_node_in_group("civic_services_dashboard")
+                if is_instance_valid(board): board.call("open_service", "driving")
+            )
+            _button("فتح مركز تدريب السلاح", func():
+                var board := get_tree().get_first_node_in_group("civic_services_dashboard")
+                if is_instance_valid(board): board.call("open_service", "weapon")
             )
         "map":
             var map_card := PanelContainer.new()
@@ -1274,7 +1259,15 @@ func _open_phone_app(app: String) -> void:
             _body.add_child(transfer_note)
             var refresh_error := ApiClient.fetch_v22_economy_account()
             if refresh_error != OK: _message("تعذر تحميل الأرصدة: " + str(refresh_error))
-        "jobs": _service_button("تحميل الوظائف المتاحة", func(): ApiClient.fetch_jobs())
+        "jobs":
+            _service_button("تحميل الوظائف المتاحة", func(): ApiClient.fetch_jobs())
+            _button("المهام اليومية والأسبوعية • المكافآت وXP", func():
+                var board := get_tree().get_first_node_in_group("civic_services_dashboard")
+                if is_instance_valid(board):
+                    board.call("open_missions")
+                else:
+                    _message("لوحة المهام غير جاهزة حالياً.")
+            )
         "factions":
             _button("عرض الرتب والصلاحيات والزي والراتب", func(): ApiClient.fetch_v23_faction_overview(), true)
             _button("عرض كتالوج الفصائل والوحدات", func(): ApiClient.fetch_v23_faction_catalog())

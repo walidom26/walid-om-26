@@ -10,9 +10,40 @@ os.environ["JWT_SECRET"] = "test-only-v77-gang-season-secret"
 
 from fastapi.testclient import TestClient
 from app.main import app, SessionLocal
+import app.main as main_module
 from sqlalchemy import text
 
 client = TestClient(app)
+
+def _qualify_gang_founder(account_id: int) -> None:
+    """Keep legacy gang-system fixtures aligned with current lawful entry rules."""
+    with SessionLocal() as db:
+        profile = db.get(main_module.Profile, int(account_id))
+        assert profile is not None
+        profile.level = max(8, int(profile.level or 1))
+        civic = main_module._v100_civic
+        card_model = civic["CivicIdentityCard"]
+        license_model = civic["CivicLicense"]
+        display_name = str(profile.display_name or f"Test {account_id}")
+        if db.get(card_model, int(account_id)) is None:
+            db.add(card_model(
+                account_id=int(account_id),
+                card_number=f"WC-TEST-{int(account_id):08d}",
+                display_name=display_name[:48],
+                signature=display_name[:48],
+                issued_at=1_800_000_000,
+            ))
+        for license_type in ("driving", "weapon"):
+            existing = db.query(license_model).filter_by(
+                account_id=int(account_id), license_type=license_type
+            ).first()
+            if existing is None:
+                db.add(license_model(
+                    account_id=int(account_id), license_type=license_type,
+                    issued_at=1_800_000_000, training_session_id=0,
+                ))
+        db.commit()
+
 
 
 def create_gang(suffix):
@@ -22,7 +53,8 @@ def create_gang(suffix):
         "display_name": f"Gang {suffix}",
     })
     assert response.status_code == 200, response.text
-    account_id = response.json()["account_id"]
+    account_id = int(response.json()["account_id"])
+    _qualify_gang_founder(account_id)
     headers = {"Authorization": "Bearer " + response.json()["access_token"]}
     created = client.post("/v24/gangs", headers=headers, json={
         "name": f"V77 Gang {suffix}", "tag": ("W" + suffix.upper())[:8]

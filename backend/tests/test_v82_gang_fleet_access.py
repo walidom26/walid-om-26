@@ -12,12 +12,33 @@ from app.main import app, SessionLocal, OwnedVehicle
 import app.main as main_module
 main_module._AUTH_WINDOWS["/auth/register"] = (100, 3600)
 client = TestClient(app)
+
+def _qualify_gang_founder(account_id: int) -> None:
+    with SessionLocal() as db:
+        profile = db.get(main_module.Profile, int(account_id))
+        assert profile is not None
+        profile.level = max(8, int(profile.level or 1))
+        civic = main_module._v100_civic
+        card_model = civic["CivicIdentityCard"]
+        license_model = civic["CivicLicense"]
+        display_name = str(profile.display_name or f"Test {account_id}")
+        if db.get(card_model, int(account_id)) is None:
+            db.add(card_model(account_id=int(account_id), card_number=f"WC-TEST-{int(account_id):08d}",
+                display_name=display_name[:48], signature=display_name[:48], issued_at=1_800_000_000))
+        for license_type in ("driving", "weapon"):
+            if db.query(license_model).filter_by(account_id=int(account_id), license_type=license_type).first() is None:
+                db.add(license_model(account_id=int(account_id), license_type=license_type,
+                    issued_at=1_800_000_000, training_session_id=0))
+        db.commit()
+
 _case = 0
 
 def register(email, name):
     response = client.post("/auth/register", json={"email":email,"password":"StrongPass!123","display_name":name})
     assert response.status_code == 200, response.text
-    return int(response.json()["account_id"]), {"Authorization":"Bearer "+response.json()["access_token"]}
+    account_id = int(response.json()["account_id"])
+    _qualify_gang_founder(account_id)
+    return account_id, {"Authorization":"Bearer "+response.json()["access_token"]}
 
 def setup_gang():
     global _case

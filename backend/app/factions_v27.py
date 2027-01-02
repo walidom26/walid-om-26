@@ -128,6 +128,10 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
     globals()["TaskReview"] = TaskReview
     globals()["RoomAccessCheck"] = RoomAccessCheck
     def get_member(account,db): return db.get(FactionMembership,account.id)
+    def require_vehicle_driving_license(db, account_id):
+      civic = ns.get("_v100_civic")
+      if civic is not None:
+        civic["require_license"](db, account_id, "driving")
     def task_actor(account,db):
       member=get_member(account,db)
       if member:
@@ -608,6 +612,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       return {"faction_id":member.faction_id,"on_duty":member.on_duty,"vehicles":vehicles,"active_checkout":dict(active) if active else None}
     @app.post("/v27/factions/vehicles/checkout")
     def checkout_vehicle(data:CheckoutRequest,account=Depends(current_account),db=Depends(db_dep)):
+      require_vehicle_driving_license(db, account.id)
       member=get_member(account,db); spec=FLEET.get(data.model_id)
       if not member or not spec or spec[0]!=member.faction_id: raise HTTPException(403,"المركبة ليست ضمن أسطول فصيلك")
       if not member.on_duty: raise HTTPException(403,"يجب بدء الدوام قبل استلام مركبة الفصيل")

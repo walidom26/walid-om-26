@@ -30,9 +30,9 @@ static func build(world: Node3D) -> Dictionary:
         building.name = "WiseInternationalSecurityPremiumArchitecture"
         building.add_to_group("wise_city_diamond_facility_architecture")
         building.set_meta("facility_id", "wise_diamond_facility")
-        # The imported building helper creates a single solid proxy. Replace it
-        # with perimeter wall collision and a real doorway so interior consoles
-        # remain reachable, rather than trapping the player outside the mesh.
+        # This architecture intentionally uses five segmented perimeter colliders
+        # on the facility root, preserving the real entrance instead of a solid proxy.
+        building.set_meta("collision_policy", "segmented_facility_perimeter")
         var old_blocker := building.get_node_or_null("PremiumBuildingCollision")
         if is_instance_valid(old_blocker):
             old_blocker.queue_free()
@@ -101,8 +101,9 @@ static func _collision_box(parent: Node, name: String, local_position: Vector3,
     body.name = name
     body.position = local_position
     body.collision_layer = 1
-    body.collision_mask = 0
+    body.collision_mask = 1
     var shape := CollisionShape3D.new()
+    shape.name = "CollisionShape3D"
     var box := BoxShape3D.new()
     box.size = size
     shape.shape = box
@@ -324,7 +325,7 @@ static func _build_control_rooms(parent: Node) -> void:
     _visual_box(parent, "DiamondVaultDoorWheel", Vector3(0.0, 2.0, 17.98),
         Vector3(1.2, 1.2, 0.12), Color("#9DA7AC"), 0.95, 0.22)
     for z in [15.0, 19.0, 23.0]:
-        var local_z := z - 7.0
+        var local_z: float = float(z) - 7.0
         _visual_box(parent, "LaserEmitter_%d" % int(z),
             Vector3(-9.0, 1.3, local_z), Vector3(0.28, 2.6, 0.28),
             Color("#7B252E"), 0.74, 0.25, true)

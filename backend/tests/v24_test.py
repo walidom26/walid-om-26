@@ -3,10 +3,26 @@ fd,path=tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL']='sqlite:///'+path; os.environ['JWT_SECRET']='v24-test-secret'
 from fastapi.testclient import TestClient
 from app.main import app,SessionLocal,Account,Profile
+import app.main as main_module
 from sqlalchemy import text
+
+def _qualify_gang_user(account_id, name):
+ with SessionLocal() as db:
+  profile=db.get(Profile,int(account_id)); profile.level=max(8,int(profile.level or 1))
+  civic=main_module._v100_civic
+  card=civic["CivicIdentityCard"]; lic=civic["CivicLicense"]
+  if db.get(card,int(account_id)) is None:
+   db.add(card(account_id=int(account_id),card_number=f"WC-TEST-{int(account_id):08d}",
+     display_name=name[:48],signature=name[:48],issued_at=1800000000))
+  for kind in ("driving","weapon"):
+   if db.query(lic).filter_by(account_id=int(account_id),license_type=kind).first() is None:
+    db.add(lic(account_id=int(account_id),license_type=kind,issued_at=1800000000,training_session_id=0))
+  db.commit()
 c=TestClient(app)
 def reg(email,name):
- r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text; return r.json()
+ r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text
+ _qualify_gang_user(r.json()['account_id'],name)
+ return r.json()
 def h(t): return {'Authorization':'Bearer '+t}
 a=reg('gang-v24@example.com','GangLeader'); b=reg('gang-member-v24@example.com','GangMember'); target=reg('target-v24@example.com','Target'); judge=reg('judge-v24@example.com','Judge'); admin=reg('admin-v24@example.com','Admin')
 with SessionLocal() as db: db.get(Account,admin['account_id']).role='owner'; db.commit()

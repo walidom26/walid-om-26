@@ -80,6 +80,22 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     write_db_dep = ctx.get("serialized_write_db_dep", db_dep)
     live_world = ctx["live_world"]
     official_uniform_payload = ctx["official_uniform_payload"]
+    civic_eligibility = ctx.get("civic_eligibility")
+
+    def _require_civic_eligibility(db, account_id: int, faction_id: str) -> None:
+        if civic_eligibility is None:
+            return
+        gate = civic_eligibility(db, account_id, faction_id)
+        if gate.get("eligible"):
+            return
+        labels = {
+            "level_10": "المستوى 10",
+            "identity": "بطاقة التعريف",
+            "driving": "رخصة السياقة",
+            "weapon": "رخصة حمل السلاح",
+        }
+        missing = [labels.get(item, item) for item in gate.get("missing", [])]
+        raise HTTPException(403, "لا تستوفي شروط هذا الفصيل. المطلوب: " + "، ".join(missing) + ".")
 
     class FactionRecruitment(Base):
         __tablename__ = "v65_faction_recruitment"
@@ -213,8 +229,9 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         if faction_id not in FACTIONS:
             raise HTTPException(400, "الفصيل غير مدعوم في نظام التوظيف.")
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-        if not profile or int(profile.level or 1) <= 10:
-            raise HTTPException(403, "يجب أن يكون مستواك أكبر من 10 للانضمام إلى الفصيل.")
+        if not profile or int(profile.level or 1) < 10:
+            raise HTTPException(403, "يجب أن يكون مستواك 10 على الأقل للانضمام إلى الفصيل.")
+        _require_civic_eligibility(db, account.id, faction_id)
         if not bool(data.get("contract_accepted", False)):
             raise HTTPException(422, "يجب قراءة عقد الفصيل والموافقة عليه أولاً.")
         if db.get(FactionMembership, account.id):
@@ -380,6 +397,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
             return {"success": True, **_payload(row, db), "invite_accepted": False}
         if db.get(FactionMembership, account.id):
             raise HTTPException(409, "أنت عضو بالفعل في فصيل.")
+        _require_civic_eligibility(db, account.id, invite.faction_id)
         if invite.faction_id == "republican_guard" and db.get(GuardPermanentExclusion, account.id):
             raise HTTPException(403, "الإقصاء الدائم يمنع الانضمام إلى الحرس الجمهوري.")
         member = FactionMembership(account_id=account.id, faction_id=invite.faction_id, rank=1, on_duty=True)

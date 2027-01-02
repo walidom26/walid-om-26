@@ -1,12 +1,12 @@
 """V27 faction facility and fleet authorization integration checks."""
-import os, tempfile
+import os, tempfile, time
 from pathlib import Path
 _tmp=tempfile.TemporaryDirectory()
 os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'factions.db')
 os.environ['JWT_SECRET']='test-only-faction-secret-000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, FactionVehiclePermit, FactionPayrollProgress, V23FactionTraining, _v100_civic
 
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'faction@test.invalid','password':'FactionPass!123','display_name':'FactionTest'})
@@ -16,6 +16,8 @@ with SessionLocal() as db:
     account=db.scalar(select(Account).where(Account.email=='faction@test.invalid'))
     db.add(FactionMembership(account_id=account.id,faction_id='police',rank=5,on_duty=True))
     db.add(FactionMemberUnit(account_id=account.id,unit_id='general'))
+    db.add(_v100_civic["CivicLicense"](account_id=account.id, license_type="driving",
+        issued_at=1_800_000_000, training_session_id=0))
     db.commit()
 catalog=client.get('/v27/factions/catalog')
 assert catalog.status_code==200 and len(catalog.json()['factions'])==8
@@ -52,10 +54,32 @@ assert client.post('/v27/factions/vehicles/checkout',headers=h,json={'model_id':
 # A faction commander can manage only lower-ranked members while on duty.
 target_response=client.post('/auth/register',json={'email':'junior@test.invalid','password':'JuniorPass!123','display_name':'Junior'})
 assert target_response.status_code==200
-target_account_id=target_response.json()['account']['id'] if 'account' in target_response.json() else 2
+target_account_id=int(target_response.json()['account_id'])
 with SessionLocal() as db:
+    junior_profile=db.get(Profile,target_account_id)
+    assert junior_profile is not None
+    junior_profile.level=10
+    db.add(_v100_civic["CivicIdentityCard"](account_id=target_account_id,
+        card_number=f"WC-V27-{target_account_id:08d}", display_name=junior_profile.display_name,
+        signature=junior_profile.display_name, issued_at=int(time.time())))
+    for license_type in ("driving","weapon"):
+        db.add(_v100_civic["CivicLicense"](account_id=target_account_id,
+            license_type=license_type, issued_at=int(time.time()), training_session_id=0))
     leader=db.get(FactionMembership,account.id); leader.rank=11; leader.on_duty=True
     db.add(FactionMembership(account_id=target_account_id,faction_id='police',rank=1,on_duty=False))
+    # The member starts at public rank 0 (legacy storage rank 1). Seed the
+    # exact V103 promotion evidence so this test exercises command authority,
+    # rather than bypassing the progression gate added in V42.
+    db.add(FactionPayrollProgress(account_id=target_account_id, faction_id='police',
+        xp=6000, updated_at=1))
+    ledger=Account.metadata.tables['v41_faction_service_point_ledger']
+    db.execute(ledger.insert(), [
+        {'task_id': target_account_id*1000+index+1, 'account_id': target_account_id,
+         'faction_id': 'police', 'points': 10,
+         'source': 'V103:test_unique_task_%d' % (1 if index == 2 else index+1),
+         'created_at': index+1, 'rank_number': 0}
+        for index in range(3)
+    ])
     db.commit()
 # The old V27 arbitrary-rank setter is retired for official factions, even
 # for a high-ranking actor; command mutations must use V42 with a reason.
@@ -118,6 +142,8 @@ with SessionLocal() as db:
     db.add(FactionMembership(account_id=guard_account.id,faction_id='republican_guard',rank=10,on_duty=True))
     db.add(FactionMemberUnit(account_id=guard_account.id,unit_id='heavy_vehicles'))
     db.add(V23FactionTraining(account_id=guard_account.id,faction_id='republican_guard',course_id='guard_security',score=3,passed=True))
+    db.add(_v100_civic["CivicLicense"](account_id=guard_account.id, license_type="driving",
+        issued_at=1_800_000_000, training_session_id=0))
     db.commit()
 assert client.post('/v27/factions/vehicles/checkout',headers=gh,json={'model_id':'guard_armored'}).status_code==403
 with SessionLocal() as db:

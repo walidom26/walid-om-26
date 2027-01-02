@@ -303,6 +303,72 @@ func _run() -> void:
         and civic_ids.has("army_hq") and civic_ids.has("republican_guard_hq")
         and civic_ids.has("ems_clinic"),
         "البلدية والمستشفى والشرطة والجيش والحرس والعيادة موجودة كمبانٍ مستقلة")
+
+    # Civic training must be physically present at the exact server-authoritative
+    # coordinates; a UI-only service marker is not enough to issue a permanent licence.
+    var civic_training_facilities := get_nodes_in_group("wise_city_civic_training_facilities")
+    var driving_courses := get_nodes_in_group("wise_city_driving_school_course")
+    var weapon_ranges := get_nodes_in_group("wise_city_civic_weapon_training_range")
+    var school_checkpoints := get_nodes_in_group("wise_city_driving_training_checkpoints")
+    var weapon_targets := get_nodes_in_group("wise_city_weapon_training_targets")
+    _check(civic_training_facilities.size() == 2 and driving_courses.size() == 1
+        and weapon_ranges.size() == 1,
+        "مدرسة القيادة وميدان الأهداف منشأتان فعليتان مستقلتان")
+
+    var expected_driving_points: Array[Vector3] = [
+        Vector3(-750.0, 0.0, -610.0),
+        Vector3(-500.0, 0.0, -500.0),
+        Vector3(-250.0, 0.0, -500.0),
+        Vector3(-250.0, 0.0, -100.0),
+        Vector3(-500.0, 0.0, -100.0),
+        Vector3(-675.0, 0.0, -820.0),
+    ]
+    var driving_points_valid := school_checkpoints.size() == expected_driving_points.size()
+    var checkpoint_indices := {}
+    for checkpoint in school_checkpoints:
+        var checkpoint_index := int(checkpoint.get_meta("checkpoint_index", -1))
+        if checkpoint_index < 0 or checkpoint_index >= expected_driving_points.size():
+            driving_points_valid = false
+            continue
+        if checkpoint_indices.has(checkpoint_index):
+            driving_points_valid = false
+        checkpoint_indices[checkpoint_index] = true
+        if (checkpoint as Node3D).global_position.distance_to(expected_driving_points[checkpoint_index]) > 0.15:
+            driving_points_valid = false
+    _check(driving_points_valid and checkpoint_indices.size() == 6,
+        "علامات مدرسة السياقة الست تطابق ترتيب وإحداثيات مسار الخادم")
+
+    var school_collision_valid := false
+    if driving_courses.size() == 1:
+        var school_course := driving_courses[0] as Node3D
+        var apron_collision := school_course.get_node_or_null("DrivingSchoolPracticeApronCollision") as StaticBody3D
+        var apron_shape := apron_collision.get_node_or_null("CollisionShape3D") as CollisionShape3D if apron_collision != null else null
+        school_collision_valid = apron_shape != null and apron_shape.shape is BoxShape3D
+        var school_audit := school_course.get_node_or_null("DrivingSchoolPracticalTraining")
+        school_collision_valid = school_collision_valid and school_audit != null and int(school_audit.get_meta("checkpoint_count", 0)) == 6
+    _check(school_collision_valid, "ساحة مدرسة السياقة لها تصادم فعلي وتدقيق بست نقاط")
+
+    var weapon_lane_indices := {}
+    var weapon_range_collision_valid := weapon_targets.size() == 3 and weapon_ranges.size() == 1
+    for target in weapon_targets:
+        var lane_index := int(target.get_meta("lane_index", -1))
+        var hit_shape := target.get_node_or_null("TargetHitShape") as CollisionShape3D
+        if lane_index < 0 or lane_index > 2 or weapon_lane_indices.has(lane_index):
+            weapon_range_collision_valid = false
+        else:
+            weapon_lane_indices[lane_index] = true
+        if hit_shape == null or hit_shape.shape == null or target.get_node_or_null("TargetBoard") == null:
+            weapon_range_collision_valid = false
+    if weapon_ranges.size() == 1:
+        var weapon_range := weapon_ranges[0] as Node3D
+        weapon_range_collision_valid = weapon_range_collision_valid and (
+            weapon_range.get_node_or_null("WeaponRangeBackstopCollision") != null
+            and weapon_range.get_node_or_null("WeaponRangeLeftSafetyWallCollision") != null
+            and weapon_range.get_node_or_null("WeaponRangeRightSafetyWallCollision") != null
+        )
+    _check(weapon_range_collision_valid and weapon_lane_indices.size() == 3,
+        "ميدان الرماية يعرض ثلاث حارات حقيقية بأهداف وتصادمات وحاجز أمان")
+
     var guard_hq_island_positioned := false
     for landmark in civic_landmarks:
         if str(landmark.get_meta("landmark_id", "")) == "republican_guard_hq":
@@ -375,17 +441,65 @@ func _run() -> void:
 
     var premium_architecture := get_nodes_in_group("wise_city_premium_architecture")
     var premium_assets_valid := premium_architecture.size() >= 20
+    var invalid_license_count := 0
+    var invalid_quality_count := 0
+    var invalid_bounds_count := 0
+    var missing_collision_count := 0
+    var invalid_premium_samples: Array[String] = []
     for premium in premium_architecture:
         var fitted_bounds: Vector3 = premium.get_meta("fitted_bounds", Vector3.ZERO)
         var blocker := premium.get_node_or_null("PremiumBuildingCollision") as StaticBody3D
+        var collision_is_valid := blocker != null and blocker.get_child_count() > 0
+        if str(premium.get_meta("collision_policy", "")) == "segmented_facility_perimeter":
+            var facility_roots := get_nodes_in_group("wise_city_diamond_facility")
+            var segmented_collision_valid := facility_roots.size() == 1
+            if segmented_collision_valid:
+                var facility := facility_roots[0] as Node3D
+                var perimeter_names: Array[String] = [
+                    "FacilityNorthWallWest", "FacilityNorthWallEast",
+                    "FacilitySouthWall", "FacilityWestWall", "FacilityEastWall"
+                ]
+                for wall_name in perimeter_names:
+                    var wall := facility.get_node_or_null(wall_name) as StaticBody3D
+                    var shape: CollisionShape3D = null
+                    if wall != null:
+                        shape = wall.get_node_or_null("CollisionShape3D") as CollisionShape3D
+                    var box: BoxShape3D = null
+                    if shape != null:
+                        box = shape.shape as BoxShape3D
+                    if wall == null or shape == null or box == null or box.size.x <= 0.0 or box.size.y <= 0.0 or box.size.z <= 0.0:
+                        segmented_collision_valid = false
+                var north_west := facility.get_node_or_null("FacilityNorthWallWest") as StaticBody3D
+                var north_east := facility.get_node_or_null("FacilityNorthWallEast") as StaticBody3D
+                if north_west == null or north_east == null:
+                    segmented_collision_valid = false
+                elif not is_equal_approx(north_west.position.x, -14.5) or not is_equal_approx(north_east.position.x, 14.5):
+                    segmented_collision_valid = false
+            collision_is_valid = segmented_collision_valid
+        var reasons: Array[String] = []
         if str(premium.get_meta("asset_license", "")) != "CC0-1.0":
             premium_assets_valid = false
+            invalid_license_count += 1
+            reasons.append("license")
         if str(premium.get_meta("asset_quality_tier", "")) != "premium_realistic_architecture":
             premium_assets_valid = false
+            invalid_quality_count += 1
+            reasons.append("quality")
         if fitted_bounds.x <= 1.0 or fitted_bounds.y <= 1.0 or fitted_bounds.z <= 1.0:
             premium_assets_valid = false
-        if blocker == null or blocker.get_child_count() == 0:
+            invalid_bounds_count += 1
+            reasons.append("bounds=" + str(fitted_bounds))
+        if not collision_is_valid:
             premium_assets_valid = false
+            missing_collision_count += 1
+            reasons.append("collision_policy=" + str(premium.get_meta("collision_policy", "solid_proxy")))
+        if not reasons.is_empty() and invalid_premium_samples.size() < 12:
+            invalid_premium_samples.append(str(premium.name) + ":" + str(reasons))
+    if not premium_assets_valid:
+        push_warning("[PremiumArchitectureDiagnostics] total=%d license=%d quality=%d bounds=%d collision=%d samples=%s" % [
+            premium_architecture.size(), invalid_license_count, invalid_quality_count,
+            invalid_bounds_count, missing_collision_count, str(invalid_premium_samples)
+        ])
     _check(premium_assets_valid,
         "المباني المعمارية الفاخرة مستوردة بترخيص موثق ومقاس حقيقي وتصادم فعلي (%d)" % premium_architecture.size())
 

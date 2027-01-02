@@ -16,6 +16,20 @@ def install(app, ns):
     Account = ns["Account"]
     Profile = ns["Profile"]
     FactionMembership = ns["FactionMembership"]
+    def _require_civic_eligibility(db, account_id: int, category: str) -> None:
+        civic = ns.get("_v100_civic")
+        if civic is None:
+            return
+        gate = civic["eligibility"](db, account_id, category)
+        if gate.get("eligible"):
+            return
+        labels = {
+            "level_10": "المستوى 10", "level_8": "المستوى 8",
+            "identity": "بطاقة التعريف", "driving": "رخصة السياقة",
+            "weapon": "رخصة حمل السلاح",
+        }
+        missing = [labels.get(item, item) for item in gate.get("missing", [])]
+        raise HTTPException(403, "شروط الانضمام غير مكتملة: " + "، ".join(missing) + ".")
     FactionActionLog = ns["FactionActionLog"]
     GuardPermanentExclusion = ns["GuardPermanentExclusion"]
     PlayerItem = ns["PlayerItem"]
@@ -368,6 +382,7 @@ def install(app, ns):
         row.status = "accepted" if data.accepted else "declined"
         row.responded_at = now
         if data.accepted:
+            _require_civic_eligibility(db, account.id, row.faction_id)
             inviter_member = db.get(FactionMembership, row.inviter_id)
             if not inviter_member or inviter_member.faction_id != row.faction_id or not inviter_member.on_duty or int(inviter_member.rank or 0) < 11:
                 raise HTTPException(403, "لم تعد الدعوة صالحة؛ صلاحية الداعي تغيرت")
@@ -401,6 +416,7 @@ def install(app, ns):
         target = db.get(Account, data.target_account_id)
         if not target:
             raise HTTPException(404, "اللاعب غير موجود")
+        _require_civic_eligibility(db, target.id, "gang")
         _nearby(account.id, target.id, db=db)
         existing = db.execute(text(
             "SELECT 1 FROM v24_gang_members WHERE account_id=:aid AND active=1 LIMIT 1"
@@ -449,6 +465,7 @@ def install(app, ns):
         if not invite:
             raise HTTPException(404, "دعوة العصابة غير موجودة أو انتهت صلاحيتها")
         if data.accepted:
+            _require_civic_eligibility(db, account.id, "gang")
             if db.execute(text("SELECT 1 FROM v24_gang_members WHERE account_id=:aid AND active=1"), {"aid": account.id}).first():
                 raise HTTPException(409, "لديك عضوية عصابة بالفعل")
             inviter = db.execute(text(

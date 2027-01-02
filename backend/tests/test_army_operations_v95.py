@@ -7,14 +7,19 @@ os.environ["JWT_SECRET"] = "test-secret-army-operations-v95"
 
 from fastapi.testclient import TestClient
 from sqlalchemy import select, update, func
-from app.main import app, SessionLocal, Base, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation, V23ArmyEquipmentLease, V23FactionStock, FactionVehicleLease
+from app.main import app, SessionLocal, Base, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionTraining, V23ArmyOperation, V23ArmyEquipmentLease, V23FactionStock, FactionVehicleLease, _v100_civic
 
 client = TestClient(app)
 
 def register(email, name):
     response = client.post("/auth/register", json={"email": email, "password": "StrongPass123!", "display_name": name})
     assert response.status_code == 200, response.text
-    return response.json()["access_token"], response.json()["account_id"]
+    account_id = int(response.json()["account_id"])
+    with SessionLocal() as db:
+        db.add(_v100_civic["CivicLicense"](account_id=account_id, license_type="driving",
+            issued_at=1_800_000_000, training_session_id=0))
+        db.commit()
+    return response.json()["access_token"], account_id
 
 def headers(token):
     return {"Authorization": "Bearer " + token}

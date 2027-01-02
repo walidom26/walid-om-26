@@ -125,9 +125,10 @@ class FactionLawEnforcementV61Tests(unittest.TestCase):
         self.assertIn('month_key=_guard_month_key(now)', BACKEND)
         self.assertIn('@app.get("/republican-guard/discipline/{target_account_id}")', BACKEND)
 
-    def test_faction_recruitment_requires_level_11_contract_and_hq_checkpoint(self):
+    def test_faction_recruitment_requires_level_10_contract_documents_and_hq_checkpoint(self):
         self.assertIn('@app.post("/factions/recruitment/sign")', RECRUITMENT)
-        self.assertIn('int(profile.level or 1) <= 10', RECRUITMENT)
+        self.assertIn('int(profile.level or 1) < 10', RECRUITMENT)
+        self.assertIn('_require_civic_eligibility', RECRUITMENT)
         self.assertIn('contract_accepted', RECRUITMENT)
         self.assertIn('_near(account.id, TOURS[faction_id]', RECRUITMENT)
         self.assertIn('GuardPermanentExclusion, account.id', RECRUITMENT)
