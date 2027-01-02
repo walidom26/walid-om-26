@@ -17,6 +17,7 @@ from app.vehicle_rules import vehicle_class
 import json
 RACING = (ROOT / "app" / "v52_racing.py").read_text(encoding="utf-8")
 MAIN = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
+RACING_UI = (ROOT.parent / "scripts" / "systems" / "racing_dashboard.gd").read_text(encoding="utf-8")
 VEHICLE_CATALOG = json.loads((ROOT.parent / "data" / "vehicles_catalog.json").read_text(encoding="utf-8"))
 VEHICLES_BY_ID = {item["id"]: item for item in VEHICLE_CATALOG["models"]}
 
@@ -119,6 +120,17 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertIn('max_players=100', RACING)
         self.assertIn('def _settle_race(db: Session, race_id: int):', RACING)
         self.assertIn('انتهى التسجيل؛ يبدأ السباق الأسبوعي تلقائياً', RACING)
+
+    def test_racing_dashboard_matches_server_schedule_fees_and_prize_ladder(self):
+        self.assertIn("الثلاثاء والجمعة 20:00", RACING_UI)
+        self.assertIn("رسم الدخول 30,000$", RACING_UI)
+        self.assertIn("800,000$ + 30 ذهب", RACING_UI)
+        self.assertIn("500,000$ + 20", RACING_UI)
+        self.assertIn("300,000$ + 10", RACING_UI)
+        self.assertIn('var weekday_label := "الثلاثاء" if str(schedule.get("weekday", "")) == "Tuesday" else "الجمعة"', RACING_UI)
+        self.assertIn('str(race.get("entry_fee", 30000))', RACING_UI)
+        self.assertNotIn("سباق الجمعة الأسبوعي", RACING_UI)
+        self.assertNotIn("1,000,000$ + 15 ذهب", RACING_UI)
 
     def test_entry_fee_is_atomic_and_reported_to_players(self):
         self.assertIn('WEEKLY_RACE_ENTRY_FEE = 30_000', RACING)
