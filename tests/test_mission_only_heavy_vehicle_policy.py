@@ -35,3 +35,11 @@ def test_civilian_cars_require_a_valid_car_licence_but_motorcycles_do_not():
     assert "رخصة سياقة سيارة سارية مطلوبة للسيارات المدنية" in backend
     assert '"car_license_required": True' in school
     assert '"motorcycle_license_required": False' in school
+
+
+def test_bus_and_truck_job_stages_require_fresh_server_vehicle_state():
+    backend = (ROOT / "backend/app/main.py").read_text(encoding="utf-8")
+    progress = backend.split('@app.post("/v22/jobs/progress")', 1)[1].split('@app.post("/v22/jobs/complete/', 1)[0]
+    assert "fleet_vehicle_state_age = int(time.time()) - int(fleet_vehicle.last_state_at or 0)" in progress
+    assert "fleet_vehicle_state_age > 10" in progress
+    assert "أرسل موقع مركبة الوردية الحالي قبل تسجيل مرحلة النقل" in progress
