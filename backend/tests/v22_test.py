@@ -3,7 +3,7 @@ fd, dbpath = tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL'] = 'sqlite:///' + dbpath
 os.environ['JWT_SECRET'] = 'test-secret-v22-only'
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal, Account, Profile, JobRun, V22EconomyAudit, live_world
+from app.main import app, SessionLocal, Account, Profile, JobRun, OwnedVehicle, V22EconomyAudit, live_world
 c=TestClient(app)
 def register(email,name):
  r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text
@@ -85,6 +85,36 @@ assert r.json()['reward']>0
 assert c.post(f'/v22/jobs/complete/{rid}',headers=h(a)).status_code==409
 job_state=c.get('/v22/jobs/me',headers=h(a)).json()
 assert job_state['active_run'] is None and job_state['active_stages']==0
+# Bus and truck shifts receive temporary, server-owned vehicles at their own depots.
+with SessionLocal() as db:
+    db.query(Profile).filter(Profile.account_id==aid).update({Profile.level:5})
+    db.commit()
+for job_id, model_id, depot in [
+    ("bus_driver", "city_bus", {"x": -82.0, "z": -18.0}),
+    ("trucker", "cargo_truck", {"x": -4200.0, "z": 0.0}),
+]:
+    accepted = c.post('/v22/jobs/accept', headers=h(a), json={'job_id':job_id})
+    assert accepted.status_code == 200, accepted.text
+    set_live_pose(aid, depot)
+    started = c.post('/v22/jobs/start', headers=h(a))
+    assert started.status_code == 200, started.text
+    mission_id = started.json().get("mission_vehicle_id")
+    assert mission_id and started.json().get("mission_vehicle_model_id") == model_id
+    with SessionLocal() as db:
+        mission_vehicle = db.get(OwnedVehicle, mission_id)
+        assert mission_vehicle and mission_vehicle.model_id == model_id and mission_vehicle.stored
+        mission_plate = mission_vehicle.plate
+    assert all(row["id"] != mission_id for row in c.get('/vehicles/mine', headers=h(a)).json())
+    spawned_mission = c.post(f'/vehicles/{mission_id}/spawn', headers=h(a), json={})
+    assert spawned_mission.status_code == 200, spawned_mission.text
+    mission_lease = spawned_mission.json()["lease_token"]
+    assert c.post(f'/vehicles/{mission_id}/store', headers=h(a), json={"lease_token":mission_lease}).status_code == 403
+    assert c.post(f'/vehicles/buy', headers=h(a), json={"item_id":model_id}).status_code == 403
+    abandoned = c.post(f'/v22/jobs/abandon/{started.json()["run_id"]}', headers=h(a))
+    assert abandoned.status_code == 200, abandoned.text
+    assert abandoned.json()["mission_vehicle_returned"] is True
+    with SessionLocal() as db:
+        assert db.get(OwnedVehicle, mission_id) is None
 # Invoice settlement: payer debit, payee net credit and 5% treasury tax; cannot double pay.
 inv=c.post('/v22/invoices',headers=h(a),json={'payer_id':bid,'amount':1000,'memo':'فاتورة اختبار'}); assert inv.status_code==200,inv.text
 a0=c.get('/v22/economy/account',headers=h(a)).json()['bank']; b0=c.get('/v22/economy/account',headers=h(b)).json()['bank']
