@@ -349,6 +349,17 @@ class FactionMembership(Base):
     on_duty: Mapped[bool] = mapped_column(default=False)
     last_salary: Mapped[int] = mapped_column(Integer, default=0)
 
+class FactionPayrollProgress(Base):
+    __tablename__ = "faction_payroll_progress"
+    __table_args__ = (UniqueConstraint("account_id", "faction_id", name="uq_faction_payroll_progress"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
+    faction_id: Mapped[str] = mapped_column(String(32), index=True)
+    xp: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[int] = mapped_column(Integer, default=0)
+
+Base.metadata.create_all(engine, tables=[FactionPayrollProgress.__table__])
+
 class FactionActionLog(Base):
     __tablename__ = "faction_action_logs"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -672,10 +683,6 @@ def current_user_account(authorization: Optional[str] = Header(default=None), db
         if int(payload["exp"]) < int(time.time()) or payload.get("kind") != "user": raise ValueError()
         user = db.get(UserAccount, int(payload["sub"]))
         if not user: raise ValueError()
-        # Release the authentication SELECT transaction before character
-        # creation starts its serialized SQLite writer transaction.
-        db.expunge(user)
-        db.rollback()
         return user
     except HTTPException:
         raise
@@ -1699,6 +1706,9 @@ class LiveWorld:
         self.metrics = {"accepted": 0, "rejected": 0, "messages_in": 0, "bytes_in": 0, "bytes_out": 0, "fanout_deliveries": 0, "aoi_filtered": 0, "send_timeouts": 0, "persist_queued": 0}
     def room_list(self):
         return [{"room": k, "players": len(v), "capacity": self.MAX_ROOM} for k,v in sorted(self.rooms.items())]
+    def is_online(self, account_id: int) -> bool:
+        """Return true only while the account owns a live world WebSocket."""
+        return int(account_id) in self.by_account
     def can_join(self, room, account_id):
         current = self.by_account.get(account_id)
         if current and current[0] == room: return True
@@ -3989,6 +3999,8 @@ def faction_duty(account:Account=Depends(current_account),db:Session=Depends(db_
         raise HTTPException(403, "Cannot return to duty before approved leave ends")
     row.on_duty=not row.on_duty
     if row.on_duty:
+        # A new paid shift starts its own 30-minute clock; off-duty time never accrues.
+        row.last_salary=now
         attendance=V23FactionAttendance(account_id=account.id,faction_id=row.faction_id,started_at=now)
         db.add(attendance)
     else:
@@ -4010,27 +4022,87 @@ def faction_membership(account:Account=Depends(current_account),db:Session=Depen
     leave = db.scalar(select(FactionLeave).where(FactionLeave.account_id == account.id).order_by(FactionLeave.id.desc()).limit(1))
     now = int(time.time())
     on_leave = bool(leave and leave.status == "approved" and leave.starts_at <= now < leave.ends_at)
-    return {"member":True,"faction":row.faction_id,"rank":row.rank,
+    rank_index=max(0,min(13,int(row.rank)-1))
+    payroll=FACTION_PAYROLL_TABLE.get(row.faction_id)
+    progress=db.scalar(select(FactionPayrollProgress).where(
+        FactionPayrollProgress.account_id==account.id,
+        FactionPayrollProgress.faction_id==row.faction_id
+    ))
+    faction_xp=int(progress.xp) if progress else 0
+    return {"member":True,"faction":row.faction_id,"rank":row.rank,"public_rank":rank_index,
         "unit_id":unit.unit_id if unit else "general","on_duty":row.on_duty,
         "on_leave":on_leave,"leave_status":leave.status if leave else "none",
-        "leave_ends_at":leave.ends_at if on_leave else 0}
+        "leave_ends_at":leave.ends_at if on_leave else 0,
+        "faction_xp":faction_xp,
+        "xp_required_for_current_rank":FACTION_RANK_XP_REQUIRED[rank_index],
+        "xp_required_for_next_rank":FACTION_RANK_XP_REQUIRED[min(13,rank_index+1)],
+        "xp_per_30m":int(payroll["xp"][rank_index]) if payroll else 0,
+        "salary_per_30m":int(payroll["salary"][rank_index]) if payroll else 0}
+
+# Official faction payroll: automatic every 30 minutes of active duty.
+FACTION_PAYROLL_TABLE = {
+    "republican_guard": {
+        "salary": [5000,6500,8800,11600,15000,19400,24500,31000,39000,49000,60500,74000,91000,112000],
+        "xp":     [85,100,120,145,175,210,250,295,345,400,460,525,595,670],
+    },
+    "army": {
+        "salary": [4200,5400,7300,9600,12400,16000,20200,25500,32000,40000,49500,60500,74000,91000],
+        "xp":     [85,100,120,145,175,210,250,295,345,400,460,525,595,670],
+    },
+    "police": {
+        "salary": [3500,4500,6000,7800,10000,12800,16000,20000,25000,31000,38000,46000,56000,68000],
+        "xp":     [85,100,120,145,175,210,250,295,345,400,460,525,595,670],
+    },
+    "ems": {
+        "salary": [2900,3800,5000,6500,8300,10600,13200,16400,20400,25200,30800,37000,44800,54000],
+        "xp":     [85,100,120,145,175,210,250,295,345,400,460,525,595,670],
+    },
+}
+FACTION_RANK_XP_REQUIRED = [0,6000,15000,29000,48000,73000,105000,145000,193000,251000,321000,405000,503000,620000]
 
 @app.post("/factions/salary")
-def faction_salary(account:Account=Depends(current_account),db:Session=Depends(db_dep)):
-    row=db.get(FactionMembership,account.id)
-    if not row or not row.on_duty: raise HTTPException(403,"Go on duty before claiming salary")
+def faction_salary(account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
+    row=db.scalar(select(FactionMembership).where(FactionMembership.account_id==account.id).with_for_update())
+    if not row or not row.on_duty:
+        raise HTTPException(403,"Active faction duty is required for payroll")
+    table=FACTION_PAYROLL_TABLE.get(row.faction_id)
+    if table is None:
+        raise HTTPException(403,"This faction has no official rank payroll")
     now=int(time.time())
-    if now-row.last_salary<3600: raise HTTPException(429,"Faction salary is available once per hour")
-    salary_cfg=V23_FACTIONS.get(row.faction_id)
-    if salary_cfg:
-        bands=salary_cfg["salary"]
-        amount=bands[min(max(0,row.rank-1),len(bands)-1)]
-    else:
-        salary_table={"mechanic":[250,350,500,650,800],"taxi":[200,300,400,500,600]}
-        bands=salary_table.get(row.faction_id,[200,300,400,500,600]); amount=bands[min(row.rank-1,len(bands)-1)]
-    profile=db.scalar(select(Profile).where(Profile.account_id==account.id)); profile.cash+=amount; row.last_salary=now
-    db.add(WalletTransaction(account_id=account.id,amount=amount,kind="faction_salary",reason=row.faction_id)); db.commit()
-    return {"success":True,"amount":amount,"cash":profile.cash,"next_salary_in":3600}
+    # Public ranks are 0..13; legacy membership storage is 1..14.
+    rank_index=max(0,min(13,int(row.rank)-1))
+    if row.last_salary <= 0:
+        row.last_salary=now
+        db.commit()
+        return {"success":True,"paid":False,"next_salary_in":1800,"on_duty":True}
+    elapsed=max(0,now-int(row.last_salary))
+    if elapsed < 1800:
+        return {"success":True,"paid":False,"next_salary_in":1800-elapsed,"on_duty":True}
+    amount=int(table["salary"][rank_index])
+    xp_amount=int(table["xp"][rank_index])
+    profile=db.scalar(select(Profile).where(Profile.account_id==account.id))
+    if profile is None:
+        raise HTTPException(404,"Player profile not found")
+    progress=db.scalar(select(FactionPayrollProgress).where(
+        FactionPayrollProgress.account_id==account.id,
+        FactionPayrollProgress.faction_id==row.faction_id
+    ).with_for_update())
+    if progress is None:
+        progress=FactionPayrollProgress(account_id=account.id,faction_id=row.faction_id,xp=0,updated_at=now)
+        db.add(progress)
+        db.flush()
+    progress.xp=int(progress.xp)+xp_amount
+    progress.updated_at=now
+    row.last_salary=now
+    profile.cash=int(profile.cash)+amount
+    db.add(WalletTransaction(account_id=account.id,amount=amount,kind="faction_salary",reason=f"{row.faction_id}:rank_{rank_index}:30m"))
+    db.commit()
+    next_rank_index=min(13,rank_index+1)
+    return {"success":True,"paid":True,"faction":row.faction_id,"rank":rank_index,
+        "amount":amount,"xp_awarded":xp_amount,"faction_xp":progress.xp,
+        "xp_required_for_current_rank":FACTION_RANK_XP_REQUIRED[rank_index],
+        "xp_required_for_next_rank":FACTION_RANK_XP_REQUIRED[next_rank_index],
+        "cash":profile.cash,"next_salary_in":1800}
 
 @app.patch("/admin/factions/rank")
 def set_faction_rank(data:FactionRankIn,actor:Account=Depends(admin_account),db:Session=Depends(db_dep)):
@@ -6601,11 +6673,11 @@ register_v40(app, {"Base": Base, "engine": engine, "FactionMembership": FactionM
 from app.faction_progression_v41 import register_v41
 register_v41(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
                     "current_account": current_account, "db_dep": db_dep, "live_world": live_world,
-                    "engine": engine})
+                    "FactionPayrollProgress": FactionPayrollProgress, "engine": engine})
 from app.faction_command_v42 import register_v42
 register_v42(app, {"Account": Account, "Profile": Profile, "FactionMembership": FactionMembership,
                    "FactionMemberUnit": FactionMemberUnit, "FactionActionLog": FactionActionLog,
-                   "FactionLeave": FactionLeave, "current_account": current_account, "db_dep": db_dep, "engine": engine})
+                   "FactionLeave": FactionLeave, "FactionPayrollProgress": FactionPayrollProgress, "current_account": current_account, "db_dep": db_dep, "engine": engine})
 
 
 # V50: city challenge registration and server-side run lifecycle.
@@ -7091,3 +7163,20 @@ register_v84_property_gang_facilities(app, engine, current_account, db_dep)
 # V85 revocable HQ sessions and access audit.
 from app.v85_gang_hq_sessions import register_v85_gang_hq_sessions
 register_v85_gang_hq_sessions(app, engine, current_account, db_dep)
+
+
+# V86: accepted-friend private phone call signaling and per-call LiveKit rooms.
+from app.v86_phone_calls import register_v86_phone_calls
+register_v86_phone_calls(
+    app, engine, current_account, db_dep, friend_is_accepted,
+    friend_is_blocked, live_world, livekit_access_token,
+    configured_livekit_public_url,
+)
+
+# V96 rotating city, gang and faction event circuit.
+from app.v96_live_events import register_v96_live_events
+register_v96_live_events(
+    app, engine, current_account, db_dep, Account, Profile,
+    WalletTransaction, FactionMembership, live_world, serialized_write_db_dep,
+)
+
