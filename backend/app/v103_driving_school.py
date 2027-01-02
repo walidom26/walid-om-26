@@ -505,6 +505,19 @@ def register_v103(
                 UPDATE v103_job_fleet_sessions SET status='expired',returned_at=:now
                 WHERE id=:id AND status='active'
             """), {"now": now, "id": int(existing_session["id"])})
+            # An expired four-hour fleet lease must not strand its vehicle outside
+            # the depot. Revoke the old key and persist the return before a fresh
+            # session can reuse the same government-owned work asset.
+            expired_vehicle = db.scalar(select(OwnedVehicle).where(
+                OwnedVehicle.id == int(existing_session["vehicle_id"]),
+                OwnedVehicle.owner_account_id == account.id,
+            ).with_for_update())
+            if expired_vehicle and '"job_fleet"' in (expired_vehicle.extras_json or ""):
+                expired_vehicle.stored = True
+                expired_vehicle.locked = True
+                expired_vehicle.lease_token = None
+                expired_vehicle.lease_until = 0
+                expired_vehicle.last_reported_speed = 0.0
         vehicle = db.scalars(select(OwnedVehicle).where(
             OwnedVehicle.owner_account_id == account.id,
             OwnedVehicle.model_id == model_id,
