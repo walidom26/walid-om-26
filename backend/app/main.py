@@ -4599,6 +4599,7 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     is_job_fleet_vehicle = '"job_fleet"' in extras
     model_spec = VEHICLE_CATALOG.get(row.model_id, {})
     model_category = str(model_spec.get("category", ""))
+    live_spawn_position = None
     if row.model_id in {"city_bus", "cargo_truck"} and not is_job_fleet_vehicle:
         raise HTTPException(403, "الحافلات والشاحنات متاحة لمهام النقل فقط")
     if is_job_fleet_vehicle:
