@@ -39,7 +39,7 @@ def test_vehicle_and_wallet_are_locked_before_service_cost_is_computed():
 
 def test_service_still_blocks_auctioned_and_garaged_vehicles():
     source = source_for("service_vehicle")
-    assert "active_auction" in source
+    assert "select(AuctionListing).where(AuctionListing.item_type==\"vehicle\"" in source
     assert "Cancel or settle the active vehicle auction before service" in source
     assert 'if row.stored:' in source
     assert 'Take the vehicle out of the garage first' in source
@@ -64,16 +64,16 @@ def test_partial_refuel_rounds_up_and_normalizes_out_of_range_fuel():
     source = source_for("service_vehicle")
     # The implementation first converts the persisted value, then clamps it;
     # keep the assertions aligned with that explicit two-step normalization.
-    assert "raw_fuel = float(row.fuel)" in source
-    assert "current_fuel = min(100.0, max(0.0, raw_fuel))" in source
+    assert "raw_fuel=float(row.fuel)" in source
+    assert "current_fuel=min(100.0,max(0.0,raw_fuel))" in source
     assert "row.fuel = current_fuel" in source
-    assert "cost = math.ceil((100.0 - current_fuel) * 15)" in source
+    assert "cost=math.ceil((100.0-current_fuel)*15)" in source
     assert "cost=int((100.0-row.fuel)*15)" not in source
 
 
 def test_non_finite_or_unreadable_legacy_fuel_is_rejected_before_clamping_or_charging():
     source = source_for("service_vehicle")
-    assert "except (TypeError, ValueError, OverflowError):" in source
+    assert "except (TypeError,ValueError,OverflowError):" in source
     assert "if not math.isfinite(raw_fuel):" in source
     assert source.index("if not math.isfinite(raw_fuel):") < source.index("current_fuel = min(100.0, max(0.0, raw_fuel))")
     assert 'Stored vehicle fuel is invalid; request administrator review' in source
@@ -126,7 +126,7 @@ def test_vehicle_customization_is_idempotent_and_keeps_patch_method():
 
 def test_vehicle_service_and_spawn_actions_cache_successful_responses_for_retries():
     service=source_for("service_vehicle")
-    assert 'begin_vehicle_action_request(db,vehicle_id,account.id,data.request_id,"service"' in service
+    assert 'begin_vehicle_action_request(db, vehicle_id, account.id, data.request_id, "service"' in service
     assert service.count("finish_vehicle_action_request(")==3
     assert service.index("finish_vehicle_action_request(")<service.index("db.commit()")
     spawn=source_for("spawn_owned_vehicle")
