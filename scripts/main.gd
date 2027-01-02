@@ -6345,7 +6345,8 @@ func _on_player_teleported(position: Vector3, reason: String = "") -> void:
         return
     player.global_position = position
     if player is CharacterBody3D:
-        (player as CharacterBody3D).velocity = Vector3.ZERO
+        var body := player as CharacterBody3D
+        body.velocity = Vector3.ZERO
     if reason == "ems_hospital_handoff":
         _set_status("تم تسليمك إلى المستشفى بواسطة الإسعاف. صحتك 75٪ ويمكنك طلب العلاج الكامل من الاستقبال.")
 
