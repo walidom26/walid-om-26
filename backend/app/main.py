@@ -4767,17 +4767,24 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog: raise HTTPException(400,"Unknown vehicle model")
     max_speed=float(catalog["max_speed"])*(1.0+0.06*row.engine_level+0.05*row.performance_level)
-    if data.speed>min(80.0,max_speed*1.35): raise HTTPException(400,"Reported speed exceeds the server vehicle limit")
+    server_speed_limit=min(80.0,max_speed*1.35)
+    if data.speed>server_speed_limit: raise HTTPException(400,"Reported speed exceeds the server vehicle limit")
     elapsed=max(1,min(90,now-row.last_state_at))
     dx,dy,dz=data.x-row.world_x,data.y-row.world_y,data.z-row.world_z
     distance=math.sqrt(dx*dx+dy*dy+dz*dz)
     max_distance=min(650.0,max_speed*1.35*elapsed+12.0)
     if distance>max_distance: raise HTTPException(409,"Vehicle movement rejected by server validation")
+    # Never trust a client-reported low speed for driving-school checkpoints.
+    # Server movement and elapsed time provide a second, independently checked bound.
+    measured_speed=distance/float(elapsed)
+    if measured_speed>server_speed_limit+2.0:
+        raise HTTPException(400,"Measured vehicle speed exceeds the server vehicle limit")
+    authoritative_speed=max(float(data.speed),measured_speed)
     fuel_used=(distance/1000.0)*float(catalog["fuel_rate"])
     if fuel_used>row.fuel+0.001: raise HTTPException(400,"Vehicle has insufficient fuel")
     row.world_x,row.world_y,row.world_z=data.x,data.y,data.z; row.world_heading=data.heading
     row.odometer+=distance; row.fuel=max(0.0,row.fuel-fuel_used)
-    row.last_state_at=now; row.last_reported_speed=data.speed; row.lease_until=now+90
+    row.last_state_at=now; row.last_reported_speed=authoritative_speed; row.lease_until=now+90
     if vehicle_actor == "driver":
         refresh_shared_vehicle_lease(db,row,data.lease_token,now)
     _v64_progression["record_vehicle_distance"](db, account.id, distance)
