@@ -248,6 +248,62 @@ def _is_temporary_vehicle(vehicle: OwnedVehicle) -> bool:
     )
 
 
+def _has_current_car_license(db: Session, account_id: int, now: int) -> bool:
+    current = db.execute(text("""
+        SELECT id FROM v28_license_applications
+        WHERE account_id=:account AND license_type='car'
+          AND status='active' AND expires_at>:now
+        ORDER BY id DESC LIMIT 1
+    """), {"account": account_id, "now": now}).first()
+    if current is not None:
+        return True
+    # Keep legacy approved licences valid for characters created before V28.
+    return db.scalar(select(PlayerLicense.id).where(
+        PlayerLicense.account_id == account_id,
+        PlayerLicense.license_type == "car",
+        PlayerLicense.status == "active",
+    ).limit(1)) is not None
+
+
+def _require_vehicle_driving_authority(
+    db: Session, vehicle: OwnedVehicle, account: Account, now: int
+) -> None:
+    spec = VEHICLE_CATALOG.get(str(vehicle.model_id))
+    if not spec:
+        raise HTTPException(400, "Unknown vehicle model")
+    extras = vehicle.extras_json or ""
+    category = str(spec.get("category", ""))
+
+    if vehicle.model_id in {"city_bus", "cargo_truck"} or category in {"bus", "truck"}:
+        if '"job_fleet"' not in extras:
+            raise HTTPException(403, "الحافلات والشاحنات متاحة لمهام النقل فقط")
+        _active_job_fleet_session(db, vehicle, account, now)
+        return
+    if '"job_fleet"' in extras:
+        raise HTTPException(403, "عهدة مركبة النقل لا تطابق نوع الحافلة أو الشاحنة")
+    if spec.get("faction"):
+        raise HTTPException(403, "مركبات الفصائل تُستدعى من مرآب الفصيل فقط")
+    if category == "motorcycle":
+        return
+    if '"driving_school"' in extras:
+        training = db.execute(text("""
+            SELECT id FROM v103_driving_school_sessions
+            WHERE account_id=:account AND server_id=:server AND vehicle_id=:vehicle
+              AND status='active' AND expires_at>:now
+            ORDER BY id DESC LIMIT 1
+        """), {"account": account.id, "server": account.server_id,
+               "vehicle": vehicle.id, "now": now}).first()
+        if int(vehicle.owner_account_id) != int(account.id) or not training:
+            raise HTTPException(403, "سيارة التدريب لا تعمل إلا أثناء حصة قيادة نشطة")
+        return
+    if not _has_current_car_license(db, int(account.id), now):
+        raise HTTPException(
+            403,
+            "رخصة سياقة سيارة سارية مطلوبة للسيارات المدنية. "
+            "الدراجات النارية مستثناة؛ أكمل التدريب العملي في مدرسة السياقة.",
+        )
+
+
 def _close_job_fleet_session(db: Session, job_run_id: int, final_status: str, now: int) -> list[int]:
     rows = db.execute(text("""
         SELECT vehicle_id FROM v103_job_fleet_sessions
@@ -4648,8 +4704,7 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
                                      float(live_spawn_position[2]) + 1350.0)
         if school_distance > 55.0:
             raise HTTPException(409, "استدعاء سيارة التدريب مسموح من موقف مدرسة تعليم السياقة فقط")
-    # Civilian cars and motorcycles are freely drivable. The driving-school course
-    # remains an optional civic qualification and is never a gate for ordinary driving.
+    _require_vehicle_driving_authority(db, row, account, now)
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
     active_market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
@@ -4708,8 +4763,7 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
-    if '"job_fleet"' in (row.extras_json or ""):
-        _active_job_fleet_session(db, row, account, now)
+    _require_vehicle_driving_authority(db, row, account, now)
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog: raise HTTPException(400,"Unknown vehicle model")
     max_speed=float(catalog["max_speed"])*(1.0+0.06*row.engine_level+0.05*row.performance_level)
@@ -4740,8 +4794,7 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
-    if '"job_fleet"' in (row.extras_json or ""):
-        _active_job_fleet_session(db, row, account, now)
+    _require_vehicle_driving_authority(db, row, account, now)
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog or data.impact_speed<8.0 or data.impact_speed>min(80.0,float(catalog["max_speed"])*1.1): raise HTTPException(400,"Impact speed exceeds the vehicle model limit")
     maximum=int(max(1.0,min(100.0,(data.impact_speed-7.0)*1.8)))
