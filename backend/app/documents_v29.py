@@ -1,6 +1,5 @@
 
 """V29 server-authoritative luxury document wallet and ownership card."""
-from __future__ import annotations
 
 import json
 import time
