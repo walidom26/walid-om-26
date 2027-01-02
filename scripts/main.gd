@@ -5824,6 +5824,21 @@ func _show_police_task_board(payload: Dictionary) -> void:
         header.text = "احجز مهمة مفتوحة، ثم أرسل تقرير RP لإتمام المهمة المسندة. التحقق والنقاط على الخادم."
     header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(header)
+    var fleet_button := Button.new()
+    fleet_button.text = "مركبات الفصيل • المرآب الرسمي"
+    fleet_button.custom_minimum_size.y = 42
+    fleet_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    fleet_button.pressed.connect(func():
+        if ApiClient.access_token.is_empty():
+            _set_status("أسطول الفصيل يتطلب تسجيل الدخول.")
+            return
+        var fleet_error: Error = ApiClient.fetch_v27_faction_fleet()
+        if fleet_error != OK:
+            _set_status("تعذر تحميل مركبات الفصيل: " + str(fleet_error))
+        else:
+            window.queue_free()
+    )
+    column.add_child(fleet_button)
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_child(scroll)

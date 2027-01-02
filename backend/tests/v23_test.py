@@ -298,5 +298,44 @@ with SessionLocal() as db:
     assert len(cuff_audits) == 1, len(cuff_audits)
     assert cuff_audits[0].actor_account_id == pid
 
+# EMS specialist fire/rescue vehicle: rank, emergency unit and advanced training are cumulative gates.
+ems_fleet_token, ems_fleet_id = register("ems-fire-fleet-v23@example.com", "EmsFireFleetV23")
+with SessionLocal() as db:
+    ems_member = db.get(FactionMembership, ems_fleet_id)
+    if ems_member is None:
+        ems_member = FactionMembership(account_id=ems_fleet_id, faction_id="ems", rank=5, on_duty=True)
+        db.add(ems_member)
+    else:
+        ems_member.faction_id = "ems"
+        ems_member.rank = 5
+        ems_member.on_duty = True
+    ems_unit = db.get(FactionMemberUnit, ems_fleet_id)
+    if ems_unit is None:
+        db.add(FactionMemberUnit(account_id=ems_fleet_id, unit_id="emergency"))
+    else:
+        ems_unit.unit_id = "emergency"
+    db.commit()
+eh = h(ems_fleet_token)
+ems_fleet = c.get("/v27/factions/fleet", headers=eh)
+assert ems_fleet.status_code == 200, ems_fleet.text
+fire_engine = next(v for v in ems_fleet.json()["vehicles"] if v["model_id"] == "fire_engine")
+assert fire_engine["available_to_member"] is False
+assert c.post("/v27/factions/vehicles/checkout", headers=eh, json={"model_id":"fire_engine"}).status_code == 403
+pass_course(ems_fleet_token, "ems_advanced")
+with SessionLocal() as db:
+    db.get(FactionMemberUnit, ems_fleet_id).unit_id = "triage"
+    db.commit()
+assert c.post("/v27/factions/vehicles/checkout", headers=eh, json={"model_id":"fire_engine"}).status_code == 403
+with SessionLocal() as db:
+    db.get(FactionMemberUnit, ems_fleet_id).unit_id = "emergency"
+    db.commit()
+ems_fleet = c.get("/v27/factions/fleet", headers=eh)
+fire_engine = next(v for v in ems_fleet.json()["vehicles"] if v["model_id"] == "fire_engine")
+assert fire_engine["available_to_member"] is True
+fire_checkout = c.post("/v27/factions/vehicles/checkout", headers=eh, json={"model_id":"fire_engine"})
+assert fire_checkout.status_code == 200, fire_checkout.text
+assert fire_checkout.json()["model_id"] == "fire_engine"
+assert c.post("/v27/factions/vehicles/return", headers=eh, json={"lease_token":fire_checkout.json()["lease_token"]}).status_code == 200
+
 print("PASS V23: rank/duty enforcement, faction uniforms, SWAT qualification/fleet, scored training, Army base/missions/stock and permit-gated fleet, Guard HQ/operations/entry permits and permit-gated armored fleet, EMS patient care/transport, attendance/salary, applications, audit and cross-server emergency isolation")
 os.unlink(dbpath)

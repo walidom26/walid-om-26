@@ -45,7 +45,7 @@ func _process(delta: float) -> void:
     if on_duty and not ApiClient.access_token.is_empty():
         _dispatch_poll_clock += delta
         var faction := str(GameCore.profile.get("faction", "")).to_lower()
-        if _dispatch_poll_clock >= 8.0 and not _dispatch_request_pending and faction in ["ems", "emergency medical services"]:
+        if _dispatch_poll_clock >= 8.0 and not _dispatch_request_pending and not incident_create_pending and faction in ["ems", "emergency medical services"]:
             _dispatch_poll_clock = 0.0
             _dispatch_request_pending = ApiClient.fetch_rp_emergency_incidents("ems") == OK
 
@@ -92,6 +92,8 @@ func _build_ui() -> void:
     _button(box, "فحص سريري بالمستشفى", _examine)
     _button(box, "علاج الشخصية داخل المستشفى", _treat_hospital)
     _button(box, "قائمة أعضاء الإسعاف والرتب والصلاحيات", _open_server_roster)
+    _button(box, "مهام الإسعاف والتقدم", _open_faction_tasks)
+    _button(box, "مركبات هيئة الإسعاف", _open_server_faction_fleet)
     _button(box, "تحديث سجل الخدمة والتقدم", _show_records)
     var server_leave_reason := LineEdit.new()
     server_leave_reason.placeholder_text = "سبب الإجازة الخادمية (5 أحرف على الأقل)"
@@ -422,6 +424,26 @@ func _open_server_roster() -> void:
         _notice("لوحة أعضاء الفصيل غير متاحة حالياً.")
         return
     game.faction_roster_panel.call("open_panel")
+
+func _open_faction_tasks() -> void:
+    if ApiClient.access_token.is_empty():
+        _notice("مهام الإسعاف المتسلسلة تتطلب تسجيل الدخول.")
+        return
+    var task_error: Error = ApiClient.fetch_v27_faction_tasks()
+    if task_error != OK:
+        _notice("تعذر تحميل مهام الإسعاف: %s" % error_string(task_error))
+    else:
+        _notice("جارٍ تحميل مهام الإسعاف المتسلسلة. لا تُحتسب نقاط الخدمة إلا بعد تنفيذ الدليل ومراجعة القيادة.")
+
+func _open_server_faction_fleet() -> void:
+    if ApiClient.access_token.is_empty():
+        _notice("أسطول الإسعاف الرسمي يتطلب تسجيل الدخول.")
+        return
+    var fleet_error: Error = ApiClient.fetch_v27_faction_fleet()
+    if fleet_error != OK:
+        _notice("تعذر تحميل أسطول الإسعاف: %s" % error_string(fleet_error))
+    else:
+        _notice("جارٍ تحميل مركبات الإسعاف المصرح بها وفق الرتبة والوحدة والتأهيل.")
 
 func _show_records() -> void:
     if ApiClient.access_token.is_empty():

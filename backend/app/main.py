@@ -7606,6 +7606,7 @@ async def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn
                     details="Patient admitted, rescue timer closed and health restored to 75%",
                     created_at=now,
                 ))
+                proof_details = f"incident_id={row.id};hospital_handoff=confirmed;health={int(patient.health)};outcome={row.outcome[:180]}"
                 db.add(FactionActionLog(
                     account_id=account.id,
                     faction_id="ems",
@@ -7613,6 +7614,24 @@ async def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn
                     target_account_id=row.caller_id,
                     details=f"incident={row.id};destination=hospital;health={int(patient.health)}",
                 ))
+                # The V23 work book is a separate, user-facing official record.
+                # Keep one transport record per incident even if an idempotent
+                # retry reaches this block in a future transport implementation.
+                existing_transport_record = db.scalar(select(V23FactionRecord.id).where(
+                    V23FactionRecord.faction_id == "ems",
+                    V23FactionRecord.actor_account_id == account.id,
+                    V23FactionRecord.action_key == "ems.transport",
+                    V23FactionRecord.details.like(f"incident_id={row.id};%"),
+                ).limit(1))
+                if existing_transport_record is None:
+                    db.add(V23FactionRecord(
+                        faction_id="ems",
+                        actor_account_id=account.id,
+                        target_account_id=row.caller_id,
+                        action_key="ems.transport",
+                        details=proof_details,
+                        status="completed",
+                    ))
                 patient_to_handoff = row.caller_id
                 patient_heading = float(patient_heading)
 
