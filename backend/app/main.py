@@ -258,7 +258,11 @@ def _has_current_car_license(db: Session, account_id: int, server_id: str, now: 
     """), {"account": account_id, "server": server_id, "now": now}).first()
     if current is not None:
         return True
-    # Keep legacy approved licences valid for characters created before V28.
+    # Legacy PlayerLicense rows predate server-scoped licences and have no
+    # server_id column. Preserve them only on the original main server; never
+    # let an unscoped legacy approval authorize driving on another server.
+    if str(server_id) != "main":
+        return False
     return db.scalar(select(PlayerLicense.id).where(
         PlayerLicense.account_id == account_id,
         PlayerLicense.license_type == "car",
