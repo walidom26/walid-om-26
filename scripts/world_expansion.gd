@@ -2297,16 +2297,19 @@ func fire_weapon_range_training_shot() -> Dictionary:
 	if hit.is_empty():
 		_weapon_range_misses += 1
 		return {"ok": true, "hit": false, "target_index": 0, "zone": "miss",
+			"ray_origin": ray_origin, "ray_direction": camera.project_ray_normal(aim_point),
 			"hits": _weapon_range_hits, "misses": _weapon_range_misses, "score": _weapon_range_score}
 	var collider := hit.get("collider") as Node
 	if not is_instance_valid(collider) or not collider is StaticBody3D or not collider.is_in_group("weapon_range_training_target_hitbox"):
 		_weapon_range_misses += 1
 		return {"ok": true, "hit": false, "target_index": 0, "zone": "miss",
+			"ray_origin": ray_origin, "ray_direction": camera.project_ray_normal(aim_point),
 			"hits": _weapon_range_hits, "misses": _weapon_range_misses, "score": _weapon_range_score}
 	var target_root := collider.get_parent() as Node3D
 	if not is_instance_valid(target_root) or not target_root.is_in_group("weapon_range_training_target"):
 		_weapon_range_misses += 1
 		return {"ok": true, "hit": false, "target_index": 0, "zone": "miss",
+			"ray_origin": ray_origin, "ray_direction": camera.project_ray_normal(aim_point),
 			"hits": _weapon_range_hits, "misses": _weapon_range_misses, "score": _weapon_range_score}
 	var local_hit: Vector3 = target_root.to_local(hit.get("position", Vector3.ZERO))
 	var radius := Vector2(local_hit.x, local_hit.y).length()
@@ -2326,7 +2329,8 @@ func fire_weapon_range_training_shot() -> Dictionary:
 	feedback.tween_property(target_root, "scale", Vector3.ONE * 1.06, 0.08)
 	feedback.tween_property(target_root, "scale", Vector3.ONE, 0.12)
 	return {"ok": true, "hit": zone != "miss", "target_index": int(target_root.get_meta("target_index", 0)),
-		"zone": zone, "hits": _weapon_range_hits, "misses": _weapon_range_misses,
+		"zone": zone, "ray_origin": ray_origin, "ray_direction": camera.project_ray_normal(aim_point),
+		"hits": _weapon_range_hits, "misses": _weapon_range_misses,
 		"score": _weapon_range_score}
 
 
