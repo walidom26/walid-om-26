@@ -121,6 +121,7 @@ jobs:
           python backend/tests/v19_test.py
           python backend/tests/v22_test.py
           python backend/tests/v103_driving_school_test.py
+          python backend/tests/v103_job_fleet_test.py
           python -m pytest -q backend/tests/test_v104_weapon_range_authoritative.py backend/tests/test_v28_license_server_isolation.py
           python -m pytest -q backend/tests/test_faction_armory_v68_regression.py
           python -m pytest -q backend/tests/test_faction_payroll_progression_v42.py
