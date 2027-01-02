@@ -5257,7 +5257,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
     # Every civilian model appears in exactly one dealership and faction fleets stay private.
     match role:
         "Standard Dealership":
-            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan","delivery_van","city_bus","cargo_truck"]
+            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan","delivery_van"]
         "Luxury Dealership":
             return ["luxury_sedan","luxury_limousine"]
         "Motorcycle Dealership":
@@ -5267,7 +5267,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
         "Legendary Dealership":
             return ["hypercar","spectral_gt_rs"]
         "Commercial Dealership":
-            return ["delivery_van","city_bus","cargo_truck"]
+            return ["delivery_van"]
     return []
 
 
