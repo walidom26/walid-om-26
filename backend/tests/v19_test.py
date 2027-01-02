@@ -22,6 +22,13 @@ def register(email: str, display: str):
         db.commit()
     return response.json()["access_token"], account_id
 
+
+def register_without_license(email: str, display: str):
+    response = client.post('/auth/register', json={"email": email, "password": "StrongPass123!", "display_name": display})
+    assert response.status_code == 200, response.text
+    return response.json()["access_token"], int(response.json()["account_id"])
+
+
 def headers(token: str):
     return {"Authorization":"Bearer " + token}
 
@@ -202,5 +209,65 @@ assert client.post(f'/vehicles/market-listings/{relisted_id}/buy',headers=header
 assert client.post(f'/vehicles/{market_vehicle_id}/spawn',headers=headers(seller_token)).status_code==404
 assert len([v for v in client.get('/vehicles/mine',headers=headers(outsider_token)).json() if v["id"]==market_vehicle_id])==1
 
+# Civilian car leases and ongoing movement require an active car licence;
+# motorcycles are exempt, and training cars are allowed only through active school sessions.
+unlicensed_token, unlicensed_id = register_without_license(
+    "unlicensed-v19@test.invalid", "UnlicensedV19"
+)
+with SessionLocal() as db:
+    unlicensed_profile = db.get(Profile, unlicensed_id)
+    unlicensed_profile.bank = 500000
+    db.commit()
+
+unlicensed_headers = headers(unlicensed_token)
+car_purchase = client.post('/vehicles/buy', headers=unlicensed_headers, json={"item_id": "compact_sedan"})
+assert car_purchase.status_code == 200, car_purchase.text
+unlicensed_car_id = int(car_purchase.json()["vehicle_id"])
+car_without_license = client.post(f'/vehicles/{unlicensed_car_id}/spawn', headers=unlicensed_headers)
+assert car_without_license.status_code == 403, car_without_license.text
+
+motorcycle_purchase = client.post('/vehicles/buy', headers=unlicensed_headers, json={"item_id": "sport_motorcycle"})
+assert motorcycle_purchase.status_code == 200, motorcycle_purchase.text
+motorcycle_id = int(motorcycle_purchase.json()["vehicle_id"])
+motorcycle_spawn = client.post(f'/vehicles/{motorcycle_id}/spawn', headers=unlicensed_headers)
+assert motorcycle_spawn.status_code == 200, motorcycle_spawn.text
+motorcycle_lease = motorcycle_spawn.json()["lease_token"]
+motorcycle_position = motorcycle_spawn.json()["vehicle"]["position"]
+motorcycle_state = client.post(
+    f'/vehicles/{motorcycle_id}/state',
+    headers=unlicensed_headers,
+    json={"lease_token": motorcycle_lease, "x": motorcycle_position["x"] + 2.0,
+          "y": motorcycle_position["y"], "z": motorcycle_position["z"],
+          "heading": 0.0, "speed": 5.0},
+)
+assert motorcycle_state.status_code == 200, motorcycle_state.text
+
+now = int(time.time())
+with SessionLocal() as db:
+    db.execute(text("""INSERT INTO v28_license_applications
+        (account_id,license_type,status,exam_attempts,exam_score,applied_at,decided_at,expires_at)
+        VALUES(:account,'car','active',1,100,:now,:now,:expires)"""),
+        {"account": unlicensed_id, "now": now, "expires": now + 365 * 86400})
+    db.commit()
+
+licensed_car_spawn = client.post(f'/vehicles/{unlicensed_car_id}/spawn', headers=unlicensed_headers)
+assert licensed_car_spawn.status_code == 200, licensed_car_spawn.text
+car_lease = licensed_car_spawn.json()["lease_token"]
+car_position = licensed_car_spawn.json()["vehicle"]["position"]
+with SessionLocal() as db:
+    db.execute(text("""UPDATE v28_license_applications
+        SET expires_at=:expired WHERE account_id=:account AND license_type='car'"""),
+        {"account": unlicensed_id, "expired": int(time.time()) - 1})
+    db.commit()
+expired_car_state = client.post(
+    f'/vehicles/{unlicensed_car_id}/state',
+    headers=unlicensed_headers,
+    json={"lease_token": car_lease, "x": car_position["x"],
+          "y": car_position["y"], "z": car_position["z"],
+          "heading": 0.0, "speed": 0.0},
+)
+assert expired_car_state.status_code == 403, expired_car_state.text
+
 print('PASS V19: catalog, faction-only restriction, purchase, owner isolation, lease/movement validation, fuel/odometer/collision damage, service/customization/insurance, faction duty leases, dual-confirm sale, locked vehicle auction, buy-now transfer and public used-car market')
+print('PASS V103 licensing: civilian cars require a current car licence for spawn and movement; motorcycles remain exempt; expiry revokes driving authority.')
 _tmp.cleanup()
