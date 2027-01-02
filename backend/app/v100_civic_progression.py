@@ -270,35 +270,48 @@ def register_v100_civic(app, context: dict):
     def _position(db, account_id: int):
         return db.get(PlayerState, account_id)
 
-    def _near_training_site(db, account_id: int, course: str) -> bool:
-        # A persisted PlayerState is a resume point, not proof that the player
-        # is physically at the training facility now. Use the active server-owned
-        # WebSocket pose and verify that the socket still owns the live room entry.
+    def _current_live_pose(db, account_id: int) -> dict | None:
+        # A persisted PlayerState is only a resume point. Spawn and training
+        # decisions must use the current socket-owned pose from the right server.
         binding = live_world.by_account.get(int(account_id))
         if not binding or len(binding) != 2:
-            return False
+            return None
         room, websocket = binding
         account = db.get(Account, int(account_id))
         if not account:
-            return False
+            return None
         room_server = str(room).split(":", 1)[0] if ":" in str(room) else "main"
         if room_server != str(account.server_id or "main"):
-            return False
+            return None
         entry = live_world.rooms.get(room, {}).get(int(account_id))
         if not entry or entry.get("ws") is not websocket:
-            return False
+            return None
         state = entry.get("state")
         if not isinstance(state, dict):
-            return False
+            return None
+        pose_at = float(entry.get("last_pose_at") or 0.0)
+        age = time.monotonic() - pose_at
+        if pose_at <= 0.0 or age < 0.0 or age > 10.0:
+            return None
         try:
-            x = float(state.get("x"))
-            z = float(state.get("z"))
+            pose = {
+                "x": float(state.get("x")),
+                "y": float(state.get("y", 0.15)),
+                "z": float(state.get("z")),
+                "heading": float(state.get("heading", 0.0)),
+            }
         except (TypeError, ValueError, OverflowError):
-            return False
-        if not math.isfinite(x) or not math.isfinite(z):
-            return False
+            return None
+        if not all(math.isfinite(value) for value in pose.values()):
+            return None
+        return pose
+
+    def _near_training_site(db, account_id: int, course: str) -> dict | None:
+        pose = _current_live_pose(db, account_id)
+        if pose is None:
+            return None
         center = DRIVING_SCHOOL if course == "driving" else WEAPON_RANGE
-        return math.hypot(x - center[0], z - center[1]) <= 65.0
+        return pose if math.hypot(pose["x"] - center[0], pose["z"] - center[1]) <= 65.0 else None
 
     def _license_payload(db, account_id: int) -> list[dict]:
         rows = db.scalars(select(CivicLicense).where(CivicLicense.account_id == account_id).order_by(CivicLicense.issued_at.asc())).all()
@@ -405,8 +418,9 @@ def register_v100_civic(app, context: dict):
         license_type = "driving" if course == "driving" else "weapon"
         if has_license(db, account.id, license_type):
             raise HTTPException(409, "الرخصة صادرة بالفعل وهي دائمة.")
-        if not _near_training_site(db, account.id, course):
-            raise HTTPException(409, "اقترب من باب مركز التدريب المحدد لبدء المهمة.")
+        training_pose = _near_training_site(db, account.id, course)
+        if training_pose is None:
+            raise HTTPException(409, "اقترب من باب مركز التدريب المحدد وحرّك شخصيتك حتى يثبت موقعك المباشر.")
         previous = db.scalar(select(TrainingSession).where(
             TrainingSession.account_id == account.id,
             TrainingSession.course == course,
@@ -423,9 +437,6 @@ def register_v100_civic(app, context: dict):
         db.add(session)
         db.flush()
         if course == "driving":
-            state = _position(db, account.id)
-            if not state:
-                raise HTTPException(409, "تعذر قراءة موقعك المتصل. ادخل المدينة ثم حاول مجدداً.")
             model_id = "compact_sedan"
             if model_id not in VEHICLE_CATALOG:
                 raise HTTPException(503, "سيارة التدريب غير متاحة حالياً.")
@@ -434,8 +445,9 @@ def register_v100_civic(app, context: dict):
             vehicle = OwnedVehicle(
                 owner_account_id=account.id, model_id=model_id, display_name="سيارة تعليم وايز",
                 plate=plate, color="#E7E9E9", health=1000, fuel=100.0, odometer=0.0,
-                stored=False, locked=False, world_x=float(state.x) + 3.0, world_y=0.55,
-                world_z=float(state.z), world_heading=float(state.heading), lease_token=token,
+                stored=False, locked=False, world_x=float(training_pose["x"]) + 3.0,
+                world_y=float(training_pose["y"]) + 0.4, world_z=float(training_pose["z"]),
+                world_heading=float(training_pose["heading"]), lease_token=token,
                 lease_until=now + 1800, last_state_at=now,
             )
             db.add(vehicle)
