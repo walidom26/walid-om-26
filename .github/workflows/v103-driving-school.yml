@@ -17,6 +17,8 @@ on:
       - "backend/migrations/V28.6_POSTGRES_FROM_V28.5.sql"
       - "backend/migrations/V28.6_SQLITE_FROM_V28.5.sql"
       - "backend/app/v103_driving_school.py"
+      - "backend/app/v52_racing.py"
+      - "backend/tests/test_v52_racing.py"
       - "backend/app/v104_weapon_range.py"
       - "scripts/main.gd"
       - "scripts/world_expansion.gd"
@@ -49,6 +51,8 @@ on:
       - "backend/migrations/V28.6_POSTGRES_FROM_V28.5.sql"
       - "backend/migrations/V28.6_SQLITE_FROM_V28.5.sql"
       - "backend/app/v103_driving_school.py"
+      - "backend/app/v52_racing.py"
+      - "backend/tests/test_v52_racing.py"
       - "backend/app/v104_weapon_range.py"
       - "scripts/main.gd"
       - "scripts/world_expansion.gd"
@@ -89,7 +93,8 @@ jobs:
             tests/test_weapon_range_v104.py \
             tests/test_faction_armory_v68.py \
             tests/test_city_venues.py \
-            tests/test_road_network_gps.py
+            tests/test_road_network_gps.py \
+            backend/tests/test_v52_racing.py
       - name: Run server-side car licence, motorcycle exemption and job fleet integration
         env:
           APP_ENV: test
