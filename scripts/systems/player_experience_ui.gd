@@ -1211,9 +1211,9 @@ func _open_phone_app(app: String) -> void:
                 if not bool(shot.get("ok", false)):
                     _message(str(shot.get("reason", "تعذر تنفيذ المحاولة.")))
                     return
-                var target_index := int(shot.get("target_index", 0))
-                var zone := str(shot.get("zone", "miss"))
-                var e := ApiClient.submit_weapon_range_shot(target_index, zone)
+                var ray_origin: Vector3 = shot.get("ray_origin", Vector3.ZERO)
+                var ray_direction: Vector3 = shot.get("ray_direction", Vector3.ZERO)
+                var e := ApiClient.submit_weapon_range_shot(ray_origin, ray_direction)
                 if e != OK: _message("تعذر تسجيل المحاولة: " + str(e))
             , true)
             _button("إلغاء دورة الرماية الحالية", func():
