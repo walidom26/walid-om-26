@@ -2549,8 +2549,8 @@ VEHICLE_CATALOG = {
     "spectral_gt_rs":{"name":"Spectral GT RS","price":780000,"category":"legendary","seats":2,"max_speed":88,"acceleration":20.0,"fuel_rate":1.85},
     "taxi_sedan":{"name":"City Taxi","price":22000,"category":"taxi","seats":5,"max_speed":40,"acceleration":8.5,"fuel_rate":0.75},
     "delivery_van":{"name":"Delivery Van","price":29000,"category":"delivery","seats":3,"max_speed":34,"acceleration":7.0,"fuel_rate":0.95},
-    "city_bus":{"name":"City Bus","price":90000,"category":"bus","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55},
-    "cargo_truck":{"name":"Cargo Truck","price":110000,"category":"truck","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75},
+    "city_bus":{"name":"City Bus","price":0,"category":"bus","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55,"mission_only":True},
+    "cargo_truck":{"name":"Cargo Truck","price":0,"category":"truck","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75,"mission_only":True},
     "police_sedan":{"name":"Police Patrol","price":0,"category":"police","faction":"police","seats":5,"max_speed":48,"acceleration":11.0,"fuel_rate":0.9},
     "police_suv":{"name":"Police SUV","price":0,"category":"police","faction":"police","seats":5,"max_speed":46,"acceleration":10.0,"fuel_rate":1.0},
     "swat_van":{"name":"SWAT Tactical Van","price":0,"category":"swat","faction":"police","seats":8,"max_speed":39,"acceleration":8.0,"fuel_rate":1.2},
@@ -2563,6 +2563,14 @@ VEHICLE_CATALOG = {
     "mechanic_tow":{"name":"Mechanic Tow Truck","price":0,"category":"mechanic","faction":"mechanic","seats":3,"max_speed":34,"acceleration":6.0,"fuel_rate":1.5},
     "taxi_minivan":{"name":"City Taxi Van","price":0,"category":"taxi","faction":"taxi","seats":7,"max_speed":38,"acceleration":7.5,"fuel_rate":1.0},
 }
+
+# Passenger buses and heavy cargo trucks are assigned by job missions only.
+# They are not civilian purchases, garage assets, player-to-player trades or auctions.
+MISSION_ONLY_VEHICLE_MODELS = frozenset({"city_bus", "cargo_truck"})
+
+def is_mission_only_vehicle(model_id: str) -> bool:
+    return str(model_id) in MISSION_ONLY_VEHICLE_MODELS
+
 FACTION_FLEET = {
     "police":["police_sedan","police_suv","swat_van"],
     "army":["army_transport","army_suv"],
@@ -2726,7 +2734,9 @@ def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account)
 
 @app.get("/vehicles/catalog")
 def vehicle_catalog():
-    return [{"id":key,**value,"available_to_players":value["price"] > 0} for key,value in VEHICLE_CATALOG.items()]
+    return [{"id":key,**value,"available_to_players":value["price"] > 0 and not is_mission_only_vehicle(key),
+             "access_mode":"mission_only" if is_mission_only_vehicle(key) else ("faction" if value.get("faction") else "civilian")}
+            for key,value in VEHICLE_CATALOG.items()]
 
 @app.get("/vehicles/showrooms")
 def vehicle_showrooms():
@@ -2734,16 +2744,17 @@ def vehicle_showrooms():
     civilian = [
         {"id": key, **value}
         for key, value in VEHICLE_CATALOG.items()
-        if value.get("price", 0) > 0 and not value.get("faction")
+        if value.get("price", 0) > 0 and not value.get("faction") and not is_mission_only_vehicle(key)
     ]
     # Keep each advertised dealership separate. In particular, sports and
     # legendary vehicles must never silently fall into the standard showroom.
     groups = {
-        "standard": [v for v in civilian if v["category"] not in {"luxury", "sports", "motorcycle", "legendary"}],
+        "standard": [v for v in civilian if v["category"] not in {"luxury", "sports", "motorcycle", "legendary", "delivery"}],
         "luxury": [v for v in civilian if v["category"] == "luxury"],
         "sports": [v for v in civilian if v["category"] == "sports"],
         "motorcycles": [v for v in civilian if v["category"] == "motorcycle"],
         "legendary": [v for v in civilian if v["category"] == "legendary"],
+        "commercial": [v for v in civilian if v["category"] == "delivery"],
     }
     return [
         {"id": showroom_id, "vehicles": vehicles}
@@ -2756,6 +2767,8 @@ def buy_vehicle(data: PurchaseIn, account: Account = Depends(current_account), d
     if data.item_id not in VEHICLE_CATALOG: raise HTTPException(404, "Vehicle not found")
     item = VEHICLE_CATALOG[data.item_id]
     name, price = item["name"], item["price"]
+    if is_mission_only_vehicle(data.item_id):
+        raise HTTPException(403, "الحافلات وشاحنات النقل مخصصة لعقود المهام ولا تُشترى أو تُسجّل ملكيةً شخصية.")
     if price <= 0: raise HTTPException(403, "Faction vehicle is not sold to civilians")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
@@ -3496,6 +3509,8 @@ def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account)
     if data.item_type=="vehicle":
         item=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.item_id).with_for_update())
         if not item or item.owner_account_id!=account.id or not item.stored: raise HTTPException(404,"Stored owned vehicle not found")
+        if is_mission_only_vehicle(item.model_id):
+            raise HTTPException(403, "مركبات المهام غير قابلة للإدراج في المزاد.")
         now=int(time.time()); ref=str(item.id)
         active=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==ref,AuctionListing.status=="open"))
         offer=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==item.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>now))
@@ -3540,6 +3555,8 @@ def auction_bid(listing_id:int,data:AuctionBidIn,account:Account=Depends(current
         raise HTTPException(409,"You are already the highest bidder")
     if row.item_type=="vehicle":
         item=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
+        if item and is_mission_only_vehicle(item.model_id):
+            raise HTTPException(403, "مركبات المهام لا تباع عبر المزاد.")
         if not item or item.owner_account_id!=row.seller_id or item.stored or item.lease_token or item.lease_until>now:
             raise HTTPException(409,"Auction vehicle is no longer safely listed by its seller")
     minimum=max(row.start_price,row.highest_bid+1)
@@ -3588,6 +3605,8 @@ def auction_buy_now(listing_id:int,account:Account=Depends(current_account),db:S
     auction_vehicle=None
     if row.item_type=="vehicle":
         auction_vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
+        if auction_vehicle and is_mission_only_vehicle(auction_vehicle.model_id):
+            raise HTTPException(403, "مركبات المهام لا تنتقل ملكيتها عبر المزاد.")
         if not auction_vehicle or auction_vehicle.owner_account_id!=row.seller_id or auction_vehicle.stored or auction_vehicle.lease_token or auction_vehicle.lease_until>now:
             raise HTTPException(409,"Auction vehicle is no longer safely listed by its seller")
     else:
@@ -4500,9 +4519,8 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             raise HTTPException(404,"Vehicle owner-confirmed gang dispatch authorization not found")
         if not row.stored:
             raise HTTPException(409,"Vehicle is already outside its garage")
-    training_vehicle = _v100_civic["is_training_vehicle"](db, account.id, vehicle_id)
-    if not training_vehicle:
-        _v100_civic["require_license"](db, account.id, "driving")
+    if is_mission_only_vehicle(row.model_id):
+        raise HTTPException(403, "هذه المركبة مخصصة لمهام النقل ولا يمكن إخراجها من مرآب شخصي.")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
     active_market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
@@ -4544,9 +4562,8 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
-    training_vehicle = _v100_civic["is_training_vehicle"](db, account.id, vehicle_id)
-    if not training_vehicle:
-        _v100_civic["require_license"](db, account.id, "driving")
+    if is_mission_only_vehicle(row.model_id):
+        raise HTTPException(403, "هذه المركبة مخصصة لمهام النقل ولا يمكن إخراجها من مرآب شخصي.")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
@@ -4688,6 +4705,8 @@ def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depend
     now=int(time.time())
     vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.vehicle_id).with_for_update())
     if not vehicle or vehicle.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if is_mission_only_vehicle(vehicle.model_id):
+        raise HTTPException(403, "مركبات المهام غير قابلة للبيع في سوق المواطنين.")
     if not vehicle.stored: raise HTTPException(409,"Store the vehicle before listing it")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
     auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(vehicle.id),AuctionListing.status=="open"))
@@ -4703,7 +4722,8 @@ def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depend
 def browse_used_vehicle_listings(model_id:Optional[str]=Query(default=None,min_length=2,max_length=48),min_price:Optional[int]=Query(default=None,ge=1),max_price:Optional[int]=Query(default=None,ge=1),limit:int=Query(default=50,ge=1,le=100),offset:int=Query(default=0,ge=0,le=10000),account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     if min_price is not None and max_price is not None and min_price>max_price: raise HTTPException(400,"Minimum price exceeds maximum price")
     now=int(time.time())
-    query=select(UsedVehicleListing,OwnedVehicle,Profile,Account).join(OwnedVehicle,OwnedVehicle.id==UsedVehicleListing.vehicle_id).join(Profile,Profile.account_id==UsedVehicleListing.seller_id).join(Account,Account.id==UsedVehicleListing.seller_id).where(UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now,OwnedVehicle.stored==True,Account.server_id==account.server_id)
+    query=select(UsedVehicleListing,OwnedVehicle,Profile,Account).join(OwnedVehicle,OwnedVehicle.id==UsedVehicleListing.vehicle_id).join(Profile,Profile.account_id==UsedVehicleListing.seller_id).join(Account,Account.id==UsedVehicleListing.seller_id).where(UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>now,OwnedVehicle.stored==True,
+            OwnedVehicle.model_id.notin_(MISSION_ONLY_VEHICLE_MODELS),Account.server_id==account.server_id)
     if model_id: query=query.where(OwnedVehicle.model_id==model_id)
     if min_price is not None: query=query.where(UsedVehicleListing.price>=min_price)
     if max_price is not None: query=query.where(UsedVehicleListing.price<=max_price)
@@ -4719,6 +4739,8 @@ def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_acco
     vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==listing.vehicle_id).with_for_update())
     seller_account=db.get(Account,listing.seller_id)
     if not seller_account or seller_account.server_id!=account.server_id: raise HTTPException(409,"Used-car listings are limited to the same server")
+    if vehicle and is_mission_only_vehicle(vehicle.model_id):
+        raise HTTPException(403, "مركبات المهام لا تنتقل ملكيتها عبر سوق المواطنين.")
     seller=db.scalar(select(Profile).where(Profile.account_id==listing.seller_id).with_for_update())
     buyer=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
     if not vehicle or vehicle.owner_account_id!=listing.seller_id or not vehicle.stored: raise HTTPException(409,"Vehicle ownership or storage changed")
@@ -4743,6 +4765,8 @@ def cancel_used_vehicle_listing(listing_id:int,account:Account=Depends(current_a
 def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if is_mission_only_vehicle(row.model_id):
+        raise HTTPException(403, "مركبات المهام غير قابلة للبيع المباشر بين المواطنين.")
     buyer_account=db.get(Account,data.buyer_account_id)
     if data.buyer_account_id==account.id or not buyer_account or buyer_account.server_id!=account.server_id: raise HTTPException(400,"Buyer must be a different account on the same server")
     if not row.stored: raise HTTPException(409,"Store the vehicle before sale")
@@ -4776,6 +4800,8 @@ def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_acco
         vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==offer.vehicle_id).with_for_update())
         seller=db.scalar(select(Profile).where(Profile.account_id==offer.seller_id).with_for_update())
         buyer=db.scalar(select(Profile).where(Profile.account_id==offer.buyer_id).with_for_update())
+        if vehicle and is_mission_only_vehicle(vehicle.model_id):
+            raise HTTPException(403, "مركبات المهام لا تنتقل ملكيتها عبر عروض البيع.")
         if not vehicle or vehicle.owner_account_id!=offer.seller_id or not vehicle.stored: raise HTTPException(409,"Vehicle ownership or storage changed")
         if not seller or not buyer or buyer.bank<offer.price: raise HTTPException(400,"Buyer has insufficient bank balance")
         vehicle.owner_account_id=offer.buyer_id; vehicle.stored=True; vehicle.locked=True; vehicle.lease_token=None; vehicle.lease_until=0
