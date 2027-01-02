@@ -337,6 +337,7 @@ func _ready() -> void:
     if not RPChatService.chat_request_rejected.is_connected(_on_rp_chat_request_rejected):
         RPChatService.chat_request_rejected.connect(_on_rp_chat_request_rejected)
     ApiClient.live_player_update.connect(_on_live_player_update)
+    ApiClient.player_teleported.connect(_on_player_teleported)
     ApiClient.live_player_avatar.connect(_on_live_player_avatar)
     ApiClient.world_player_left.connect(_on_world_player_left)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
@@ -6338,6 +6339,16 @@ func _on_world_chat_bubble_received(channel: String, account_id: int, message: S
     if is_instance_valid(speaker):
         var decoded := RPChatService.decode_message(message)
         RPChatService.show_overhead(speaker, str(decoded.get("kind", "chat")), str(decoded.get("text", message)))
+
+func _on_player_teleported(position: Vector3, reason: String = "") -> void:
+    if not is_instance_valid(player):
+        return
+    player.global_position = position
+    if player is CharacterBody3D:
+        (player as CharacterBody3D).velocity = Vector3.ZERO
+    if reason == "ems_hospital_handoff":
+        _set_status("تم تسليمك إلى المستشفى بواسطة الإسعاف. صحتك 75٪ ويمكنك طلب العلاج الكامل من الاستقبال.")
+
 
 func _on_live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String = "") -> void:
     if account_id <= 0: return
