@@ -6,7 +6,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v19.db")
 os.environ["JWT_SECRET"] = "test-only-v19-secret-do-not-use-in-production"
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, VehicleSaleOffer, UsedVehicleListing
+from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, PlayerLicense, FactionMembership, VehicleSaleOffer, UsedVehicleListing
 client = TestClient(app)
 
 def register(email: str, display: str):
@@ -223,6 +223,10 @@ unlicensed_headers = headers(unlicensed_token)
 car_purchase = client.post('/vehicles/buy', headers=unlicensed_headers, json={"item_id": "compact_sedan"})
 assert car_purchase.status_code == 200, car_purchase.text
 unlicensed_car_id = int(car_purchase.json()["vehicle_id"])
+# A legacy administrative approval is not a substitute for the practical school route.
+with SessionLocal() as db:
+    db.add(PlayerLicense(account_id=unlicensed_id, license_type="car", status="approved"))
+    db.commit()
 car_without_license = client.post(f'/vehicles/{unlicensed_car_id}/spawn', headers=unlicensed_headers)
 assert car_without_license.status_code == 403, car_without_license.text
 
