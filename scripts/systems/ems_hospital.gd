@@ -145,24 +145,25 @@ func _input(event: InputEvent) -> void:
         _toggle()
 
 func _request_help() -> void:
-    if game == null: return
-    if not active_call.is_empty() and str(active_call.get("status")) != "closed":
-        _notice("لديك بلاغ قائم بالفعل."); return
-    var pos: Vector3 = game.player.global_position
-    if not ApiClient.access_token.is_empty():
-        var api_error: Error = ApiClient.create_rp_emergency_incident("ems", "medical", "حالة طبية طارئة — مصاب يحتاج إسعافاً فورياً")
-        if api_error != OK:
-            _notice("تعذر إرسال البلاغ إلى خادم الطوارئ: %s" % error_string(api_error)); return
-    var id := int(Time.get_unix_time_from_system() * 1000)
-    active_call = {"id":id,"caller":"لاعب","type":"إصابة طارئة","position":[pos.x,pos.y,pos.z],"details":"مواطن يطلب إسعافاً فورياً","status":"open","unit":"","created":Time.get_datetime_string_from_system(),"online":not ApiClient.access_token.is_empty(),"online_kind":"rp"}
-    calls.append(active_call)
-    _set_call_marker(pos)
-    patient_condition = "حرجة - مصاب واعٍ"
-    patient_hp = 38
-    mission_patient = pos
-    _record("استقبال بلاغ طوارئ رقم %s" % id)
-    _save_data(); _refresh()
-    _notice("تم إرسال نداء الطوارئ" + (" إلى خادم الإسعاف المشترك." if not ApiClient.access_token.is_empty() else " إلى لوحة البلاغات المحلية.") + " موقعك محفوظ.")
+    if not is_instance_valid(game) or not is_instance_valid(game.player):
+        _notice("يتعذر تحديد موقع اللاعب حالياً.")
+        return
+    if ApiClient.access_token.is_empty():
+        _notice("إرسال بلاغ إسعاف يتطلب تسجيل الدخول والاتصال بأحد الخوادم.")
+        return
+    if incident_create_pending:
+        _notice("جارٍ إرسال البلاغ؛ انتظر تأكيد مركز العمليات.")
+        return
+    if not active_call.is_empty() and str(active_call.get("status","")) not in ["closed","resolved","cancelled"]:
+        _notice("لديك بلاغ طبي قائم بالفعل.")
+        return
+    var api_error: Error = ApiClient.create_rp_emergency_incident("ems", "medical", "حالة طبية طارئة — مصاب يحتاج إسعافاً فورياً")
+    if api_error != OK:
+        _notice("تعذر إرسال البلاغ إلى خادم الطوارئ: %s" % error_string(api_error))
+        return
+    incident_create_pending = true
+    _notice("أُرسل طلب البلاغ إلى مركز العمليات. لن يظهر البلاغ حتى يؤكد الخادم رقمه وموقعه.")
+
 
 func _apply_job() -> void:
     if ApiClient.access_token.is_empty():
@@ -195,29 +196,40 @@ func _toggle_duty() -> void:
 
 
 func _accept_call() -> void:
-    if not on_duty: _notice("ابدأ المناوبة قبل استلام البلاغات."); return
-    if active_call.is_empty(): _notice("لا توجد بلاغات مفتوحة."); return
-    if bool(active_call.get("online",false)) and str(active_call.get("status","")) == "accepted":
-        if not pending_incident_status.is_empty(): _notice("انتظر تأكيد الخادم للخطوة السابقة."); return
-        var retry_error: Error = ApiClient.update_rp_emergency_incident(int(active_call.get("id",0)), "enroute", "إعادة محاولة اعتماد توجه وحدة الإسعاف إلى البلاغ")
+    if ApiClient.access_token.is_empty():
+        _notice("استلام البلاغات يتطلب اتصالاً بالخادم.")
+        return
+    if not on_duty:
+        _notice("ابدأ المناوبة المعتمدة من الخادم قبل استلام البلاغات.")
+        return
+    if active_call.is_empty() or not bool(active_call.get("online",false)):
+        _notice("لا يوجد بلاغ خادمي متاح للاستلام.")
+        return
+    if incident_claim_pending or not pending_incident_status.is_empty():
+        _notice("يوجد طلب استلام أو تحديث حالة قيد التأكيد.")
+        return
+    var incident_id := int(active_call.get("id",0))
+    if incident_id <= 0:
+        _notice("رقم البلاغ غير صالح؛ أعد تحميل قائمة البلاغات.")
+        return
+    if str(active_call.get("status","")) == "accepted":
+        var retry_error: Error = ApiClient.update_rp_emergency_incident(incident_id, "enroute", "إعادة محاولة اعتماد توجه وحدة الإسعاف إلى البلاغ")
         if retry_error != OK:
             _notice("تعذرت إعادة محاولة تحديث حالة الوحدة: %s" % error_string(retry_error))
         else:
             pending_incident_status = "enroute"
-            _notice("جارٍ إعادة اعتماد توجه وحدة الإسعاف إلى الموقع...")
+            _notice("جارٍ اعتماد توجه وحدة الإسعاف إلى الموقع...")
         return
-    if active_call.get("status") != "open": _notice("لا توجد بلاغات مفتوحة."); return
-    if bool(active_call.get("online",false)):
-        var claim_error: Error = ApiClient.claim_rp_emergency_incident(int(active_call.get("id",0)))
-        if claim_error != OK: _notice("تعذر استلام البلاغ من الخادم: %s" % error_string(claim_error)); return
-    active_call["status"] = "accepted"
-    if game and game.has_method("_set_ems_ambulance"): game.call("_set_ems_ambulance", true)
-    active_call["unit"] = "AMB-%03d" % (1 + calls.size() % 999)
-    mission_stage = "enroute"
-    ambulance_out = true
-    _record("استلام البلاغ وإرسال " + str(active_call.unit))
-    _save_data(); _refresh()
-    _notice("تم تخصيص سيارة إسعاف. اتبع إحداثيات البلاغ وتوجه للمصاب.")
+    if str(active_call.get("status","")) != "open":
+        _notice("البلاغ لم يعد متاحاً للاستلام.")
+        return
+    var claim_error: Error = ApiClient.claim_rp_emergency_incident(incident_id)
+    if claim_error != OK:
+        _notice("تعذر إرسال طلب استلام البلاغ: %s" % error_string(claim_error))
+        return
+    incident_claim_pending = true
+    _notice("أُرسل طلب استلام البلاغ؛ لن تُخصص المركبة قبل موافقة الخادم.")
+
 
 func _navigate_call() -> void:
     if active_call.is_empty(): _notice("لا يوجد موقع بلاغ."); return
@@ -226,21 +238,24 @@ func _navigate_call() -> void:
     _notice("موقع المصاب: X %.1f / Z %.1f — اتجه إلى علامة البلاغ." % [mission_patient.x,mission_patient.z])
 
 func _assess() -> void:
-    if not _at_scene(): return
-    if mission_stage != "enroute" and mission_stage != "scene": _notice("استلم البلاغ أولاً."); return
-    if bool(active_call.get("online",false)):
-        if not pending_incident_status.is_empty(): _notice("انتظر تأكيد الخطوة السابقة من الخادم."); return
-        var status_error: Error = ApiClient.update_rp_emergency_incident(int(active_call.get("id",0)), "on_scene", "وصول الوحدة إلى موقع البلاغ")
-        if status_error != OK:
-            _notice("تعذر إرسال الوصول إلى الخادم: %s" % error_string(status_error))
-            return
-        pending_incident_status = "on_scene"
-        _notice("جارٍ تأكيد وصول الوحدة إلى موقع البلاغ...")
+    if not _at_scene():
         return
-    mission_stage = "scene"
-    _record("وصلت الوحدة إلى موقع المصاب — تقييم أولي: " + patient_condition)
-    _notice("تم التقييم الأولي. الحالة: %s | العلامات الحيوية: %d%%" % [patient_condition,patient_hp])
-    _refresh()
+    if ApiClient.access_token.is_empty() or active_call.is_empty() or not bool(active_call.get("online",false)):
+        _notice("تقييم الحالة يتطلب بلاغاً خادمياً معتمداً.")
+        return
+    if mission_stage != "enroute" and mission_stage != "scene":
+        _notice("استلم البلاغ وتوجه إلى المصاب أولاً.")
+        return
+    if not pending_incident_status.is_empty():
+        _notice("انتظر تأكيد الخطوة السابقة من الخادم.")
+        return
+    var status_error: Error = ApiClient.update_rp_emergency_incident(int(active_call.get("id",0)), "on_scene", "وصول الوحدة إلى موقع البلاغ")
+    if status_error != OK:
+        _notice("تعذر إرسال الوصول إلى الخادم: %s" % error_string(status_error))
+        return
+    pending_incident_status = "on_scene"
+    _notice("جارٍ تأكيد وصول الوحدة إلى موقع البلاغ من مركز العمليات...")
+
 
 func _at_scene() -> bool:
     if game == null: return false
@@ -249,69 +264,78 @@ func _at_scene() -> bool:
     return true
 
 func _first_aid() -> void:
-    if mission_stage != "scene" or not _at_scene(): _notice("يجب الوصول إلى المصاب وتقييمه أولاً."); return
-    if bool(active_call.get("online",false)):
-        if treatment_request_pending: _notice("انتظر تأكيد العلاج السابق من الخادم."); return
-        var treatment_error: Error = ApiClient.treat_rp_emergency_patient(int(active_call.get("id",0)), "first_aid")
-        if treatment_error != OK:
-            _notice("تعذر إرسال الإسعاف الأولي إلى الخادم: %s" % error_string(treatment_error))
-        else:
-            treatment_request_pending = true
-            _notice("جارٍ اعتماد الإسعاف الأولي وتحديث حالة المصاب من الخادم...")
+    if mission_stage != "scene" or not _at_scene():
+        _notice("يجب الوصول إلى المصاب وتقييم الحالة أولاً.")
         return
-    patient_hp = mini(100,patient_hp+28)
-    patient_condition = "مستقر بعد الإنعاش الأولي"
-    _record("إنعاش قلبي رئوي، إيقاف نزيف ومراقبة العلامات الحيوية")
-    _refresh()
-    _notice("استُخدمت إجراءات الإنعاش وإيقاف النزيف. جهّز النقل للمستشفى.")
+    if ApiClient.access_token.is_empty() or active_call.is_empty() or not bool(active_call.get("online",false)):
+        _notice("العلاج الطبي يتطلب حالة إسعاف معتمدة من الخادم.")
+        return
+    if treatment_request_pending:
+        _notice("انتظر تأكيد العلاج السابق من الخادم.")
+        return
+    var treatment_error: Error = ApiClient.treat_rp_emergency_patient(int(active_call.get("id",0)), "first_aid")
+    if treatment_error != OK:
+        _notice("تعذر إرسال الإسعاف الأولي إلى الخادم: %s" % error_string(treatment_error))
+    else:
+        treatment_request_pending = true
+        _notice("جارٍ اعتماد الإسعاف الأولي وتحديث حالة المصاب من الخادم...")
+
 
 func _use_kit() -> void:
-    if mission_stage != "scene" or not _at_scene(): _notice("عدة الإسعاف تُستخدم بجانب المصاب فقط."); return
-    if bool(active_call.get("online",false)):
-        if treatment_request_pending: _notice("انتظر تأكيد العلاج السابق من الخادم."); return
-        var treatment_error: Error = ApiClient.treat_rp_emergency_patient(int(active_call.get("id",0)), "medical_kit")
-        if treatment_error != OK:
-            _notice("تعذر إرسال استخدام حقيبة الإسعاف إلى الخادم: %s" % error_string(treatment_error))
-        else:
-            treatment_request_pending = true
-            _notice("أُرسل طلب استخدام حقيبة الإسعاف. سيعتمد الخادم الاستهلاك والعلاج.")
+    if mission_stage != "scene" or not _at_scene():
+        _notice("عدة الإسعاف تُستخدم بجانب المصاب بعد التقييم فقط.")
         return
-    if not GameCore.use_inventory_item("medical_kit", 1):
-        _notice("لا توجد حقيبة إسعاف في مخزونك. استلم حصتك من مخزن المستشفى أولاً.")
+    if ApiClient.access_token.is_empty() or active_call.is_empty() or not bool(active_call.get("online",false)):
+        _notice("استهلاك عدة الإسعاف يجب أن يُسجل في بلاغ خادمي معتمد.")
         return
-    patient_hp = mini(100,patient_hp+22)
-    _record("استخدام حقيبة الإسعاف: ضماد، جبيرة، أكسجين")
-    _refresh(); _notice("تم استهلاك حقيبة إسعاف واحدة: تضميد الجرح وتثبيت الإصابة وإعطاء الأكسجين.")
+    if treatment_request_pending:
+        _notice("انتظر تأكيد العلاج السابق من الخادم.")
+        return
+    var treatment_error: Error = ApiClient.treat_rp_emergency_patient(int(active_call.get("id",0)), "medical_kit")
+    if treatment_error != OK:
+        _notice("تعذر إرسال استخدام حقيبة الإسعاف إلى الخادم: %s" % error_string(treatment_error))
+    else:
+        treatment_request_pending = true
+        _notice("أُرسل طلب استخدام حقيبة الإسعاف؛ سيعتمد الخادم المخزون والعلاج.")
+
 
 func _load_patient() -> void:
-    if mission_stage != "scene" or not _at_scene(): _notice("اقترب من المصاب وأكمل التقييم قبل التحميل."); return
-    if bool(active_call.get("online",false)):
-        if not pending_incident_status.is_empty(): _notice("انتظر تأكيد الخطوة السابقة من الخادم."); return
-        var transport_error: Error = ApiClient.update_rp_emergency_incident(int(active_call.get("id",0)), "transporting", "تم تحميل المصاب وبدء نقله إلى المستشفى")
-        if transport_error != OK:
-            _notice("تعذر تسجيل بدء النقل على الخادم: %s" % error_string(transport_error))
-            return
-        pending_incident_status = "transporting"
-        _notice("جارٍ تأكيد تحميل المصاب وبدء النقل...")
+    if mission_stage != "scene" or not _at_scene():
+        _notice("اقترب من المصاب وأكمل التقييم قبل التحميل.")
         return
-    mission_stage = "transport"
-    _record("تحميل المصاب وتثبيته على النقالة — النقل إلى المستشفى")
-    _notice("تم تحميل المريض. قد السيارة/تحرك إلى مدخل المستشفى عند X 14 / Z -14.")
+    if ApiClient.access_token.is_empty() or active_call.is_empty() or not bool(active_call.get("online",false)):
+        _notice("تسجيل نقل المصاب يتطلب بلاغاً خادمياً معتمداً.")
+        return
+    if not pending_incident_status.is_empty():
+        _notice("انتظر تأكيد الخطوة السابقة من الخادم.")
+        return
+    var transport_error: Error = ApiClient.update_rp_emergency_incident(int(active_call.get("id",0)), "transporting", "تم تحميل المصاب وبدء نقله إلى المستشفى")
+    if transport_error != OK:
+        _notice("تعذر تسجيل بدء النقل على الخادم: %s" % error_string(transport_error))
+        return
+    pending_incident_status = "transporting"
+    _notice("جارٍ تأكيد تحميل المصاب وبدء النقل من مركز العمليات...")
+
 
 func _complete_mission() -> void:
-    if mission_stage != "transport" or game == null: _notice("لا توجد حالة جاهزة للتسليم."); return
-    if not _at_hospital():
-        _notice("توجه إلى مدخل المستشفى أو منطقة تسليم الحالات داخله."); return
-    if bool(active_call.get("online",false)):
-        if not pending_incident_status.is_empty(): _notice("انتظر تأكيد الخطوة السابقة من الخادم."); return
-        var resolve_error: Error = ApiClient.update_rp_emergency_incident(int(active_call.get("id",0)), "resolved", "تم تسليم المصاب فعلياً إلى المستشفى بعد النقل")
-        if resolve_error != OK:
-            _notice("تعذر إرسال التسليم إلى الخادم: %s. لم تُسجل مكافأة المهمة." % error_string(resolve_error))
-            return
-        pending_incident_status = "resolved"
-        _notice("تم إرسال التسليم. تنتظر الوحدة تأكيد المستشفى من الخادم قبل اعتماد المكافأة.")
+    if mission_stage != "transport" or game == null:
+        _notice("لا توجد حالة نقل جاهزة للتسليم.")
         return
-    _finalize_mission_completion()
+    if not _at_hospital():
+        _notice("توجه إلى مدخل المستشفى أو منطقة تسليم الحالات داخله.")
+        return
+    if ApiClient.access_token.is_empty() or active_call.is_empty() or not bool(active_call.get("online",false)):
+        _notice("لا يمكن اعتماد تسليم دون بلاغ إسعاف خادمي.")
+        return
+    if not pending_incident_status.is_empty():
+        _notice("انتظر تأكيد الخطوة السابقة من الخادم.")
+        return
+    var resolve_error: Error = ApiClient.update_rp_emergency_incident(int(active_call.get("id",0)), "resolved", "تم تسليم المصاب فعلياً إلى المستشفى بعد النقل")
+    if resolve_error != OK:
+        _notice("تعذر إرسال التسليم إلى الخادم: %s. لم تُسجل مكافأة المهمة." % error_string(resolve_error))
+        return
+    pending_incident_status = "resolved"
+    _notice("تم إرسال التسليم. تنتظر الوحدة تأكيد المستشفى من الخادم قبل إغلاق البلاغ.")
 
 
 func _finalize_mission_completion() -> void:
@@ -426,19 +450,39 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
         if success: _notice("تم تسجيل طلب الالتحاق رقم %s وبانتظار مراجعة الإدارة." % payload.get("application_id",""))
         else: _notice("تعذر تقديم طلب الالتحاق: %s" % payload.get("detail",""))
     elif operation == "rp_emergency_create":
+        incident_create_pending = false
         if success:
             var incident: Dictionary = payload.get("incident",{})
-            online_dispatch_id = int(incident.get("id",0))
-            if not active_call.is_empty():
-                active_call["id"] = online_dispatch_id
-                active_call["online"] = true
-                active_call["online_kind"] = "rp"
-                var position: Dictionary = incident.get("position",{})
-                active_call["position"] = [float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0))]
-                mission_patient = Vector3(float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0)))
-                _set_call_marker(mission_patient)
-            _notice("أُرسل البلاغ الطبي إلى مركز البلاغات المشترك مع موقع اللاعب.")
+            var confirmed_id := int(incident.get("id",0))
+            var position: Dictionary = incident.get("position",{})
+            if confirmed_id <= 0 or position.is_empty():
+                active_call = {}
+                _notice("رد الخادم لا يحتوي رقم بلاغ وموقعاً صالحين؛ لم تُنشأ حالة محلية.")
+                return
+            var confirmed_call: Dictionary = {
+                "id": confirmed_id,
+                "caller": str(incident.get("caller_id","مواطن")),
+                "type": "إصابة طارئة",
+                "position": [float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0))],
+                "details": str(incident.get("description","بلاغ طبي")),
+                "status": str(incident.get("status","open")),
+                "unit": str(incident.get("assigned_to","")),
+                "created": str(incident.get("created_at","")),
+                "online": true,
+                "online_kind": "rp"
+            }
+            active_call = confirmed_call
+            online_dispatch_id = confirmed_id
+            calls.push_front(confirmed_call)
+            mission_patient = Vector3(float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0)))
+            _set_call_marker(mission_patient)
+            patient_condition = "بانتظار تقييم المسعف"
+            patient_hp = 100
+            _record("أكد الخادم إنشاء البلاغ الطبي رقم %d" % confirmed_id)
+            _save_data()
+            _notice("أنشأ الخادم بلاغ الإسعاف رقم %d وأكد موقع المصاب." % confirmed_id)
         else:
+            active_call = {}
             _notice("تعذر إنشاء البلاغ الطبي على الخادم: %s" % payload.get("detail",""))
     elif operation == "rp_emergency_list":
         _dispatch_request_pending = false
@@ -447,6 +491,8 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
             for item in items:
                 if typeof(item) != TYPE_DICTIONARY: continue
                 var position: Dictionary = item.get("position",{})
+                if int(item.get("id",0)) <= 0 or position.is_empty():
+                    continue
                 var found := false
                 for existing in calls:
                     if int(existing.get("id",-1)) == int(item.get("id",-2)):
@@ -465,23 +511,32 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
                 _set_call_marker(mission_patient)
             _save_data(); _refresh()
     elif operation == "rp_emergency_claim":
+        incident_claim_pending = false
         if success:
             var incident: Dictionary = payload.get("incident",{})
+            var confirmed_id := int(incident.get("id",0))
+            if confirmed_id <= 0 or active_call.is_empty() or confirmed_id != int(active_call.get("id",0)):
+                _notice("تعذر مطابقة رد استلام البلاغ مع البلاغ الحالي.")
+                return
             active_call["status"] = "accepted"
+            active_call["unit"] = str(incident.get("assigned_to",""))
             var position: Dictionary = incident.get("position",{})
             if not position.is_empty():
                 active_call["position"] = [float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0))]
                 mission_patient = Vector3(float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0)))
-            var status_error: Error = ApiClient.update_rp_emergency_incident(int(active_call.get("id",0)),"enroute","تم تخصيص وحدة إسعاف وتوجهها إلى البلاغ")
+                _set_call_marker(mission_patient)
+            if game and game.has_method("_set_ems_ambulance"):
+                game.call("_set_ems_ambulance", true)
+            ambulance_out = true
+            var status_error: Error = ApiClient.update_rp_emergency_incident(confirmed_id, "enroute", "تم تخصيص وحدة إسعاف وتوجهها إلى البلاغ")
             if status_error != OK:
-                _notice("تم استلام الحالة لكن تعذر تحديث حالة الوحدة: %s" % error_string(status_error))
+                _notice("اعتمد الخادم استلام البلاغ، لكن تعذر إرسال حالة التوجه: %s" % error_string(status_error))
+                _refresh()
             else:
                 pending_incident_status = "enroute"
-                _notice("تم حجز البلاغ لك خادمياً. جارٍ اعتماد توجه الوحدة إلى الموقع.")
+                _notice("اعتمد الخادم استلام البلاغ. جارٍ تسجيل توجه سيارة الإسعاف.")
         else:
-            active_call["status"] = "open"
-            mission_stage = ""
-            _notice("تعذر حجز البلاغ: %s" % payload.get("detail","قد يكون مسعف آخر استلمه"))
+            _notice("رفض الخادم استلام البلاغ: %s" % payload.get("detail","قد يكون مسعف آخر استلمه"))
     elif operation == "rp_emergency_status":
         var requested_status := pending_incident_status
         pending_incident_status = ""
@@ -491,6 +546,11 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
             if server_status in ["enroute", "on_scene", "transporting", "resolved"]:
                 active_call["status"] = server_status
             match requested_status:
+                "enroute":
+                    mission_stage = "enroute"
+                    ambulance_out = true
+                    _record("أكد الخادم توجه وحدة الإسعاف إلى البلاغ")
+                    _notice("اعتمد مركز العمليات تحرك سيارة الإسعاف؛ اتبع علامة موقع المصاب.")
                 "on_scene":
                     mission_stage = "scene"
                     _record("أكد الخادم وصول الوحدة إلى موقع المصاب")

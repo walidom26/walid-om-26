@@ -131,3 +131,34 @@ def test_ems_mission_completion_never_grants_local_pay_or_rank():
     assert "ApiClient.fetch_v41_faction_progression()" in finish
     assert "ApiClient.fetch_v41_faction_service_points_ledger(20)" in finish
     assert "ApiClient.fetch_v23_faction_records(20)" in finish
+
+
+
+def test_ems_dispatch_ids_are_created_only_from_server_confirmation():
+    ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
+    request = ems.split("func _request_help() -> void:", 1)[1].split("func _apply_job()", 1)[0]
+    create_result = ems.split('elif operation == "rp_emergency_create":', 1)[1].split('elif operation == "rp_emergency_list":', 1)[0]
+    assert "incident_create_pending" in ems
+    assert "ApiClient.create_rp_emergency_incident(" in request
+    assert "Time.get_unix_time_from_system() * 1000" not in request
+    assert "calls.append(" not in request
+    assert 'var confirmed_id := int(incident.get("id",0))' in create_result
+    assert "calls.push_front(confirmed_call)" in create_result
+    assert 'if confirmed_id <= 0 or position.is_empty():' in create_result
+
+
+def test_ems_claim_and_field_care_wait_for_server_confirmation():
+    ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
+    claim = ems.split("func _accept_call() -> void:", 1)[1].split("func _navigate_call()", 1)[0]
+    first_aid = ems.split("func _first_aid() -> void:", 1)[1].split("func _use_kit()", 1)[0]
+    kit = ems.split("func _use_kit() -> void:", 1)[1].split("func _load_patient()", 1)[0]
+    transport = ems.split("func _load_patient() -> void:", 1)[1].split("func _complete_mission()", 1)[0]
+    assert "incident_claim_pending = true" in claim
+    assert 'active_call["status"] = "accepted"' not in claim
+    assert "ApiClient.claim_rp_emergency_incident" in claim
+    assert "ApiClient.treat_rp_emergency_patient" in first_aid
+    assert "patient_hp = mini" not in first_aid
+    assert "ApiClient.treat_rp_emergency_patient" in kit
+    assert "GameCore.use_inventory_item" not in kit
+    assert "ApiClient.update_rp_emergency_incident" in transport
+    assert 'mission_stage = "transport"' not in transport
