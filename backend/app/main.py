@@ -1630,7 +1630,10 @@ def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends
 
 @app.get("/vehicles/mine")
 def my_vehicles(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    rows = db.scalars(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == account.id)).all()
+    rows = db.scalars(select(OwnedVehicle).where(
+        OwnedVehicle.owner_account_id == account.id,
+        OwnedVehicle.model_id.notin_(MISSION_ONLY_VEHICLE_MODELS),
+    )).all()
     result = [vehicle_payload(v) for v in rows]
     owned_ids = {int(v.id) for v in rows}
     now = int(time.time())
@@ -1660,7 +1663,7 @@ def my_vehicles(account: Account = Depends(current_account), db: Session = Depen
         if vehicle_id in owned_ids:
             continue
         vehicle = db.get(OwnedVehicle, vehicle_id)
-        if not vehicle:
+        if not vehicle or is_mission_only_vehicle(vehicle.model_id):
             continue
         item = vehicle_payload(vehicle)
         item["shared_driver"] = True
