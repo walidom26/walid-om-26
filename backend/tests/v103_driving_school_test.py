@@ -43,6 +43,17 @@ with SessionLocal() as db:
     profile = db.get(Profile, account_id)
     assert profile is not None
     profile.bank = 500000
+    now = int(time.time())
+    db.execute(text("""
+        INSERT INTO v28_license_applications(
+            account_id, server_id, license_type, status, applied_at, decided_at, expires_at
+        ) VALUES(:account, :server, 'car', 'active', :now, :now, :expires)
+    """), {
+        "account": account_id,
+        "server": server_id + "-other",
+        "now": now,
+        "expires": now + 365 * 86400,
+    })
     db.commit()
 
 room = f"{server_id}:v103-driving-school-{account_id}"
@@ -59,6 +70,16 @@ def set_live_pose(x: float, z: float) -> None:
     live_world.last_pose[account_id] = (
         float(x), 0.15, float(z), time.monotonic(), 1
     )
+
+
+# A valid licence on another server must not leak into this character's state
+# or block the current server's driving-school application.
+foreign_state = client.get("/rp/driving-school/state", headers=headers)
+assert foreign_state.status_code == 200, foreign_state.text
+assert foreign_state.json()["license"] is None, foreign_state.json()
+identity_state = client.get("/rp/civic/identity", headers=headers)
+assert identity_state.status_code == 200, identity_state.text
+assert identity_state.json()["licenses"] == [], identity_state.json()
 
 
 # Enrolment is charged once and requires a real live-world position at the school.
@@ -176,8 +197,8 @@ now = int(time.time())
 with SessionLocal() as db:
     licence = db.execute(
         text("""SELECT status,expires_at FROM v28_license_applications
-            WHERE id=:id AND account_id=:account"""),
-        {"id": application_id, "account": account_id},
+            WHERE id=:id AND account_id=:account AND server_id=:server"""),
+        {"id": application_id, "account": account_id, "server": server_id},
     ).mappings().one()
     assert licence["status"] == "active", licence
     assert now + 364 * 86400 < int(licence["expires_at"]) < now + 366 * 86400
