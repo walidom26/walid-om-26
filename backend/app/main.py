@@ -728,6 +728,11 @@ def current_user_account(authorization: Optional[str] = Header(default=None), db
         if int(payload["exp"]) < int(time.time()) or payload.get("kind") != "user": raise ValueError()
         user = db.get(UserAccount, int(payload["sub"]))
         if not user: raise ValueError()
+        # Do not keep an authentication read transaction open while a character
+        # creation endpoint acquires the serialized SQLite writer transaction.
+        # The detached object retains its loaded scalar fields (id/email/hash).
+        db.expunge(user)
+        db.rollback()
         return user
     except HTTPException:
         raise
@@ -4894,7 +4899,10 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
 def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     now=int(time.time())
-    if not row: raise HTTPException(404,"Owned vehicle not found")
+    if not row or row.server_id != account.server_id:
+        # Hide vehicles belonging to another game server; never reveal their
+        # lease or custody state to a character on a different server.
+        raise HTTPException(404,"Owned vehicle not found")
     _require_vehicle_driving_authority(db, row, account, now)
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
