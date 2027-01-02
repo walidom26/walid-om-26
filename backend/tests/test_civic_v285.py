@@ -75,6 +75,11 @@ with SessionLocal() as db:
     db.commit()
 r = client.post(f'/rp/civic/licenses/{app_id}/decision', headers=hg, json={'decision':'approve','reason':'اجتياز الامتحان النظري والتدريب العملي'})
 assert r.status_code == 200 and r.json()['status'] == 'active', r.text
+# V29 must read V28 applications without assuming server_id is stored on that table.
+wallet = client.get('/v29/documents/me', headers=hc)
+assert wallet.status_code == 200, wallet.text
+car_documents = wallet.json()['documents']['driving_license']
+assert any(item['type'] == 'car' and item['status'] == 'active' for item in car_documents), car_documents
 # Vehicle registration is owner-only and paid; road check is police-only.
 r = client.post(f'/rp/civic/vehicles/{vehicle_id}/register', headers=hc)
 assert r.status_code == 200 and r.json()['plate'] == 'WC28501', r.text
