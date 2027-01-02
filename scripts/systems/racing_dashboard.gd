@@ -168,8 +168,8 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                 if not item is Dictionary:
                     continue
                 var extras: Variant = item.get("extras", [])
-                var training_lease := extras is Array and extras.has("driving_school")
-                var is_civilian_vehicle := not bool(item.get("job_vehicle", false)) and not training_lease
+                var training_lease: bool = extras is Array and extras.has("driving_school")
+                var is_civilian_vehicle: bool = not bool(item.get("job_vehicle", false)) and not training_lease
                 if is_civilian_vehicle and not bool(item.get("stored", true)) and int(item.get("health", 0)) > 0:
                     _vehicle_ids.append(int(item.get("id", 0)))
                     _vehicle_select.add_item("%s | %s | %s" % [str(item.get("display_name", item.get("model_id", "سيارة"))), str(item.get("plate", "")), str(item.get("id", ""))])
