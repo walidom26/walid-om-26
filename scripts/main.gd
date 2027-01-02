@@ -3087,14 +3087,30 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v22_job_state()
         "v22_start_job":
             _online_feedback("بدأت وردية العمل رقم " + str(payload.get("run_id", "")) + ". نفّذ مراحلها بالتتابع.")
+            var mission_vehicle_id := int(payload.get("mission_vehicle_id", 0))
+            if mission_vehicle_id > 0:
+                var mission_spawn_error: Error = ApiClient.spawn_owned_vehicle(mission_vehicle_id)
+                if mission_spawn_error != OK:
+                    _online_feedback("تم تسجيل الوردية، لكن تعذر استدعاء مركبة المهمة من الخادم. أعد المحاولة من لوحة الوظائف.")
             ApiClient.fetch_v22_job_state()
+        "v22_job_state":
+            var mission_vehicle_id := int(payload.get("mission_vehicle_id", 0))
+            var mission_vehicle_active := bool(payload.get("mission_vehicle_active", false))
+            if mission_vehicle_id > 0 and not mission_vehicle_active and active_server_vehicle_id != mission_vehicle_id:
+                var mission_spawn_error: Error = ApiClient.spawn_owned_vehicle(mission_vehicle_id)
+                if mission_spawn_error != OK:
+                    _online_feedback("مركبة الوردية محفوظة في المستودع؛ تعذر استدعاؤها حالياً.")
         "v22_job_progress":
             _online_feedback("تم اعتماد المرحلة: " + str(payload.get("stage_name", "")) + " (" + str(payload.get("completed_stages", 0)) + "/" + str(payload.get("required_stages", 0)) + ").")
             ApiClient.fetch_v22_job_state()
         "v22_job_complete":
+            if bool(payload.get("mission_vehicle_returned", false)):
+                _clear_job_mission_vehicle_after_server_return()
             _online_feedback("اكتملت الوردية! استلمت " + str(payload.get("reward", 0)) + " نقداً و " + str(payload.get("xp", 0)) + " خبرة.")
             ApiClient.fetch_v22_job_state()
         "v22_job_abandon":
+            if bool(payload.get("mission_vehicle_returned", false)):
+                _clear_job_mission_vehicle_after_server_return()
             _online_feedback("تم إلغاء الوردية دون مكافأة.")
             ApiClient.fetch_v22_job_state()
         "faction_apply": _online_feedback("تم إرسال طلب الانضمام للفصيل للإدارة.")
@@ -6162,6 +6178,19 @@ func _clear_faction_vehicle_after_server_return() -> void:
                 player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
             player.visible = true
             player.set_physics_process(true)
+
+func _clear_job_mission_vehicle_after_server_return() -> void:
+    # The server deletes the temporary job vehicle in the same transaction as shift completion.
+    _clear_faction_vehicle_after_server_return()
+    active_server_vehicle_id = 0
+    active_vehicle_lease_token = ""
+    if is_instance_valid(vehicle):
+        vehicle.remove_from_group("local_player_vehicle")
+        vehicle.set("drive_enabled", false)
+        vehicle.set_physics_process(false)
+        vehicle.visible = false
+        vehicle.collision_layer = 0
+        vehicle.collision_mask = 0
 
 func _show_police_fleet(payload: Dictionary) -> void:
     var window := Window.new()
