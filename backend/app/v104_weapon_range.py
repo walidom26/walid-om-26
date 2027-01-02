@@ -17,6 +17,14 @@ PASS_HITS = 6
 PASS_SCORE = 30
 TARGET_ORDER_LENGTH = SHOT_COUNT
 ZONE_POINTS = {"center": 10, "inner": 5, "outer": 2, "miss": 0}
+TARGET_CENTERS = {
+    1: (908.0, 2.65, -1450.0),
+    2: (920.0, 2.65, -1450.0),
+    3: (932.0, 2.65, -1450.0),
+}
+TARGET_FRONT_Z_OFFSET = 0.09
+MAX_SHOT_ORIGIN_OFFSET = 2.5
+MAX_SHOT_RAY_LENGTH = 115.0
 
 
 def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
@@ -64,8 +72,8 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
 
     class RangeShotIn(RangeSessionIn):
         shot_index: int = Field(ge=0, lt=SHOT_COUNT)
-        target_index: int = Field(ge=0, le=3)
-        zone: str = Field(pattern=r"^(center|inner|outer|miss)$")
+        ray_origin: tuple[float, float, float]
+        ray_direction: tuple[float, float, float]
 
     def latest_session(db, account):
         return db.execute(text("""
@@ -123,11 +131,11 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
             raise HTTPException(409, "موقع اللاعب الحي غير متاح؛ تحرك قليلاً ثم أعد المحاولة")
         try:
             age = time.monotonic() - float(last_pose[3])
-            x = float(state.get("x", 0.0))
-            z = float(state.get("z", 0.0))
-        except (TypeError, ValueError, OverflowError):
+            # Use the last pose accepted by the live-world server, not a client shot origin.
+            x, y, z = (float(last_pose[index]) for index in range(3))
+        except (TypeError, ValueError, OverflowError, IndexError):
             raise HTTPException(409, "تعذر التحقق من موقع اللاعب الحي")
-        if age < 0.0 or age > 8.0 or not math.isfinite(x) or not math.isfinite(z):
+        if age < 0.0 or age > 8.0 or not all(math.isfinite(value) for value in (x, y, z)):
             raise HTTPException(409, "موقع اللاعب غير محدث؛ تحرك قليلاً ثم أعد المحاولة")
         distance = math.hypot(x - RANGE_CENTER["x"], z - RANGE_CENTER["z"])
         if distance > max_distance:
@@ -137,7 +145,43 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
                 "required_radius_m": max_distance,
                 "range_position": {"x": RANGE_CENTER["x"], "z": RANGE_CENTER["z"]},
             })
-        return (x, z)
+        return (x, y, z)
+
+    def score_server_ray(player_position, ray_origin, ray_direction, target_index):
+        """Compute a score from a ray bound to the accepted player pose."""
+        try:
+            origin = tuple(float(value) for value in ray_origin)
+            direction = tuple(float(value) for value in ray_direction)
+        except (TypeError, ValueError, OverflowError):
+            raise HTTPException(422, "بيانات التصويب غير صالحة")
+        if len(origin) != 3 or len(direction) != 3 or not all(
+                math.isfinite(value) for value in origin + direction):
+            raise HTTPException(422, "بيانات التصويب غير صالحة")
+        px, py, pz = player_position
+        if (math.hypot(origin[0] - px, origin[2] - pz) > MAX_SHOT_ORIGIN_OFFSET
+                or origin[1] < py + 0.55 or origin[1] > py + 2.8):
+            raise HTTPException(403, "مصدر التصويب لا يطابق موقع اللاعب الحي")
+        length = math.sqrt(sum(value * value for value in direction))
+        if length < 0.95 or length > 1.05:
+            raise HTTPException(422, "اتجاه التصويب غير صالح")
+        dx, dy, dz = (value / length for value in direction)
+        if abs(dz) < 1e-5:
+            return "miss"
+        center_x, center_y, center_z = TARGET_CENTERS[int(target_index)]
+        plane_z = center_z + TARGET_FRONT_Z_OFFSET
+        distance = (plane_z - origin[2]) / dz
+        if distance <= 0.0 or distance > MAX_SHOT_RAY_LENGTH:
+            return "miss"
+        impact_x = origin[0] + dx * distance
+        impact_y = origin[1] + dy * distance
+        radius = math.hypot(impact_x - center_x, impact_y - center_y)
+        if radius <= 0.13:
+            return "center"
+        if radius <= 0.53:
+            return "inner"
+        if radius <= 0.78:
+            return "outer"
+        return "miss"
 
     @app.get("/rp/weapon-range/state")
     def weapon_range_state(account=Depends(current_account), db=Depends(db_dep)):
@@ -233,7 +277,7 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
     @app.post("/rp/weapon-range/shot")
     def weapon_range_shot(data: RangeShotIn, account=Depends(current_account), db=Depends(serialized_write_db_dep)):
         now = int(time.time())
-        player = require_range_presence(db, account, max_distance=105.0)
+        player = require_range_presence(db, account, max_distance=38.0)
         row = db.execute(text("""
             SELECT * FROM v104_weapon_range_sessions
             WHERE id=:id AND account_id=:account AND server_id=:server
@@ -260,10 +304,11 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
             })
         order = json.loads(str(row["target_order"]))
         expected_target = int(order[stage])
-        # Client reports only a local target-hit classification; the server owns the
-        # sequence, timing, score table, attempt limit and final permit decision.
-        valid_hit = data.target_index == expected_target and data.zone in ("center", "inner", "outer")
-        points = ZONE_POINTS[data.zone] if valid_hit else 0
+        # The client sends a camera ray only. The server binds its origin to the accepted
+        # live pose and calculates the target intersection, accuracy zone and score.
+        zone = score_server_ray(player, data.ray_origin, data.ray_direction, expected_target)
+        valid_hit = zone != "miss"
+        points = ZONE_POINTS[zone]
         new_hits = int(row["hits"]) + (1 if valid_hit else 0)
         new_misses = int(row["misses"]) + (0 if valid_hit else 1)
         new_score = int(row["score"]) + points
@@ -339,7 +384,7 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
         updated = db.execute(text("SELECT * FROM v104_weapon_range_sessions WHERE id=:id"),
                              {"id": data.session_id}).mappings().first()
         return {"success": True, "completed": False, **session_payload(updated),
-                "last_target_index": expected_target, "last_points": points}
+                "last_target_index": expected_target, "last_zone": zone, "last_points": points}
 
     @app.post("/rp/weapon-range/cancel")
     def weapon_range_cancel(data: RangeSessionIn, account=Depends(current_account), db=Depends(serialized_write_db_dep)):
