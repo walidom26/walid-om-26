@@ -17,9 +17,14 @@ def function(name):
 
 def test_finance_is_server_scoped_and_starts_with_no_free_faction_balance():
     assert 'Column("server_id", String(40), nullable=False)' in TEXT
-    assert 'balance=0, updated_at=now' in TEXT
+    assert 'Column("balance", Integer, nullable=False, default=0)' in TEXT
     assert 'UniqueConstraint("server_id", "faction_id"' in TEXT
     assert 'CORE_FACTIONS = {"police", "army", "republican_guard", "ems"}' in TEXT
+    helper = TEXT[TEXT.index("def get_treasury("):TEXT.index("def add_ledger(")]
+    assert "ON CONFLICT(server_id,faction_id) DO NOTHING" in helper
+    assert "VALUES(:server,:faction,0,:now)" in helper
+    assert '"server": account.server_id' in helper
+    assert '"faction": faction_id' in helper
 
 
 def test_procurement_requires_duty_and_idempotency_key():
@@ -302,11 +307,18 @@ def test_official_faction_payroll_is_debited_from_the_same_server_treasury():
 
 def test_payroll_treasury_debit_and_player_credit_share_one_commit():
     payroll = MAIN[MAIN.index('def faction_salary('):MAIN.index('\n@app.patch("/admin/factions/rank")')]
-    assert "db.commit()" in payroll
-    assert 'profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())' in payroll
-    assert 'WalletTransaction(account_id=account.id,amount=amount,kind="faction_salary"' in payroll
-    assert "db.rollback()" in payroll
+    assert "Depends(serialized_write_db_dep)" in payroll
+    assert "FactionMembership.account_id==account.id).with_for_update()" in payroll
+    assert "v99_charge_faction_payroll" in payroll
     assert "faction-salary:{account.server_id}:{account.id}:{int(row.last_salary)}" in payroll
+    paid_block = payroll[payroll.index("xp_amount=int(table[\"xp\"][rank_index])"):payroll.rindex("db.commit()")]
+    assert 'profile=db.scalar(select(Profile).where(Profile.account_id==account.id))' in paid_block
+    assert 'profile.cash=int(profile.cash)+amount' in paid_block
+    assert 'WalletTransaction(account_id=account.id,amount=amount,kind="faction_salary"' in paid_block
+    assert "progress.xp=int(progress.xp)+xp_amount" in paid_block
+    # Treasury debit, player wallet, XP and the salary cooldown all commit together.
+    assert payroll.rindex("db.commit()") > payroll.index("charge_payroll(db,account")
+    assert "db.rollback()" in payroll
 
 
 def test_payroll_cannot_be_paid_if_treasury_service_is_missing():
@@ -380,6 +392,7 @@ def test_concurrent_duplicate_admin_funding_rolls_back_and_returns_conflict():
     source = TEXT[TEXT.index("def v99_treasury_fund("):TEXT.index("\n    def business_models")]
     assert "from sqlalchemy.exc import IntegrityError" in TEXT
     assert "except IntegrityError:" in source
-    assert "db.rollback()" in source
-    assert 'HTTPException(409, "مرجع التمويل مستخدم مسبقاً")' in source
-    assert source.index("db.rollback()") < source.index('HTTPException(409, "مرجع التمويل مستخدم مسبقاً")')
+    handler = source[source.index("except IntegrityError:"):]
+    assert "db.rollback()" in handler
+    assert 'HTTPException(409, "مرجع التمويل مستخدم مسبقاً")' in handler
+    assert handler.index("db.rollback()") < handler.index('HTTPException(409, "مرجع التمويل مستخدم مسبقاً")')
