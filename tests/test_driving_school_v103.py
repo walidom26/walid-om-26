@@ -26,6 +26,9 @@ assert "DRIVING_ROUTE = [" in school
 assert "vehicle.world_x" in school and "vehicle.world_z" in school
 assert 'float(vehicle.world_x)' in school and 'float(vehicle.world_z)' in school
 assert 'float(checkpoint["max_speed"])' in school
+assert "vehicle_state_age = now - int(vehicle.last_state_at or 0)" in school
+assert "vehicle_state_age > 10" in school
+assert "حالة سيارة التدريب قديمة" in school
 assert "min_seconds" in school
 assert "license_type='car'" in school
 assert "'bus_driver', 'trucker'" in school or '("bus_driver", "trucker")' in school
