@@ -101,8 +101,9 @@ static func _collision_box(parent: Node, name: String, local_position: Vector3,
     body.name = name
     body.position = local_position
     body.collision_layer = 1
-    body.collision_mask = 0
+    body.collision_mask = 1
     var shape := CollisionShape3D.new()
+    shape.name = "CollisionShape3D"
     var box := BoxShape3D.new()
     box.size = size
     shape.shape = box
