@@ -163,13 +163,13 @@ def register_v103(
             "next_checkpoint": next_checkpoint,
         }
 
-    def active_license(db, account_id, now):
+    def active_license(db, account_id, server_id, now):
         return db.execute(text("""
             SELECT id, expires_at FROM v28_license_applications
-            WHERE account_id=:account AND license_type='car'
+            WHERE account_id=:account AND server_id=:server AND license_type='car'
               AND status='active' AND expires_at>:now
             ORDER BY id DESC LIMIT 1
-        """), {"account": account_id, "now": now}).mappings().first()
+        """), {"account": account_id, "server": server_id, "now": now}).mappings().first()
 
     def store_training_vehicle(db, vehicle_id, account_id):
         vehicle = db.scalar(select(OwnedVehicle).where(
@@ -206,9 +206,9 @@ def register_v103(
             row = latest_session(db, account)
         license_row = db.execute(text("""
             SELECT id, status, expires_at FROM v28_license_applications
-            WHERE account_id=:account AND license_type='car'
+            WHERE account_id=:account AND server_id=:server AND license_type='car'
             ORDER BY id DESC LIMIT 1
-        """), {"account": account.id}).mappings().first()
+        """), {"account": account.id, "server": account.server_id}).mappings().first()
         return {
             "success": True,
             "license": None if not license_row else {
@@ -233,13 +233,13 @@ def register_v103(
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         if not profile:
             raise HTTPException(404, "Citizen profile not found")
-        if active_license(db, account.id, now):
+        if active_license(db, account.id, account.server_id, now):
             raise HTTPException(409, "Your car driving licence is already active")
         latest = db.execute(text("""
             SELECT * FROM v28_license_applications
-            WHERE account_id=:account AND license_type='car'
+            WHERE account_id=:account AND server_id=:server AND license_type='car'
             ORDER BY id DESC LIMIT 1
-        """), {"account": account.id}).mappings().first()
+        """), {"account": account.id, "server": account.server_id}).mappings().first()
         if latest and latest["status"] in ("applied", "written_passed"):
             return {"success": True, "application_id": int(latest["id"]),
                     "status": str(latest["status"]), "fee": 0, "already_enrolled": True}
@@ -248,9 +248,9 @@ def register_v103(
             raise HTTPException(400, "Insufficient bank balance for driving school enrollment")
         profile.bank -= fee
         application = db.execute(text("""
-            INSERT INTO v28_license_applications(account_id,license_type,status,applied_at)
-            VALUES(:account,'car','applied',:now) RETURNING id
-        """), {"account": account.id, "now": now}).first()
+            INSERT INTO v28_license_applications(account_id,server_id,license_type,status,applied_at)
+            VALUES(:account,:server,'car','applied',:now) RETURNING id
+        """), {"account": account.id, "server": account.server_id, "now": now}).first()
         db.add(WalletTransaction(
             account_id=account.id, amount=-fee, kind="license_fee",
             reason="driving_school:car_practical_course",
@@ -269,7 +269,7 @@ def register_v103(
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         if not profile:
             raise HTTPException(404, "Citizen profile not found")
-        if active_license(db, account.id, now):
+        if active_license(db, account.id, account.server_id, now):
             raise HTTPException(409, "Your car driving licence is already active")
         current = latest_session(db, account)
         if current and current["status"] == "active" and int(current["expires_at"]) > now:
@@ -286,10 +286,10 @@ def register_v103(
             })
         application = db.execute(text("""
             SELECT * FROM v28_license_applications
-            WHERE account_id=:account AND license_type='car'
+            WHERE account_id=:account AND server_id=:server AND license_type='car'
               AND status IN ('applied','written_passed')
             ORDER BY id DESC LIMIT 1
-        """), {"account": account.id}).mappings().first()
+        """), {"account": account.id, "server": account.server_id}).mappings().first()
         if not application:
             raise HTTPException(409, "Enroll in the driving school before starting the practical course")
         vehicle = db.scalars(select(OwnedVehicle).where(
@@ -413,8 +413,8 @@ def register_v103(
                 SET status='active',exam_score=0,exam_attempts=0,
                     examiner_id=NULL,decision_reason='V103 practical driving course completed; written exam not required',
                     decided_at=:now,expires_at=:expires
-                WHERE id=:application AND account_id=:account AND license_type='car'
-            """), {"now": now, "expires": expires, "application": int(session["application_id"]), "account": account.id})
+                WHERE id=:application AND account_id=:account AND server_id=:server AND license_type='car'
+            """), {"now": now, "expires": expires, "application": int(session["application_id"]), "account": account.id, "server": account.server_id})
             db.execute(text("""
                 UPDATE v103_driving_school_sessions
                 SET status='completed',completed_at=:now,updated_at=:now WHERE id=:id
