@@ -39,8 +39,16 @@ def test_showrooms_keep_public_categories_separate():
     expected_public = {
         vehicle_id
         for vehicle_id, vehicle in VEHICLE_CATALOG.items()
-        if vehicle.get("price", 0) > 0 and not vehicle.get("faction")
+        if vehicle.get("price", 0) > 0
+        and not vehicle.get("faction")
+        and vehicle_id not in {"city_bus", "cargo_truck"}
+        and vehicle.get("category") not in {"bus", "truck"}
     }
+    catalog_response = client.get("/vehicles/catalog")
+    assert catalog_response.status_code == 200, catalog_response.text
+    catalog = {item["id"]: item for item in catalog_response.json()}
+    for heavy_id in ("city_bus", "cargo_truck"):
+        assert catalog[heavy_id]["available_to_players"] is False
     actual_ids = [vehicle_id for group in actual.values() for vehicle_id in group]
 
     assert set(actual_ids) == expected_public
