@@ -265,7 +265,7 @@ def test_mission_level_up_pays_unique_cash_gift_and_tracks_new_level():
     assert any(item["level"] == 2 for item in dashboard.json()["level_rewards"])
 
 
-def test_vehicle_spawn_is_denied_without_permanent_driving_licence():
+def test_personal_car_can_be_spawned_and_driven_without_a_driving_licence():
     account_id, headers = player("Unlicensed", level=7)
     with SessionLocal() as db:
         vehicle = OwnedVehicle(
@@ -276,9 +276,22 @@ def test_vehicle_spawn_is_denied_without_permanent_driving_licence():
         db.add(vehicle)
         db.commit()
         vehicle_id = int(vehicle.id)
+        assert db.scalar(select(CivicLicense.id).where(
+            CivicLicense.account_id == account_id, CivicLicense.license_type == "driving"
+        )) is None
 
-    denied = client.post(f"/vehicles/{vehicle_id}/spawn", headers=headers, json={})
-    assert denied.status_code == 403, denied.text
+    spawned = client.post(f"/vehicles/{vehicle_id}/spawn", headers=headers, json={})
+    assert spawned.status_code == 200, spawned.text
+    lease = spawned.json()["lease_token"]
+    position = spawned.json()["vehicle"]["position"]
+    assert len(lease) == 48
+
+    moved = client.post(f"/vehicles/{vehicle_id}/state", headers=headers, json={
+        "lease_token": lease, "x": position["x"] + 1.0, "y": position["y"],
+        "z": position["z"], "heading": 0.0, "speed": 0.0,
+    })
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["odometer"] >= 1.0
 
 
 def test_faction_armory_refuses_weapon_collection_without_weapon_permit():
