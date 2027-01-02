@@ -61,6 +61,9 @@ assert "رخصة سياقة سيارة سارية مطلوبة للسيارات 
 assert '"motorcycle_license_required": False' in school
 assert '"car_license_required": True' in school
 assert '"car_driving_course_optional": False' in school
+assert "measured_speed=distance/float(elapsed)" in backend_main
+assert "authoritative_speed=max(float(data.speed),measured_speed)" in backend_main
+assert "Measured vehicle speed exceeds the server vehicle limit" in backend_main
 assert 'استلام الحافلة أو الشاحنة مسموح من مستودع الوظيفة فقط' in spawn
 assert "depot_distance > 45.0" in spawn
 
