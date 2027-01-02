@@ -6472,6 +6472,9 @@ def v22_start_job(account:Account=Depends(current_account),db:Session=Depends(se
     mission_model = V22_MISSION_JOB_VEHICLES.get(jid)
     mission_spawn_position = None
     if mission_model:
+        # Heavy passenger and freight vehicles are professional assets: require
+        # the existing server-issued driving licence before opening a shift.
+        _v100_civic["require_license"](db, account.id, "driving")
         mission_spawn_position = _v22_current_world_position(account.id)
         if mission_spawn_position is None:
             raise HTTPException(409, "اتصل بعالم المدينة أولاً قبل استلام مركبة المهمة.")
