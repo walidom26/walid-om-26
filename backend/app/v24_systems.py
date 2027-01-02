@@ -151,7 +151,7 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     class ReportIn(BaseModel): target_id:Optional[int]=Field(default=None,gt=0); crime_id:Optional[int]=Field(default=None,gt=0); description:str=Field(min_length=5,max_length=1000)
     class OffenseIn(BaseModel): target_id:int=Field(gt=0); category:str=Field(min_length=2,max_length=32); description:str=Field(min_length=5,max_length=500); fine:int=Field(default=0,ge=0,le=1000000)
     class ConfiscateIn(BaseModel): target_id:int=Field(gt=0); item_id:str=Field(min_length=2,max_length=48); quantity:int=Field(gt=0,le=1000); reason:str=Field(min_length=5,max_length=240)
-    class LoadoutIn(BaseModel): weapon_id:str=Field(pattern="^(sidearm|smg|nonlethal|m4|akm)$"); ammo:int=Field(default=12,ge=0,le=30); reserve_ammo:int=Field(default=48,ge=0,le=120)
+    class LoadoutIn(BaseModel): weapon_id:str=Field(pattern="^(sidearm|smg|nonlethal|m4|akm)$"); ammo:Optional[int]=Field(default=None,ge=0,le=30); reserve_ammo:Optional[int]=Field(default=None,ge=0,le=120)
     class AimIn(BaseModel): target_id:int=Field(gt=0); action:str=Field(pattern="^(aim|fire)$")
     class DamageIn(BaseModel): target_id:int=Field(gt=0); amount:int=Field(gt=0,le=200); weapon_id:str=Field(default="sidearm",pattern="^(sidearm|smg|nonlethal|m4|akm)$")
     class ReviveIn(BaseModel): target_id:int=Field(gt=0)
@@ -229,7 +229,8 @@ def register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction,
     def loadout(data:LoadoutIn,account=Depends(current_account),db=Depends(write_db_dep)):
         authority = require_weapon_authority(db, account, data.weapon_id)
         magazine_capacity = WEAPON_CAPACITY[data.weapon_id]
-        if data.ammo > magazine_capacity or data.reserve_ammo > magazine_capacity * 4:
+        if ((data.ammo is not None and data.ammo > magazine_capacity) or
+                (data.reserve_ammo is not None and data.reserve_ammo > magazine_capacity * 4)):
             raise HTTPException(422, "كمية الذخيرة تتجاوز سعة مخزن السلاح")
         existing = one(db, "SELECT * FROM v24_loadouts WHERE account_id=:a", a=account.id)
         if existing:
