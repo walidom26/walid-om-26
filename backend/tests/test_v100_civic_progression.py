@@ -265,6 +265,48 @@ def test_mission_level_up_pays_unique_cash_gift_and_tracks_new_level():
     assert any(item["level"] == 2 for item in dashboard.json()["level_rewards"])
 
 
+def test_standard_motorcycle_can_be_ridden_without_car_driving_licence():
+    account_id, headers = player("NoLicenceMotorcycle", level=7)
+    with SessionLocal() as db:
+        motorcycle = OwnedVehicle(
+            owner_account_id=account_id, model_id="sport_motorcycle",
+            display_name="Wise Moto", plate=f"MC{account_id}",
+            color="#20252b", health=1000, fuel=100.0,
+            odometer=0.0, stored=True, locked=True,
+        )
+        db.add(motorcycle)
+        db.commit()
+        motorcycle_id = int(motorcycle.id)
+
+    spawned = client.post(
+        f"/vehicles/{motorcycle_id}/spawn", headers=headers, json={}
+    )
+    assert spawned.status_code == 200, spawned.text
+    payload = spawned.json()
+    assert payload["vehicle"]["model_id"] == "sport_motorcycle"
+    position = payload["vehicle"]["position"]
+    state = client.post(
+        f"/vehicles/{motorcycle_id}/state",
+        headers=headers,
+        json={
+            "lease_token": payload["lease_token"],
+            "x": position["x"],
+            "y": position["y"],
+            "z": position["z"],
+            "heading": position["heading"],
+            "speed": 0.0,
+        },
+    )
+    assert state.status_code == 200, state.text
+    with SessionLocal() as db:
+        assert db.scalar(
+            select(CivicLicense.id).where(
+                CivicLicense.account_id == account_id,
+                CivicLicense.license_type == "driving",
+            )
+        ) is None
+
+
 def test_vehicle_spawn_is_denied_without_permanent_driving_licence():
     account_id, headers = player("Unlicensed", level=7)
     with SessionLocal() as db:
