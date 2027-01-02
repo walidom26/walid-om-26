@@ -621,6 +621,8 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
                     _record("أكد الخادم تحميل المصاب وبدء النقل")
                     _notice("أكد الخادم بدء النقل. توجه إلى المستشفى لتسليم الحالة.")
                 "resolved":
+                    patient_hp = int(payload.get("patient_health",75))
+                    patient_condition = "تم تسليم المصاب إلى المستشفى واستعاد وعيه"
                     _finalize_mission_completion()
                     return
             _save_data(); _refresh()
