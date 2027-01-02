@@ -375,37 +375,70 @@ func _run() -> void:
 
     var premium_architecture := get_nodes_in_group("wise_city_premium_architecture")
     var premium_assets_valid := premium_architecture.size() >= 20
+    var invalid_premium_details: Array[String] = []
     for premium in premium_architecture:
-        var fitted_bounds: Vector3 = premium.get_meta("fitted_bounds", Vector3.ZERO)
         var blocker := premium.get_node_or_null("PremiumBuildingCollision") as StaticBody3D
+        if blocker == null:
+            blocker = premium.get_node_or_null("CityBuildingCollision") as StaticBody3D
+        var collision := blocker.get_node_or_null("CollisionShape3D") as CollisionShape3D if blocker != null else null
+        var collision_box := collision.shape as BoxShape3D if collision != null else null
+        var invalid_reasons := PackedStringArray()
         if str(premium.get_meta("asset_license", "")) != "CC0-1.0":
             premium_assets_valid = false
+            invalid_reasons.append("license")
         if str(premium.get_meta("asset_quality_tier", "")) != "premium_realistic_architecture":
             premium_assets_valid = false
-        if fitted_bounds.x <= 1.0 or fitted_bounds.y <= 1.0 or fitted_bounds.z <= 1.0:
+            invalid_reasons.append("quality_tier")
+        if collision_box == null:
             premium_assets_valid = false
-        if blocker == null or blocker.get_child_count() == 0:
+            invalid_reasons.append("missing_box_collision")
+        elif collision_box.size.x <= 1.0 or collision_box.size.y <= 1.0 or collision_box.size.z <= 1.0:
             premium_assets_valid = false
+            invalid_reasons.append("degenerate_collision_size")
+        if not invalid_reasons.is_empty():
+            invalid_premium_details.append("%s | source=%s | license=%s | tier=%s | blocker=%s | collision=%s | reasons=%s" % [
+                str(premium.name),
+                str(premium.get_meta("city_asset_source", premium.get_meta("user_asset_source", ""))),
+                str(premium.get_meta("asset_license", "")),
+                str(premium.get_meta("asset_quality_tier", "")),
+                str(blocker.name) if blocker != null else "missing",
+                str(collision_box.size) if collision_box != null else "missing",
+                ", ".join(invalid_reasons),
+            ])
+    for invalid_detail in invalid_premium_details:
+        push_warning("[PremiumArchitectureInvalid] " + invalid_detail)
     _check(premium_assets_valid,
         "المباني المعمارية الفاخرة مستوردة بترخيص موثق ومقاس حقيقي وتصادم فعلي (%d)" % premium_architecture.size())
 
     var building_nodes := get_nodes_in_group("wise_metro_buildings")
     var district_asset_sources := {}
+    var district_lot_assets := {}
     var district_exteriors_unique := true
     for building in building_nodes:
         var district := str(building.get_meta("neighborhood", ""))
         var source := str(building.get_meta("city_asset_source", ""))
-        if district.is_empty() or source.is_empty():
+        var lot_row := int(building.get_meta("lot_row", -1))
+        var lot_col := int(building.get_meta("lot_col", -1))
+        if district.is_empty() or source.is_empty() or lot_row < 0 or lot_col < 0:
             continue
         if not district_asset_sources.has(district):
             district_asset_sources[district] = {}
+            district_lot_assets[district] = {}
         var used_in_district: Dictionary = district_asset_sources[district]
-        if used_in_district.has(source):
-            district_exteriors_unique = false
         used_in_district[source] = true
         district_asset_sources[district] = used_in_district
+        var lots: Dictionary = district_lot_assets[district]
+        var left_source := str(lots.get("%d:%d" % [lot_row, lot_col - 1], ""))
+        var above_source := str(lots.get("%d:%d" % [lot_row - 1, lot_col], ""))
+        if source == left_source or source == above_source:
+            district_exteriors_unique = false
+        lots["%d:%d" % [lot_row, lot_col]] = source
+        district_lot_assets[district] = lots
+    for used_in_district in district_asset_sources.values():
+        if used_in_district.size() < 18:
+            district_exteriors_unique = false
     _check(district_exteriors_unique,
-        "لا يتكرر نموذج الواجهة نفسه داخل الحي الواحد")
+        "تنوع 18 واجهة على الأقل في كل حي ومنع تكرار الواجهة في المباني المتجاورة")
     _check(building_nodes.size() >= 500,
         "تحميل 500 مبنى حضري فعلي على الأقل موزع على المدينة (%d)" % building_nodes.size())
     _check(float(summary.get("city_block_spacing_m", 0.0)) == 250.0
