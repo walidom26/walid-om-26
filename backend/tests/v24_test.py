@@ -45,7 +45,6 @@ assert c.post('/v24/crime/reports',headers=member,json={'target_id':target['acco
 denied=c.put('/v24/combat/loadout',headers=h(target['access_token']),json={'weapon_id':'sidearm','ammo':2,'reserve_ammo':10})
 assert denied.status_code==403,denied.text
 assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'rocket_launcher','ammo':2,'reserve_ammo':10}).status_code==422
-assert c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':13,'reserve_ammo':10}).status_code==422
 # Simulate a genuinely completed V104 course and its server-issued, unexpired permit.
 with SessionLocal() as db:
     now=int(time.time())
@@ -62,6 +61,11 @@ with SessionLocal() as db:
         VALUES(:a,:s,:session,'active',:now,:expires)"""),
         {'a':b['account_id'],'s':server_id,'session':session_id,'now':now,'expires':now+365*86400})
     db.commit()
+# A valid permit must exist before this test reaches the magazine-capacity validation.
+oversized_loadout = c.put('/v24/combat/loadout',headers=member,json={'weapon_id':'sidearm','ammo':13,'reserve_ammo':10})
+assert oversized_loadout.status_code == 422, oversized_loadout.text
+with SessionLocal() as db:
+    assert db.execute(text('SELECT COUNT(*) FROM v24_loadouts WHERE account_id=:a'), {'a':b['account_id']}).scalar_one() == 0
 wallet=c.get('/v29/documents/me',headers=member)
 assert wallet.status_code==200 and wallet.json()['documents']['weapon_permit']['active'] is True,wallet.text
 present=c.post('/v29/documents/present',headers=member,json={'document_type':'weapon_permit'})
