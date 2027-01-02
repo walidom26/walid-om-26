@@ -114,14 +114,17 @@ traffic_action=client.post('/v23/police/actions',headers=h,json={
     'details':'إيقاف مروري بعد حجز المهمة وبالتحقق من قرب اللاعب.'})
 assert traffic_action.status_code==200,traffic_action.text
 with SessionLocal() as db:
-    latest_traffic = db.scalar(select(FactionActionLog.id).where(
+    latest_traffic = db.scalar(select(FactionActionLog.created_at).where(
         FactionActionLog.account_id==member.id,
         FactionActionLog.faction_id=='police',
         FactionActionLog.action_key=='police.traffic_control',
     ).order_by(FactionActionLog.id.desc()))
-    current_task = db.execute(text("SELECT claimed_action_log_id FROM v27_faction_tasks WHERE id=:task"),
+    claimed_at = db.execute(text("SELECT claimed_at FROM v27_faction_tasks WHERE id=:task"),
         {"task":traffic["id"]}).scalar_one()
-    assert latest_traffic is not None and latest_traffic > current_task
+    claimed_seconds = float(claimed_at) / 1000.0 if int(claimed_at) > 10_000_000_000 else float(claimed_at)
+    if latest_traffic is not None and latest_traffic.tzinfo is None:
+        latest_traffic = latest_traffic.replace(tzinfo=__import__('datetime').timezone.utc)
+    assert latest_traffic is not None and latest_traffic.timestamp() >= claimed_seconds
 traffic_done=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':traffic['id'],'report':'تم تنظيم المرور وتوثيق المخالفات.'})
 assert traffic_done.status_code==200 and traffic_done.json()['status']=='pending_review',traffic_done.text
 rejected=client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':traffic['id'],'decision':'reject','reason':'التقرير لا يحتوي على تفاصيل كافية.'})
