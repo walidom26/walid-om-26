@@ -1,5 +1,6 @@
 import os
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 _tmp = tempfile.TemporaryDirectory()
@@ -44,15 +45,18 @@ assert client.post("/v27/factions/tasks/claim", headers=police_headers, json={"t
 patrol_action = client.post("/v23/police/actions", headers=police_headers, json={"action": "report", "details": "بلاغ ميداني موثق بعد استلام مهمة الدورية."})
 assert patrol_action.status_code == 200, patrol_action.text
 with SessionLocal() as db:
-    latest_report = db.scalar(select(FactionActionLog.id).where(
+    latest_report_at = db.scalar(select(FactionActionLog.created_at).where(
         FactionActionLog.account_id == police_id,
         FactionActionLog.faction_id == "police",
         FactionActionLog.action_key == "police.report",
     ).order_by(FactionActionLog.id.desc()))
-    claim_cursor = db.execute(text(
-        "SELECT claimed_action_log_id FROM v27_faction_tasks WHERE id=:task"
+    claimed_at = db.execute(text(
+        "SELECT claimed_at FROM v27_faction_tasks WHERE id=:task"
     ), {"task": patrol["id"]}).scalar_one()
-    assert latest_report is not None and latest_report > claim_cursor, (latest_report, claim_cursor)
+    claimed_seconds = float(claimed_at) / 1000.0 if int(claimed_at) > 10_000_000_000 else float(claimed_at)
+    if latest_report_at is not None and latest_report_at.tzinfo is None:
+        latest_report_at = latest_report_at.replace(tzinfo=timezone.utc)
+    assert latest_report_at is not None and latest_report_at >= datetime.fromtimestamp(claimed_seconds, timezone.utc), (latest_report_at, claimed_at)
 completed = client.post("/v27/factions/tasks/complete", headers=police_headers, json={"task_id": patrol["id"], "report": "تمت الدورية وتوثيق الملاحظات."})
 assert completed.status_code == 200 and completed.json()["status"] == "pending_review", completed.text
 assert completed.json()["service_points_awarded"] == 0, completed.json()
