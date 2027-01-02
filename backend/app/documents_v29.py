@@ -273,7 +273,15 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
         profile = _profile(db, account_id)
         member = _member(db, account_id)
         now = int(time.time())
-        licenses = db.query(PlayerLicense).filter(PlayerLicense.account_id == account_id).order_by(PlayerLicense.created_at.desc()).all()
+        # PlayerLicense predates per-server character licences. Keep only
+        # non-weapon legacy records on the original main server; the active
+        # weapon permit and all newer licences come from server-scoped tables.
+        licenses = []
+        if str(server_id or "") == "main":
+            licenses = db.query(PlayerLicense).filter(
+                PlayerLicense.account_id == account_id,
+                PlayerLicense.license_type != "weapon",
+            ).order_by(PlayerLicense.created_at.desc()).all()
         license_records = [{"id": x.id, "type": x.license_type, "status": x.status,
                             "issued_at": int(x.created_at.timestamp()) if x.created_at else 0,
                             "expires_at": 0} for x in licenses]
