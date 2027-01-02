@@ -30,10 +30,18 @@ with SessionLocal() as db:
             issued_at=int(time.time()), training_session_id=0))
     db.commit()
 
-# Catalog contains materially different categories, while official fleet models cannot be bought by civilians.
+# Catalog exposes mission transport but blocks citizen purchases and showroom inventory.
 catalog = client.get('/vehicles/catalog')
 assert catalog.status_code == 200 and len(catalog.json()) >= 20
 assert {"economy_hatch","sport_coupe","luxury_sedan","offroad_4x4","sport_motorcycle","city_bus","cargo_truck"}.issubset({v["id"] for v in catalog.json()})
+mission_only = {v["id"]: v for v in catalog.json() if v["id"] in {"city_bus", "cargo_truck"}}
+assert set(mission_only) == {"city_bus", "cargo_truck"}
+assert all(v["price"] == 0 and v["available_to_players"] is False and v["access_mode"] == "mission_only" for v in mission_only.values())
+showrooms = client.get("/vehicles/showrooms")
+assert showrooms.status_code == 200
+assert all(v["id"] not in {"city_bus", "cargo_truck"} for group in showrooms.json() for v in group["vehicles"])
+assert client.post("/vehicles/buy",headers=headers(seller_token),json={"item_id":"city_bus"}).status_code == 403
+assert client.post("/vehicles/buy",headers=headers(seller_token),json={"item_id":"cargo_truck"}).status_code == 403
 assert client.post('/vehicles/buy',headers=headers(seller_token),json={"item_id":"police_sedan"}).status_code == 403
 bought=client.post('/vehicles/buy',headers=headers(seller_token),json={"item_id":"compact_sedan"})
 assert bought.status_code==200,bought.text
