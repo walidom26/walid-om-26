@@ -32,7 +32,11 @@ def _upgrade_license_server_scope(engine):
                     AND accounts.server_id <> 'main'
               )
         """))
-        if engine.dialect.name == "postgresql":
+        server_column = next(
+            column for column in inspect(engine).get_columns("v28_license_applications")
+            if column["name"] == "server_id"
+        )
+        if engine.dialect.name == "postgresql" and getattr(server_column["type"], "length", None) != 40:
             conn.execute(text(
                 "ALTER TABLE v28_license_applications "
                 "ALTER COLUMN server_id TYPE VARCHAR(40)"
