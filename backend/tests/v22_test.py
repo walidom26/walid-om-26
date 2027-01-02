@@ -3,7 +3,8 @@ fd, dbpath = tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL'] = 'sqlite:///' + dbpath
 os.environ['JWT_SECRET'] = 'test-secret-v22-only'
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal, Account, Profile, JobRun, OwnedVehicle, V22EconomyAudit, live_world
+from app.main import app, SessionLocal, Account, Profile, JobRun, OwnedVehicle, V22EconomyAudit, live_world, _v100_civic
+CivicLicense = _v100_civic["CivicLicense"]
 c=TestClient(app)
 def register(email,name):
  r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text
@@ -22,7 +23,9 @@ def set_live_pose(account_id, waypoint):
     live_world.last_pose[account_id] = (x, 0.0, z, time.monotonic(), 1)
 a,aid=register('v22a@example.com','V22Alpha'); b,bid=register('v22b@example.com','V22Bravo')
 with SessionLocal() as db:
-    db.query(Profile).filter(Profile.account_id==aid).update({Profile.bank:100000}); db.commit()
+    db.query(Profile).filter(Profile.account_id==aid).update({Profile.bank:100000})
+    db.add(CivicLicense(account_id=aid,license_type="driving",issued_at=int(time.time()),training_session_id=0))
+    db.commit()
 # Canonical money transfer: debit/credit/audit in same transaction; idem retry does not pay twice.
 before_a=c.get('/v22/economy/account',headers=h(a)).json(); before_b=c.get('/v22/economy/account',headers=h(b)).json()
 payload={'recipient_account_id':bid,'amount':1000,'from_pocket':'bank','to_pocket':'bank','memo':'اختبار تحويل','idempotency_key':'v22-transfer-test-0001'}
