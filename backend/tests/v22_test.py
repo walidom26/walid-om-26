@@ -106,13 +106,24 @@ unlicensed_token, unlicensed_id = register('v22-unlicensed-transport@example.com
 with SessionLocal() as db:
     db.query(Profile).filter(Profile.account_id==unlicensed_id).update({Profile.level:5})
     db.commit()
-assert c.post('/v22/jobs/accept', headers=h(unlicensed_token), json={'job_id':'bus_driver'}).status_code == 200
-set_live_pose(unlicensed_id, {"x": -82.0, "z": -18.0})
-denied_unlicensed_shift = c.post('/v22/jobs/start', headers=h(unlicensed_token))
-assert denied_unlicensed_shift.status_code == 403, denied_unlicensed_shift.text
-with SessionLocal() as db:
-    assert db.query(JobRun).filter(JobRun.account_id==unlicensed_id, JobRun.status=='active').count() == 0
-    assert db.query(OwnedVehicle).filter(OwnedVehicle.owner_account_id==unlicensed_id, OwnedVehicle.model_id=='city_bus').count() == 0
+for unlicensed_job, model_id, depot in [
+    ("bus_driver", "city_bus", {"x": -82.0, "z": -18.0}),
+    ("trucker", "cargo_truck", {"x": -4200.0, "z": 0.0}),
+]:
+    accepted_unlicensed_job = c.post(
+        '/v22/jobs/accept', headers=h(unlicensed_token), json={'job_id':unlicensed_job}
+    )
+    assert accepted_unlicensed_job.status_code == 200, accepted_unlicensed_job.text
+    set_live_pose(unlicensed_id, depot)
+    denied_unlicensed_shift = c.post('/v22/jobs/start', headers=h(unlicensed_token))
+    assert denied_unlicensed_shift.status_code == 403, denied_unlicensed_shift.text
+    with SessionLocal() as db:
+        assert db.query(JobRun).filter(
+            JobRun.account_id==unlicensed_id, JobRun.status=='active'
+        ).count() == 0
+        assert db.query(OwnedVehicle).filter(
+            OwnedVehicle.owner_account_id==unlicensed_id, OwnedVehicle.model_id==model_id
+        ).count() == 0
 live_binding = live_world.by_account.pop(unlicensed_id, None)
 if live_binding:
     room, _ws = live_binding
