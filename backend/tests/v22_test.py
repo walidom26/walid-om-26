@@ -125,6 +125,11 @@ for job_id, model_id, depot in [
     })
     assert first_stage.status_code == 200, first_stage.text
     assert c.post(f'/vehicles/{mission_id}/store', headers=h(a), json={"lease_token":mission_lease}).status_code == 403
+    assert c.post(f'/vehicles/{mission_id}/service', headers=h(a), json={"action":"repair"}).status_code == 403
+    assert c.patch(f'/vehicles/{mission_id}/lock', headers=h(a), json={"locked":True}).status_code == 403
+    assert c.patch(f'/vehicles/{mission_id}/customize', headers=h(a), json={"color":"#123456"}).status_code == 403
+    assert c.post(f'/vehicles/{mission_id}/upgrade', headers=h(a), json={"upgrade":"engine"}).status_code == 403
+    assert c.post(f'/vehicles/{mission_id}/insurance', headers=h(a), json={"action":"renew"}).status_code == 403
     assert c.post('/vehicles/buy', headers=h(a), json={"item_id":model_id}).status_code == 403
     abandoned = c.post(f'/v22/jobs/abandon/{run_id}', headers=h(a))
     assert abandoned.status_code == 200, abandoned.text
