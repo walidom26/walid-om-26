@@ -4540,7 +4540,6 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     mission_run = _v22_active_mission_run_for_vehicle(db, row, account.id) if is_mission_only_vehicle(row.model_id) else None
     if is_mission_only_vehicle(row.model_id) and mission_run is None:
         raise HTTPException(403, "هذه المركبة لا تُستخدم إلا أثناء وردية النقل المسجلة لصاحبها.")
-    require_vehicle_driving_license(db, account.id, row)
     is_owner = int(row.owner_account_id) == int(account.id)
     booking = None
     if not is_owner:
@@ -4549,6 +4548,8 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             raise HTTPException(404,"Vehicle owner-confirmed gang dispatch authorization not found")
         if not row.stored:
             raise HTTPException(409,"Vehicle is already outside its garage")
+    # Only disclose/validate the driving permit after ownership or delegated-lease authorization.
+    require_vehicle_driving_license(db, account.id, row)
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
     active_market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
@@ -4604,12 +4605,12 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     mission_run = _v22_active_mission_run_for_vehicle(db, row, account.id) if is_mission_only_vehicle(row.model_id) else None
     if is_mission_only_vehicle(row.model_id) and mission_run is None:
         raise HTTPException(403, "لا توجد وردية نقل نشطة تملك هذه المركبة.")
-    require_vehicle_driving_license(db, account.id, row)
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
+    require_vehicle_driving_license(db, account.id, row)
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog: raise HTTPException(400,"Unknown vehicle model")
     max_speed=float(catalog["max_speed"])*(1.0+0.06*row.engine_level+0.05*row.performance_level)
