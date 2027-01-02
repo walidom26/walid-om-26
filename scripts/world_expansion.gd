@@ -2289,27 +2289,30 @@ func fire_weapon_range_training_shot() -> Dictionary:
 	if not is_instance_valid(camera):
 		return {"ok": false, "reason": "كاميرا التصويب غير متاحة."}
 	var aim_point := get_viewport().get_visible_rect().size * 0.5
-	var ray_origin := camera.project_ray_origin(aim_point)
-	var ray_end := ray_origin + camera.project_ray_normal(aim_point) * 115.0
+	var camera_ray_origin := camera.project_ray_origin(aim_point)
+	var aim_direction := camera.project_ray_normal(aim_point)
+	# Bind server-scored rays to the live player eye, not the offset third-person camera.
+	var ray_origin := local_player.global_position + Vector3(0.0, 1.6, 0.0)
+	var ray_end := camera_ray_origin + aim_direction * 115.0
 	var query := PhysicsRayQueryParameters3D.create(ray_origin, ray_end, 4)
 	query.collide_with_areas = false
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	if hit.is_empty():
 		_weapon_range_misses += 1
 		return {"ok": true, "hit": false, "target_index": 0, "zone": "miss",
-			"ray_origin": ray_origin, "ray_direction": camera.project_ray_normal(aim_point),
+			"ray_origin": ray_origin, "ray_direction": aim_direction,
 			"hits": _weapon_range_hits, "misses": _weapon_range_misses, "score": _weapon_range_score}
 	var collider := hit.get("collider") as Node
 	if not is_instance_valid(collider) or not collider is StaticBody3D or not collider.is_in_group("weapon_range_training_target_hitbox"):
 		_weapon_range_misses += 1
 		return {"ok": true, "hit": false, "target_index": 0, "zone": "miss",
-			"ray_origin": ray_origin, "ray_direction": camera.project_ray_normal(aim_point),
+			"ray_origin": ray_origin, "ray_direction": aim_direction,
 			"hits": _weapon_range_hits, "misses": _weapon_range_misses, "score": _weapon_range_score}
 	var target_root := collider.get_parent() as Node3D
 	if not is_instance_valid(target_root) or not target_root.is_in_group("weapon_range_training_target"):
 		_weapon_range_misses += 1
 		return {"ok": true, "hit": false, "target_index": 0, "zone": "miss",
-			"ray_origin": ray_origin, "ray_direction": camera.project_ray_normal(aim_point),
+			"ray_origin": ray_origin, "ray_direction": aim_direction,
 			"hits": _weapon_range_hits, "misses": _weapon_range_misses, "score": _weapon_range_score}
 	var local_hit: Vector3 = target_root.to_local(hit.get("position", Vector3.ZERO))
 	var radius := Vector2(local_hit.x, local_hit.y).length()
@@ -2329,7 +2332,7 @@ func fire_weapon_range_training_shot() -> Dictionary:
 	feedback.tween_property(target_root, "scale", Vector3.ONE * 1.06, 0.08)
 	feedback.tween_property(target_root, "scale", Vector3.ONE, 0.12)
 	return {"ok": true, "hit": zone != "miss", "target_index": int(target_root.get_meta("target_index", 0)),
-		"zone": zone, "ray_origin": ray_origin, "ray_direction": camera.project_ray_normal(aim_point),
+		"zone": zone, "ray_origin": ray_origin, "ray_direction": aim_direction,
 		"hits": _weapon_range_hits, "misses": _weapon_range_misses,
 		"score": _weapon_range_score}
 
