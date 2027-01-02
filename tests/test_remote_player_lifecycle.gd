@@ -10,6 +10,11 @@ func _check(condition: bool, message: String) -> bool:
     return true
 
 func _run() -> void:
+    var diamond_script := load("res://scripts/systems/diamond_facility_world.gd") as Script
+    if not _check(diamond_script != null and diamond_script.can_instantiate(),
+        "diamond facility world and its dependent scripts must compile cleanly"):
+        quit(1)
+        return
     # Keep this test isolated: adding the main scene to the tree would build
     # the complete 76.5 km² world and is unrelated to remote-player lifecycle.
     var packed := load("res://scenes/main.tscn") as PackedScene
