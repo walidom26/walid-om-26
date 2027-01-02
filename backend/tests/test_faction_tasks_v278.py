@@ -1,11 +1,11 @@
-import os,tempfile
+import os,tempfile,time
 from pathlib import Path
 _tmp=tempfile.TemporaryDirectory()
 os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'tasks.db')
 os.environ['JWT_SECRET']='test-only-task-secret-000000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit,FactionActionLog
+from app.main import app,SessionLocal,Account,FactionMembership,FactionMemberUnit,FactionActionLog,live_world
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'task@test.invalid','password':'TaskPass!123','display_name':'TaskTester'})
 assert r.status_code==200,r.text
@@ -61,6 +61,37 @@ leader_board=client.get('/v27/factions/tasks',headers=rh)
 pending=next(t for t in leader_board.json()['tasks'] if t['id']==patrol['id'])
 assert pending['status']=='pending_review' and pending['review_available'] is True
 assert pending['review_report']=='تمت الدورية وتم تسجيل الملاحظات.' and pending['review_submitted_by'] is not None
+# A second game server owns independent task instances and cannot read or review main-server tasks.
+remote_reg=client.post('/auth/register',json={'email':'taskremote@test.invalid','password':'TaskRemotePass!123','display_name':'TaskRemote'})
+assert remote_reg.status_code==200,remote_reg.text
+remote_h={'Authorization':'Bearer '+remote_reg.json()['access_token']}
+with SessionLocal() as db:
+ remote_account=db.scalar(select(Account).where(Account.email=='taskremote@test.invalid'))
+ remote_account.server_id='server-2'
+ db.add(FactionMembership(account_id=remote_account.id,faction_id='police',rank=1,on_duty=True))
+ db.add(FactionMemberUnit(account_id=remote_account.id,unit_id='patrol'))
+ db.commit()
+remote_board=client.get('/v27/factions/tasks',headers=remote_h)
+assert remote_board.status_code==200,remote_board.text
+main_ids={item['id'] for item in leader_board.json()['tasks']}
+remote_ids={item['id'] for item in remote_board.json()['tasks']}
+assert main_ids.isdisjoint(remote_ids),(main_ids,remote_ids)
+assert client.post('/v27/factions/tasks/claim',headers=remote_h,json={'task_id':patrol['id']}).status_code==404
+
+remote_leader_reg=client.post('/auth/register',json={'email':'taskremoteleader@test.invalid','password':'TaskRemoteLeaderPass!123','display_name':'TaskRemoteLeader'})
+assert remote_leader_reg.status_code==200,remote_leader_reg.text
+remote_leader_h={'Authorization':'Bearer '+remote_leader_reg.json()['access_token']}
+with SessionLocal() as db:
+ remote_leader=db.scalar(select(Account).where(Account.email=='taskremoteleader@test.invalid'))
+ remote_leader.server_id='server-2'
+ db.add(FactionMembership(account_id=remote_leader.id,faction_id='police',rank=12,on_duty=True))
+ db.commit()
+remote_leader_board=client.get('/v27/factions/tasks',headers=remote_leader_h)
+assert remote_leader_board.status_code==200,remote_leader_board.text
+assert all(item['status']!='pending_review' for item in remote_leader_board.json()['tasks'])
+assert client.post('/v27/factions/tasks/review',headers=remote_leader_h,json={
+ 'task_id':patrol['id'],'decision':'approve','reason':'محاولة مراجعة مهمة في خادم آخر'
+}).status_code==404
 with SessionLocal() as db:
  leader=db.scalar(select(Account).where(Account.email=='taskleader@test.invalid'))
  membership=db.get(FactionMembership,leader.id)
@@ -95,10 +126,18 @@ assert traffic['available'] is True and traffic['sequence_required'] is True
 assert investigation['available'] is False and investigation['sequence_required'] is False
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':investigation['id']}).status_code==409
 assert client.post('/v27/factions/tasks/claim',headers=h,json={'task_id':traffic['id']}).status_code==200
+traffic_target_reg=client.post('/auth/register',json={'email':'traffictarget@test.invalid','password':'TrafficTargetPass!123','display_name':'TrafficTarget'})
+assert traffic_target_reg.status_code==200,traffic_target_reg.text
+traffic_target_id=traffic_target_reg.json()['account_id']
 with SessionLocal() as db:
  member=db.scalar(select(Account).where(Account.email=='task@test.invalid'))
- db.add(FactionActionLog(account_id=member.id,faction_id='police',action_key='police.checkpoint',details='نقطة تفتيش مرورية موثقة'))
- db.commit()
+ live_world.by_account[member.id]=('main',object())
+ live_world.by_account[traffic_target_id]=('main',object())
+ now=time.monotonic()
+ live_world.last_pose[member.id]=(0.0,0.0,0.0,now,1)
+ live_world.last_pose[traffic_target_id]=(2.0,0.0,0.0,now,1)
+traffic_action=client.post('/v23/police/actions',headers=h,json={'action':'traffic_control','target_account_id':traffic_target_id,'details':'إيقاف مروري موثق ضمن اختبار المهمة.'})
+assert traffic_action.status_code==200,traffic_action.text
 traffic_done=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':traffic['id'],'report':'تم تنظيم المرور وتوثيق المخالفات.'})
 assert traffic_done.status_code==200 and traffic_done.json()['status']=='pending_review',traffic_done.text
 rejected=client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':traffic['id'],'decision':'reject','reason':'التقرير لا يحتوي على تفاصيل كافية.'})

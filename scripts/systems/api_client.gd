@@ -925,6 +925,11 @@ func send_world_chat(channel: String, message: String, target_account_id: int = 
         payload["target_account_id"] = target_account_id
     return _world_socket.send_text(JSON.stringify(payload))
 
+func fetch_nearby_players(radius: float = 12.0) -> Error:
+    var safe_radius := clampf(radius, 1.0, 20.0)
+    return _send("nearby_players", "/rp/nearby-players?radius=" + str(safe_radius), HTTPClient.METHOD_GET, {}, true)
+
+
 func get_world_rtt_ms() -> float:
     return _world_rtt_ms
 

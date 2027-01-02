@@ -205,6 +205,7 @@ var challenge_status_label: Label
 var active_challenge_event_id := ""
 var pending_challenge_checkpoint := 0
 var pending_quick_action := ""
+var pending_faction_task_evidence: Dictionary = {}
 var pending_document_type := "identity"
 var active_dispatch_service := "police"
 var gang_threat_overlay: CanvasLayer
@@ -339,6 +340,8 @@ func _ready() -> void:
     if not ApiClient.world_chat_received.is_connected(_on_world_chat_bubble_received):
         ApiClient.world_chat_received.connect(_on_world_chat_bubble_received)
     ApiClient.admin_notification.connect(_on_admin_notification)
+    if not ApiClient.faction_payroll_received.is_connected(_on_faction_payroll_received):
+        ApiClient.faction_payroll_received.connect(_on_faction_payroll_received)
     if not ApiClient.custody_notice.is_connected(_on_custody_notice):
         ApiClient.custody_notice.connect(_on_custody_notice)
     player_experience_ui = PLAYER_EXPERIENCE_UI.new()
@@ -2697,6 +2700,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
     if not success:
         if operation == "nearby_players":
             pending_quick_action = ""
+            pending_faction_task_evidence.clear()
             _set_status("تعذر تحميل اللاعبين القريبين: " + str(payload.get("detail", payload)))
             return
         if operation == "v73_gang_hq_enter":
@@ -2746,7 +2750,10 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         return
     match operation:
         "nearby_players":
-            _show_nearby_quick_action_picker(payload)
+            if pending_faction_task_evidence.is_empty():
+                _show_nearby_quick_action_picker(payload)
+            else:
+                _show_nearby_faction_task_evidence_picker(payload)
         "rp_documents_request":
             _online_feedback("تم إرسال طلب الوثيقة المحددة؛ لا تُعرض بيانات اللاعب إلا بعد موافقته.")
         "rp_documents_pending":
@@ -3127,6 +3134,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             ApiClient.fetch_v23_armory()
         "v23_faction_records": _show_army_records(payload)
         "v41_faction_service_points_ledger": _show_army_service_points(payload)
+        "v41_faction_members": _show_faction_roster(payload)
+        "v41_faction_progression": _show_faction_progression(payload)
         "v23_police_equipment_catalog": _show_police_equipment(payload)
         "v23_police_equipment_purchase":
             _online_feedback("تم شراء العنصر بنقاط الشرطة. الرصيد المتبقي: " + str(payload.get("points", 0)))
@@ -3935,6 +3944,9 @@ func _action(action: String, pressed: bool) -> void:
                 var viewport_size := get_viewport().get_visible_rect().size
                 social_action_menu.position = Vector2(maxf(8.0, viewport_size.x - 220.0), maxf(8.0, viewport_size.y - 440.0))
                 social_action_menu.popup()
+
+func _on_faction_payroll_received(amount: int, xp_amount: int) -> void:
+    _set_status("تم إيداع راتب الفصيل: %d$ وإضافة %d XP إلى حسابك." % [amount, xp_amount])
 
 func _on_world_voice_state_changed(state: String, _message: String) -> void:
     _set_voice_indicator(player, state == "talking")
@@ -5711,99 +5723,233 @@ func _show_faction_leave_requests(payload: Dictionary) -> void:
 func _show_police_task_board(payload: Dictionary) -> void:
     var window := Window.new()
     var faction_names := {"police":"الشرطة","army":"الجيش","republican_guard":"الحرس الجمهوري","ems":"الإسعاف"}
-    window.title = "مهام " + str(faction_names.get(str(payload.get("faction_id", "")), "الفصيل")) + " المحفوظة على الخادم"
-    window.size = Vector2i(480, 520)
+    var faction_id := str(payload.get("faction_id", ""))
+    var faction_colors := {"police":Color("#4C9BE8"), "army":Color("#68B879"), "republican_guard":Color("#D4AF37"), "ems":Color("#E36B70")}
+    var faction_accent: Color = faction_colors.get(faction_id, Color("#D4AF37"))
+    window.title = "مهام " + str(faction_names.get(faction_id, "الفصيل"))
+    window.size = Vector2i(480, 560)
     window.unresizable = false
     add_child(window)
     var column := VBoxContainer.new()
     column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-    column.add_theme_constant_override("separation", 8)
+    column.add_theme_constant_override("separation", 10)
     window.add_child(column)
-    var header := Label.new()
-    var sequence_value: Variant = payload.get("task_sequence", {})
-    var sequence: Dictionary = sequence_value if sequence_value is Dictionary else {}
-    if bool(sequence.get("ordered", false)):
-        var next_task := str(sequence.get("next_task", "اكتمل مسار هذه الرتبة"))
-        header.text = "مسار الرتبة: %d/%d مهمة مكتملة\nالمهمة التالية: %s\nلا تُفتح المهمة التالية قبل اعتماد القيادة. النقاط تُحتسب حسب نوع المهمة بعد المراجعة." % [int(sequence.get("completed", 0)), int(sequence.get("total", 0)), next_task]
-    else:
-        header.text = "احجز مهمة مفتوحة، ثم أرسل تقرير RP لإتمام المهمة المسندة. التحقق والنقاط على الخادم."
-    header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-    column.add_child(header)
+
+    var heading := Label.new()
+    heading.text = "مهام الخدمة"
+    heading.add_theme_font_size_override("font_size", 22)
+    heading.add_theme_color_override("font_color", faction_accent)
+    column.add_child(heading)
+
+    var tasks: Array = payload.get("tasks", [])
+    var open_count := 0
+    var active_count := 0
+    var review_count := 0
+    for task in tasks:
+        if not task is Dictionary:
+            continue
+        var status := str(task.get("status", "open"))
+        if status == "open":
+            open_count += 1
+        elif status == "claimed":
+            active_count += 1
+        elif status == "pending_review":
+            review_count += 1
+
+    var summary := Label.new()
+    summary.text = "متاحة %d   •   قيد التنفيذ %d   •   قيد المراجعة %d" % [open_count, active_count, review_count]
+    summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(summary)
+
+    var identity := Label.new()
+    var public_rank := int(GameCore.profile.faction_rank)
+    var duty_active := bool(GameCore.profile.faction_on_duty)
+    identity.text = "%s  •  الرتبة %d/13  •  %s" % [str(faction_names.get(faction_id, "الفصيل")), clampi(public_rank, 0, 13), "في الدوام" if duty_active else "خارج الدوام"]
+    identity.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    identity.add_theme_color_override("font_color", faction_accent)
+    column.add_child(identity)
+
+    var overview_actions := GridContainer.new()
+    overview_actions.columns = 2
+    overview_actions.add_theme_constant_override("h_separation", 8)
+    overview_actions.add_theme_constant_override("v_separation", 6)
+    column.add_child(overview_actions)
+
+    var duty_button := Button.new()
+    duty_button.text = "إنهاء الدوام" if duty_active else "بدء الدوام"
+    duty_button.custom_minimum_size.y = 42
+    duty_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    duty_button.pressed.connect(func():
+        var duty_error: Error = ApiClient.end_v27_faction_duty() if duty_active else ApiClient.start_v27_faction_duty()
+        if duty_error != OK:
+            _set_status("تعذر تغيير حالة الدوام: " + str(duty_error))
+        else:
+            _set_status("أُرسل طلب تحديث الدوام إلى الخادم؛ ستتحدث الحالة بعد تأكيده.")
+    )
+    overview_actions.add_child(duty_button)
+
+    var progression_button := Button.new()
+    progression_button.text = "تقدم الرتبة"
+    progression_button.custom_minimum_size.y = 42
+    progression_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    progression_button.pressed.connect(func():
+        var progression_error: Error = ApiClient.fetch_v41_faction_progression()
+        if progression_error != OK:
+            _set_status("تعذر تحميل تقدم الرتبة: " + str(progression_error))
+    )
+    overview_actions.add_child(progression_button)
+
+    var salary_button := Button.new()
+    salary_button.text = "التحقق من الراتب المستحق"
+    salary_button.custom_minimum_size.y = 42
+    salary_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    salary_button.pressed.connect(func():
+        if not bool(GameCore.profile.faction_on_duty):
+            _set_status("ابدأ دوام الفصيل أولاً؛ الراتب الدوري لا يُصرف خارج الدوام.")
+            return
+        var salary_error: Error = ApiClient.poll_faction_payroll()
+        if salary_error != OK:
+            _set_status("تعذر التحقق من الراتب: " + str(salary_error))
+        else:
+            _set_status("جارٍ التحقق من استحقاق راتب الثلاثين دقيقة من الخادم.")
+    )
+    overview_actions.add_child(salary_button)
+    var ledger_button := Button.new()
+    ledger_button.text = "سجل نقاط الخدمة"
+    ledger_button.custom_minimum_size.y = 42
+    ledger_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    ledger_button.pressed.connect(func():
+        var ledger_error: Error = ApiClient.fetch_v41_faction_service_points_ledger(20)
+        if ledger_error != OK:
+            _set_status("تعذر تحميل سجل النقاط: " + str(ledger_error))
+    )
+    overview_actions.add_child(ledger_button)
+
+    var roster_button := Button.new()
+    roster_button.text = "أعضاء الفصيل"
+    roster_button.custom_minimum_size.y = 42
+    roster_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    roster_button.pressed.connect(func():
+        var roster_error: Error = ApiClient.fetch_v41_faction_members("", "all", "rank_desc", 1, 25)
+        if roster_error != OK:
+            _set_status("تعذر تحميل أعضاء الفصيل: " + str(roster_error))
+    )
+    overview_actions.add_child(roster_button)
+
+    var refresh := Button.new()
+    refresh.text = "تحديث المهام والدوام"
+    refresh.custom_minimum_size.y = 42
+    refresh.pressed.connect(func():
+        var refresh_error: Error = ApiClient.fetch_v27_faction_tasks()
+        if refresh_error != OK:
+            _set_status("تعذر تحديث المهام: " + str(refresh_error))
+        var duty_refresh_error: Error = ApiClient.fetch_v27_faction_duty_status()
+        if duty_refresh_error != OK:
+            _set_status("تعذر تحديث حالة الدوام: " + str(duty_refresh_error))
+    )
+    column.add_child(refresh)
+
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_child(scroll)
     var list := VBoxContainer.new()
     list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    list.add_theme_constant_override("separation", 8)
     scroll.add_child(list)
-    var tasks: Array = payload.get("tasks", [])
+
     if tasks.is_empty():
         var empty := Label.new()
-        empty.text = "لا توجد مهام متاحة حالياً."
+        empty.text = "لا توجد مهام متاحة حالياً. عد لاحقاً أو تحقق من حالة دوامك."
+        empty.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
         list.add_child(empty)
+
     for task in tasks:
-        if not task is Dictionary: continue
+        if not task is Dictionary:
+            continue
         var task_id := int(task.get("id", 0))
         var task_title := str(task.get("title", "مهمة فصيل"))
-        var task_button := Button.new()
         var task_status := str(task.get("status", "open"))
-        var step_number := int(task.get("sequence_number", 0))
-        var is_next_step := bool(task.get("sequence_required", false))
-        var step_prefix := ("الخطوة %d • " % step_number) if step_number > 0 else ""
-        var locked_suffix := " — انتظر دورها" if bool(sequence.get("ordered", false)) and not is_next_step else ""
         var reward_points := int(task.get("points_reward", 0))
-        var reward_suffix := " • %d نقطة" % reward_points if reward_points > 0 else ""
         var evidence_required := bool(task.get("evidence_required", false))
         var evidence_verified := bool(task.get("evidence_verified", false))
-        var pending_suffix := " — تقريرك قيد مراجعة القيادة" if bool(task.get("assigned_to_me", false)) else " — بانتظار اعتماد القيادة"
-        var claimed_suffix := " — نفّذ الإجراء أولاً" if evidence_required and not evidence_verified else " — إرسال التقرير"
-        var status_suffix := " — حجز المهمة" if task_status == "open" else claimed_suffix if task_status == "claimed" else pending_suffix if task_status == "pending_review" else " — مكتملة"
-        task_button.text = step_prefix + task_title + reward_suffix + status_suffix + locked_suffix
-        task_button.disabled = not bool(task.get("available", false)) or not task_status in ["open", "claimed"] or (task_status == "claimed" and evidence_required and not evidence_verified)
-        task_button.custom_minimum_size.y = 52
+        var available := bool(task.get("available", false))
+
+        var card := PanelContainer.new()
+        card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        var card_column := VBoxContainer.new()
+        card_column.add_theme_constant_override("separation", 5)
+        card.add_child(card_column)
+
+        var title_label := Label.new()
+        title_label.text = task_title
+        title_label.add_theme_font_size_override("font_size", 17)
+        title_label.add_theme_color_override("font_color", faction_accent)
+        title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        card_column.add_child(title_label)
+
+        var description := Label.new()
+        description.text = str(task.get("description", "نفّذ المهمة ضمن دورك داخل الفصيل."))
+        description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        card_column.add_child(description)
+
+        var status_label := Label.new()
+        var status_text := "متاحة للتنفيذ" if task_status == "open" else "قيد التنفيذ" if task_status == "claimed" else "قيد مراجعة القيادة" if task_status == "pending_review" else "مكتملة"
+        status_label.text = status_text + ("   •   مكافأة %d نقطة" % reward_points if reward_points > 0 else "")
+        card_column.add_child(status_label)
+
+        var action := Button.new()
+        action.custom_minimum_size.y = 44
+        action.text = "حجز المهمة" if task_status == "open" else "إرسال تقرير الإنجاز" if task_status == "claimed" else "بانتظار المراجعة" if task_status == "pending_review" else "مكتملة"
+        action.disabled = not available or task_status not in ["open", "claimed"]
         var captured_task_id := task_id
         var captured_status := task_status
-        task_button.pressed.connect(func():
+        action.pressed.connect(func():
+            window.queue_free()
             if captured_status == "claimed":
                 _show_task_report_form(captured_task_id)
             else:
-                window.queue_free()
-                var err: Error = ApiClient.claim_v27_faction_task(captured_task_id)
-                if err != OK: _set_status("تعذر حجز المهمة: " + str(err))
+                var claim_error: Error = ApiClient.claim_v27_faction_task(captured_task_id)
+                if claim_error != OK:
+                    _set_status("تعذر حجز المهمة: " + str(claim_error))
         )
-        list.add_child(task_button)
+        card_column.add_child(action)
+
         if evidence_required:
-            var evidence_hint := Label.new()
-            var evidence_label := str(task.get("evidence_label", "نفّذ الإجراء المطلوب داخل نظام الفصيل"))
-            evidence_hint.text = ("✓ تم تسجيل الدليل الخادمي: " if bool(task.get("evidence_verified", false)) else "الدليل المطلوب قبل إرسال التقرير: ") + evidence_label
-            evidence_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-            evidence_hint.add_theme_color_override("font_color", Color(0.45, 0.85, 0.65) if bool(task.get("evidence_verified", false)) else Color(0.95, 0.78, 0.42))
-            list.add_child(evidence_hint)
+            var evidence_label := Label.new()
+            evidence_label.text = ("✓ تم إنجاز المطلوب: " if evidence_verified else "المطلوب قبل التقرير: ") + str(task.get("evidence_label", "تنفيذ الإجراء داخل اللعبة"))
+            evidence_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+            evidence_label.add_theme_color_override("font_color", Color("#79C99A") if evidence_verified else Color("#E6BE63"))
+            card_column.add_child(evidence_label)
             if task_status == "claimed" and not evidence_verified:
                 var action_key := str(task.get("evidence_action", ""))
                 if not action_key.is_empty():
-                    var action_button := Button.new()
-                    action_button.text = "تنفيذ الإجراء المطلوب للمهمة"
-                    action_button.custom_minimum_size.y = 42
-                    var captured_faction := str(payload.get("faction_id", ""))
+                    var evidence_button := Button.new()
+                    evidence_button.text = "تنفيذ المطلوب"
+                    evidence_button.custom_minimum_size.y = 40
+                    var captured_faction := faction_id
                     var captured_title := task_title
-                    var captured_action := action_key
+                    var captured_action_key := action_key
                     var captured_target_required := bool(task.get("evidence_target_required", false))
-                    action_button.pressed.connect(func():
+                    evidence_button.pressed.connect(func():
                         window.queue_free()
-                        _show_task_evidence_action_form(captured_faction, captured_action, captured_title, captured_target_required)
+                        _show_task_evidence_action_form(captured_faction, captured_action_key, captured_title, captured_target_required)
                     )
-                    list.add_child(action_button)
+                    card_column.add_child(evidence_button)
+
         if task_status == "pending_review" and bool(task.get("review_available", false)):
             var review_button := Button.new()
-            review_button.text = "مراجعة تقرير المهمة • " + task_title
-            review_button.custom_minimum_size.y = 44
+            review_button.text = "مراجعة تقرير العضو"
+            review_button.custom_minimum_size.y = 40
             var review_task_id := task_id
             var captured_review_report := str(task.get("review_report", ""))
             review_button.pressed.connect(func():
                 window.queue_free()
                 _show_task_review_form(review_task_id, captured_review_report)
             )
-            list.add_child(review_button)
+            card_column.add_child(review_button)
+
+        list.add_child(card)
+
     window.popup_centered()
 
 func _show_police_fines(payload: Dictionary) -> void:
@@ -7038,52 +7184,140 @@ func _show_task_review_form(task_id: int, submitted_report: String) -> void:
     column.add_child(reject)
     window.popup_centered()
 
+func _show_nearby_faction_task_evidence_picker(payload: Dictionary) -> void:
+    var players_nearby: Array = payload.get("players", []) if payload.get("players", []) is Array else []
+    if players_nearby.is_empty():
+        pending_faction_task_evidence.clear()
+        _set_status("لا يوجد لاعب قريب في الغرفة الحالية. اقترب من لاعب ثم أعد تنفيذ المهمة.")
+        return
+    var ui := _police_window("اختيار لاعب قريب للمهمة", Vector2i(430, 430))
+    var window: Window = ui["window"]
+    var column: VBoxContainer = ui["column"]
+    var note := Label.new()
+    note.text = "اختر اللاعب الموجود معك في الغرفة. يتحقق الخادم مجدداً من قربه واتصاله قبل تسجيل الإجراء."
+    note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(note)
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    column.add_child(scroll)
+    var list := VBoxContainer.new()
+    list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    list.add_theme_constant_override("separation", 6)
+    scroll.add_child(list)
+    for item in players_nearby:
+        if not item is Dictionary:
+            continue
+        var target_id := int(item.get("account_id", 0))
+        if target_id <= 0:
+            continue
+        var display_name := str(item.get("display_name", "لاعب"))
+        var distance := float(item.get("distance_m", 0.0))
+        var target_button := Button.new()
+        target_button.text = "%s  •  %.1f م" % [display_name, distance]
+        target_button.custom_minimum_size.y = 44
+        target_button.pressed.connect(
+            _select_nearby_faction_task_evidence.bind(target_id, display_name, window)
+        )
+        list.add_child(target_button)
+    var close_button := Button.new()
+    close_button.text = "إلغاء"
+    close_button.custom_minimum_size.y = 42
+    close_button.pressed.connect(func():
+        pending_faction_task_evidence.clear()
+        window.queue_free()
+    )
+    column.add_child(close_button)
+    window.close_requested.connect(func():
+        pending_faction_task_evidence.clear()
+        window.queue_free()
+    )
+    window.popup_centered()
+
+
+func _select_nearby_faction_task_evidence(target_id: int, display_name: String, picker_window: Window) -> void:
+    if target_id <= 0 or pending_faction_task_evidence.is_empty():
+        pending_faction_task_evidence.clear()
+        if is_instance_valid(picker_window):
+            picker_window.queue_free()
+        _set_status("تعذر استعادة بيانات المهمة. أعد فتح لوحة المهام.")
+        return
+    var context: Dictionary = pending_faction_task_evidence.duplicate(true)
+    pending_faction_task_evidence.clear()
+    if is_instance_valid(picker_window):
+        picker_window.queue_free()
+    _execute_faction_task_evidence(
+        str(context.get("faction_id", "")),
+        str(context.get("action_key", "")),
+        str(context.get("task_title", "مهمة الفصيل")),
+        target_id,
+        str(context.get("details", ""))
+    )
+
+
+func _execute_faction_task_evidence(faction_id: String, action_key: String, task_title: String, target_id: int, note: String) -> bool:
+    var err: Error = ERR_INVALID_PARAMETER
+    match faction_id:
+        "police":
+            err = ApiClient.perform_v23_police_action(action_key, target_id, note)
+        "army":
+            err = ApiClient.create_v23_army_mission(action_key, note)
+        "republican_guard":
+            err = ApiClient.create_v23_guard_mission(action_key, target_id, note)
+        "ems":
+            if action_key == "patient_intake":
+                err = ApiClient.create_v23_ems_intake(target_id, note, "routine")
+            elif action_key == "transport":
+                err = ApiClient.transport_v23_ems_patient(target_id, note)
+            elif action_key == "medical_supply_issue":
+                err = ApiClient.issue_medical_supply()
+    if err != OK:
+        _set_status("تعذر تنفيذ إجراء المهمة: " + error_string(err))
+        return false
+    _set_status("تم إرسال إجراء %s إلى الخادم بنجاح أولي." % task_title)
+    var refresh_error: Error = ApiClient.fetch_v27_faction_tasks()
+    if refresh_error != OK:
+        _set_status("تم إرسال الإجراء، لكن تعذر تحديث لوحة المهمة: " + error_string(refresh_error))
+    return true
+
+
 func _show_task_evidence_action_form(faction_id: String, action_key: String, task_title: String, target_required: bool) -> void:
     var ui := _police_window("تنفيذ إجراء المهمة: " + task_title, Vector2i(500, 390))
     var window: Window = ui["window"]
     var column: VBoxContainer = ui["column"]
-    var target := LineEdit.new()
-    target.placeholder_text = "رقم حساب اللاعب القريب" if target_required else "لا يحتاج إلى لاعب مستهدف"
-    target.editable = target_required
-    if target_required:
-        column.add_child(target)
+    var target_hint := Label.new()
+    target_hint.text = "ستختار لاعباً متصلاً قريباً من قائمة الخادم." if target_required else "هذا الإجراء لا يحتاج إلى لاعب مستهدف."
+    target_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(target_hint)
     var details := TextEdit.new()
-    details.placeholder_text = "تفاصيل الإجراء داخل اللعب (8 أحرف على الأقل)"
+    details.placeholder_text = "تفاصيل الإجراء داخل اللعب (5 أحرف على الأقل)"
     details.custom_minimum_size.y = 130
     column.add_child(details)
     var submit := Button.new()
-    submit.text = "تنفيذ الإجراء وتسجيل الدليل على الخادم"
+    submit.text = "اختيار لاعب وتنفيذ الإجراء" if target_required else "تنفيذ الإجراء وتسجيل الدليل على الخادم"
     submit.custom_minimum_size.y = 48
     submit.pressed.connect(func():
-        var target_id := int(target.text.strip_edges()) if target_required else 0
-        if target_required and target_id <= 0:
-            _set_status("أدخل رقم حساب اللاعب المستهدف القريب.")
-            return
         var note := details.text.strip_edges()
         if faction_id != "ems" or action_key != "medical_supply_issue":
             if note.length() < 5:
                 _set_status("أدخل تفاصيل الإجراء قبل الإرسال.")
                 return
-        var err: Error = ERR_INVALID_PARAMETER
-        match faction_id:
-            "police":
-                err = ApiClient.perform_v23_police_action(action_key, target_id, note)
-            "army":
-                err = ApiClient.create_v23_army_mission(action_key, note)
-            "republican_guard":
-                err = ApiClient.create_v23_guard_mission(action_key, target_id, note)
-            "ems":
-                if action_key == "patient_intake":
-                    err = ApiClient.create_v23_ems_intake(target_id, note, "routine")
-                elif action_key == "transport":
-                    err = ApiClient.transport_v23_ems_patient(target_id, note)
-                elif action_key == "medical_supply_issue":
-                    err = ApiClient.issue_medical_supply()
-        if err != OK:
-            _set_status("تعذر تنفيذ إجراء المهمة: " + str(err))
+        if target_required:
+            pending_faction_task_evidence = {
+                "faction_id": faction_id,
+                "action_key": action_key,
+                "task_title": task_title,
+                "details": note
+            }
+            window.queue_free()
+            var nearby_error: Error = ApiClient.fetch_nearby_players(12.0)
+            if nearby_error != OK:
+                pending_faction_task_evidence.clear()
+                _set_status("تعذر تحميل اللاعبين القريبين: " + error_string(nearby_error))
+            else:
+                _set_status("جارٍ تحميل قائمة اللاعبين القريبين لتنفيذ المهمة...")
             return
         window.queue_free()
-        ApiClient.fetch_v27_faction_tasks()
+        _execute_faction_task_evidence(faction_id, action_key, task_title, 0, note)
     )
     column.add_child(submit)
     window.popup_centered()
@@ -7243,6 +7477,251 @@ func _show_army_service_points(payload: Dictionary) -> void:
     if entries.is_empty(): _army_label(column, "لا توجد قيود نقاط حديثة.")
     ui.window.popup_centered()
 
+func _show_faction_progression(payload: Dictionary) -> void:
+    var faction_id := str(payload.get("faction_id", ""))
+    var faction_names := {"police":"الشرطة", "army":"الجيش", "republican_guard":"الحرس الجمهوري", "ems":"الإسعاف"}
+    var faction_colors := {"police":Color("#4C9BE8"), "army":Color("#68B879"), "republican_guard":Color("#D4AF37"), "ems":Color("#E36B70")}
+    var faction_name := str(faction_names.get(faction_id, "الفصيل"))
+    var accent: Color = faction_colors.get(faction_id, Color("#D4AF37"))
+    var rank_number := clampi(int(payload.get("rank_number", 0)), 0, 13)
+    var rank_name := str(payload.get("rank_name", "غير محدد"))
+    var next_rank: Variant = payload.get("next_rank", null)
+    var next_rank_name := str(next_rank.get("rank_name", "أعلى رتبة")) if next_rank is Dictionary else "أعلى رتبة"
+    var ui := _army_window("المسار المهني | " + faction_name, Vector2i(560, 620))
+    var column: VBoxContainer = ui.column
+    column.add_theme_constant_override("separation", 9)
+
+    var heading := Label.new()
+    heading.text = faction_name + "  •  " + rank_name + "  •  %d/13" % rank_number
+    heading.add_theme_font_size_override("font_size", 20)
+    heading.add_theme_color_override("font_color", accent)
+    heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(heading)
+
+    var intro := Label.new()
+    intro.text = "مسارك داخل هذا الفصيل فقط. النقاط والخبرة والمهام تُحتسب من سجلات الخادم، ولا تنتقل إلى فصيل آخر."
+    intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(intro)
+
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    column.add_child(scroll)
+    var body := VBoxContainer.new()
+    body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    body.add_theme_constant_override("separation", 10)
+    scroll.add_child(body)
+
+    var points := maxi(0, int(payload.get("service_points", 0)))
+    var points_required := int(payload.get("next_rank_required_points", 0))
+    var xp := maxi(0, int(payload.get("faction_xp", 0)))
+    var xp_required := int(payload.get("next_rank_required_xp", 0))
+    var tasks_done := maxi(0, int(payload.get("unique_tasks_completed", 0)))
+    var tasks_required := int(payload.get("next_rank_required_tasks", 0))
+    var task_types_done := maxi(0, int(payload.get("unique_task_types_completed", 0)))
+    var task_types_required := int(payload.get("required_task_types", 0))
+
+    var progress_card := PanelContainer.new()
+    body.add_child(progress_card)
+    var progress_column := VBoxContainer.new()
+    progress_column.add_theme_constant_override("separation", 6)
+    progress_card.add_child(progress_column)
+    var next_heading := Label.new()
+    next_heading.text = "الهدف التالي: " + next_rank_name
+    next_heading.add_theme_color_override("font_color", accent)
+    next_heading.add_theme_font_size_override("font_size", 17)
+    progress_column.add_child(next_heading)
+
+    var points_label := Label.new()
+    points_label.text = "نقاط الخدمة: %d%s" % [points, (" / %d" % points_required) if points_required > 0 else " • الحدث غير متاح"]
+    progress_column.add_child(points_label)
+    var points_bar := ProgressBar.new()
+    points_bar.show_percentage = false
+    points_bar.custom_minimum_size.y = 14
+    points_bar.max_value = maxf(1.0, float(points_required))
+    points_bar.value = minf(float(points), points_bar.max_value)
+    points_bar.visible = points_required > 0
+    progress_column.add_child(points_bar)
+    if points_required > 0:
+        var points_remaining := maxi(0, int(payload.get("points_remaining", 0)))
+        var points_remaining_label := Label.new()
+        points_remaining_label.text = "المتبقي لعتبة النقاط: %d" % points_remaining
+        points_remaining_label.add_theme_color_override("font_color", Color("#AAB3C2"))
+        progress_column.add_child(points_remaining_label)
+    elif rank_number < 13:
+        var points_unconfigured := Label.new()
+        points_unconfigured.text = "عتبة نقاط الرتبة التالية غير مضبوطة حالياً."
+        points_unconfigured.add_theme_color_override("font_color", Color("#E6BE63"))
+        progress_column.add_child(points_unconfigured)
+
+    var xp_label := Label.new()
+    xp_label.text = "خبرة الفصيل: %d%s" % [xp, (" / %d" % xp_required) if xp_required > 0 else " • الحدث غير متاح"]
+    progress_column.add_child(xp_label)
+    var xp_bar := ProgressBar.new()
+    xp_bar.show_percentage = false
+    xp_bar.custom_minimum_size.y = 14
+    xp_bar.max_value = maxf(1.0, float(xp_required))
+    xp_bar.value = minf(float(xp), xp_bar.max_value)
+    xp_bar.visible = xp_required > 0
+    progress_column.add_child(xp_bar)
+    if xp_required > 0:
+        var xp_remaining := maxi(0, int(payload.get("xp_remaining", 0)))
+        var xp_remaining_label := Label.new()
+        xp_remaining_label.text = "الخبرة المتبقية: %d" % xp_remaining
+        xp_remaining_label.add_theme_color_override("font_color", Color("#AAB3C2"))
+        progress_column.add_child(xp_remaining_label)
+
+    var tasks_label := Label.new()
+    tasks_label.text = "المهام الفريدة: %d / %d   •   أنواع المهام: %d / %d" % [tasks_done, tasks_required, task_types_done, task_types_required]
+    tasks_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    progress_column.add_child(tasks_label)
+    var tasks_bar := ProgressBar.new()
+    tasks_bar.show_percentage = false
+    tasks_bar.custom_minimum_size.y = 14
+    tasks_bar.max_value = maxf(1.0, float(tasks_required))
+    tasks_bar.value = minf(float(tasks_done), tasks_bar.max_value)
+    tasks_bar.visible = tasks_required > 0
+    progress_column.add_child(tasks_bar)
+    if tasks_required > 0:
+        var tasks_remaining := maxi(0, int(payload.get("tasks_remaining", 0)))
+        var tasks_remaining_label := Label.new()
+        tasks_remaining_label.text = "المهام الفريدة المتبقية: %d" % tasks_remaining
+        tasks_remaining_label.add_theme_color_override("font_color", Color("#AAB3C2"))
+        progress_column.add_child(tasks_remaining_label)
+
+    var state := Label.new()
+    if rank_number >= 13:
+        state.text = "وصلت إلى أعلى رتبة في هذا الفصيل."
+    elif bool(payload.get("succession_required", false)):
+        state.text = "الرتبة التالية قيادية وتتطلب شغور المنصب واعتماد القيادة."
+    elif bool(payload.get("promotion_eligible", false)):
+        state.text = "اكتملت شروط الخبرة والمهام؛ تبقى مراجعة القيادة وإجراءات الترقية."
+    else:
+        state.text = "أكمل متطلبات الخبرة والمهام والنقاط المتاحة قبل طلب مراجعة القيادة."
+    state.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    state.add_theme_color_override("font_color", Color("#79C99A") if bool(payload.get("promotion_eligible", false)) or rank_number >= 13 else Color("#E6BE63"))
+    progress_column.add_child(state)
+
+    if not bool(payload.get("thresholds_configured", false)) and rank_number < 13:
+        var config_warning := Label.new()
+        config_warning.text = "تنبيه: عتبات نقاط الترقية غير مضبوطة على الخادم؛ لا تعتمد على شريط النقاط وحده."
+        config_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        config_warning.add_theme_color_override("font_color", Color("#E6BE63"))
+        progress_column.add_child(config_warning)
+
+    var catalog_title := Label.new()
+    catalog_title.text = "سُلّم رتب " + faction_name
+    catalog_title.add_theme_color_override("font_color", accent)
+    catalog_title.add_theme_font_size_override("font_size", 17)
+    body.add_child(catalog_title)
+    var catalog: Array = payload.get("rank_catalog", []) if payload.get("rank_catalog", []) is Array else []
+    for item in catalog:
+        if not item is Dictionary:
+            continue
+        var item_rank := int(item.get("rank_number", -1))
+        var rank_row := PanelContainer.new()
+        var row := HBoxContainer.new()
+        row.add_theme_constant_override("separation", 8)
+        rank_row.add_child(row)
+        var rank_label := Label.new()
+        rank_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+        rank_label.text = "%02d  •  %s" % [item_rank, str(item.get("rank_name", "رتبة"))]
+        if bool(item.get("is_current", false)):
+            rank_label.text += "  — رتبتك الحالية"
+            rank_label.add_theme_color_override("font_color", accent)
+        elif bool(item.get("is_next", false)):
+            rank_label.text += "  — التالية"
+            rank_label.add_theme_color_override("font_color", Color("#79C99A"))
+        row.add_child(rank_label)
+        var requirement := Label.new()
+        var required_points: Variant = item.get("required_points", null)
+        requirement.text = "XP %s  •  نقاط %s" % [str(item.get("required_xp", "—")), str(required_points) if required_points != null else "غير مضبوط"]
+        requirement.add_theme_color_override("font_color", Color("#AAB3C2"))
+        row.add_child(requirement)
+        body.add_child(rank_row)
+
+    var close := Button.new()
+    close.text = "إغلاق"
+    close.custom_minimum_size.y = 44
+    close.pressed.connect(func(): ui.window.queue_free())
+    column.add_child(close)
+    ui.window.popup_centered()
+
+
+func _show_faction_roster(payload: Dictionary) -> void:
+    var faction_id := str(payload.get("faction_id", ""))
+    var faction_names := {"police":"الشرطة", "army":"الجيش", "republican_guard":"الحرس الجمهوري", "ems":"الإسعاف"}
+    var faction_colors := {"police":Color("#4C9BE8"), "army":Color("#68B879"), "republican_guard":Color("#D4AF37"), "ems":Color("#E36B70")}
+    var faction_name := str(payload.get("faction_name", faction_names.get(faction_id, "الفصيل")))
+    var accent: Color = faction_colors.get(faction_id, Color("#D4AF37"))
+    var ui := _army_window("أعضاء " + faction_name, Vector2i(560, 620))
+    var column: VBoxContainer = ui.column
+    column.add_theme_constant_override("separation", 8)
+
+    var heading := Label.new()
+    heading.text = faction_name + "  •  قائمة الأعضاء"
+    heading.add_theme_font_size_override("font_size", 20)
+    heading.add_theme_color_override("font_color", accent)
+    column.add_child(heading)
+
+    var summary := Label.new()
+    summary.text = "الأعضاء: %d   •   متصلون: %d   •   غير متصلين: %d" % [
+        int(payload.get("total", 0)), int(payload.get("online", 0)), int(payload.get("offline", 0))
+    ]
+    summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(summary)
+
+    var scroll := ScrollContainer.new()
+    scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    column.add_child(scroll)
+    var list := VBoxContainer.new()
+    list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    list.add_theme_constant_override("separation", 6)
+    scroll.add_child(list)
+
+    var members: Array = payload.get("members", []) if payload.get("members", []) is Array else []
+    if members.is_empty():
+        var empty := Label.new()
+        empty.text = "لا يوجد أعضاء في هذه الصفحة."
+        list.add_child(empty)
+    for member in members:
+        if not member is Dictionary:
+            continue
+        var card := PanelContainer.new()
+        var details := VBoxContainer.new()
+        details.add_theme_constant_override("separation", 4)
+        card.add_child(details)
+        var name := Label.new()
+        name.text = str(member.get("character_name", "لاعب"))
+        name.add_theme_color_override("font_color", accent)
+        name.add_theme_font_size_override("font_size", 17)
+        name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        details.add_child(name)
+
+        var rank := Label.new()
+        rank.text = str(member.get("rank_name", "رتبة غير محددة")) + "  •  %s" % ("متصل" if bool(member.get("online", false)) else "غير متصل")
+        rank.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+        details.add_child(rank)
+
+        var duty := Label.new()
+        duty.text = "الدوام: %s  •  الإنذارات: %d" % ["نشط" if bool(member.get("on_duty", false)) else "خارج الدوام", int(member.get("reprimands", 0))]
+        duty.add_theme_color_override("font_color", Color("#79C99A") if bool(member.get("on_duty", false)) else Color("#AAB3C2"))
+        details.add_child(duty)
+        list.add_child(card)
+
+    var footer := Label.new()
+    footer.text = "تُعرض عضوية هذا الفصيل فقط داخل سيرفرك الحالي. لا تظهر بيانات أو صلاحيات فصائل أخرى."
+    footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    footer.add_theme_color_override("font_color", Color("#AAB3C2"))
+    column.add_child(footer)
+
+    var close := Button.new()
+    close.text = "إغلاق"
+    close.custom_minimum_size.y = 44
+    close.pressed.connect(func(): ui.window.queue_free())
+    column.add_child(close)
+    ui.window.popup_centered()
+
 func _show_faction_leave_pending(payload: Dictionary) -> void:
     _show_faction_leave_requests(payload)
 
@@ -7353,85 +7832,32 @@ func _show_army_vehicle_window() -> void:
     ui.window.popup_centered()
 
 func _show_army_missions_window() -> void:
-    var ui := _army_window("مركز العمليات والمهام", Vector2i(600, 620))
+    var ui := _army_window("مهام الجيش اليومية", Vector2i(480, 520))
     var column: VBoxContainer = ui.column
     if ApiClient.access_token.is_empty():
-        _army_label(column, "يجب تسجيل الدخول أولاً لعرض المهام والعمليات العسكرية.")
+        _army_label(column, "سجّل الدخول أولاً لعرض مهام الجيش.")
         ui.window.popup_centered()
         return
+    _army_label(column, "اختر مهمة، نفّذها داخل المدينة أو القاعدة، ثم أرسل تقرير الإنجاز. تظهر المكافأة بعد اعتماد المهمة.")
+    var operations_button := Button.new()
+    operations_button.text = "عمليات الجيش الجماعية والمتقدمة"
+    operations_button.custom_minimum_size.y = 46
+    operations_button.pressed.connect(func():
+        _show_army_advanced_operations_window()
+    )
+    column.add_child(operations_button)
     var refresh := Button.new()
-    refresh.text = "تحديث مهام الخدمة والعمليات"
+    refresh.text = "عرض المهام المتاحة"
+    refresh.custom_minimum_size.y = 46
     refresh.pressed.connect(func():
-        ApiClient.fetch_v27_faction_tasks()
-        ApiClient.fetch_v95_army_operations_catalog()
-        ApiClient.fetch_v95_army_operations_me()
+        var request_error: Error = ApiClient.fetch_v27_faction_tasks()
+        if request_error != OK:
+            _set_status("تعذر تحميل مهام الجيش: " + str(request_error))
     )
     column.add_child(refresh)
-    var mission_id := LineEdit.new()
-    mission_id.placeholder_text = "معرّف العملية: base_security / logistics ..."
-    column.add_child(mission_id)
-    var briefing := LineEdit.new()
-    briefing.placeholder_text = "موجز العملية (8 أحرف على الأقل)"
-    column.add_child(briefing)
-    var start := Button.new()
-    start.text = "إنشاء عملية عسكرية"
-    start.pressed.connect(func():
-        var err: Error = ApiClient.start_v95_army_operation(mission_id.text.strip_edges(), briefing.text)
-        if err != OK: _set_status("تعذر إنشاء العملية: " + str(err))
-    )
-    column.add_child(start)
-    var operation_id := LineEdit.new()
-    operation_id.placeholder_text = "رقم العملية"
-    column.add_child(operation_id)
-    var join := Button.new()
-    join.text = "الانضمام إلى عملية"
-    join.pressed.connect(func():
-        var err: Error = ApiClient.join_v95_army_operation(int(operation_id.text))
-        if err != OK: _set_status("تعذر الانضمام: " + str(err))
-    )
-    column.add_child(join)
-    var stage_id := LineEdit.new()
-    stage_id.placeholder_text = "معرّف المرحلة"
-    column.add_child(stage_id)
-    var stage_note := LineEdit.new()
-    stage_note.placeholder_text = "ملاحظة تنفيذ المرحلة (8 أحرف على الأقل)"
-    column.add_child(stage_note)
-    var advance := Button.new()
-    advance.text = "اعتماد المرحلة التالية"
-    advance.pressed.connect(func():
-        var err: Error = ApiClient.advance_v95_army_operation(int(operation_id.text), stage_id.text, stage_note.text)
-        if err != OK: _set_status("تعذر اعتماد المرحلة: " + str(err))
-    )
-    column.add_child(advance)
-    var report_input := TextEdit.new()
-    report_input.custom_minimum_size.y = 76
-    report_input.placeholder_text = "تقرير RP مفصل للعملية (30 حرفاً على الأقل)"
-    column.add_child(report_input)
-    var report := Button.new()
-    report.text = "رفع تقرير العملية"
-    report.pressed.connect(func():
-        var err: Error = ApiClient.report_v95_army_operation(int(operation_id.text), report_input.text)
-        if err != OK: _set_status("تعذر رفع التقرير: " + str(err))
-    )
-    column.add_child(report)
-    var decision := OptionButton.new()
-    decision.add_item("اعتماد", 0)
-    decision.add_item("رفض", 1)
-    column.add_child(decision)
-    var review_note := LineEdit.new()
-    review_note.placeholder_text = "سبب قرار القيادة (8 أحرف على الأقل)"
-    column.add_child(review_note)
-    var review := Button.new()
-    review.text = "مراجعة العملية"
-    review.pressed.connect(func():
-        var choice := "approve" if decision.get_selected_id() == 0 else "reject"
-        var err: Error = ApiClient.review_v95_army_operation(int(operation_id.text), choice, review_note.text)
-        if err != OK: _set_status("تعذر مراجعة العملية: " + str(err))
-    )
-    column.add_child(review)
-    ApiClient.fetch_v27_faction_tasks()
-    ApiClient.fetch_v95_army_operations_catalog()
-    ApiClient.fetch_v95_army_operations_me()
+    var request_error: Error = ApiClient.fetch_v27_faction_tasks()
+    if request_error != OK:
+        _army_label(column, "تعذر الاتصال بلوحة المهام. حاول التحديث.")
     ui.window.popup_centered()
 
 func _show_army_armory_window() -> void:
@@ -8000,3 +8426,148 @@ func set_capture_mode(enabled: bool) -> void:
         if is_instance_valid(layer):
             layer.visible = true
     _hidden_for_capture.clear()
+
+
+
+# Advanced V95 squad operations are intentionally separate from the simple daily faction task board.
+func _show_army_advanced_operations_window() -> void:
+    var ui := _army_window("عمليات الجيش الجماعية", Vector2i(560, 640))
+    var column: VBoxContainer = ui.column
+    _army_label(column, "عمليات جماعية بمراحل يحددها الخادم. يتطلب البدء رتبة ووحدة ودورة مؤهلة، وتُراجع التقارير من قيادة الجيش.")
+
+    var refresh := Button.new()
+    refresh.text = "تحديث العمليات وحالة فريقي"
+    refresh.custom_minimum_size.y = 42
+    refresh.pressed.connect(func():
+        ApiClient.fetch_v95_army_operations_catalog()
+        ApiClient.fetch_v95_army_operations_me()
+        ApiClient.fetch_v95_army_operations_pending()
+    )
+    column.add_child(refresh)
+
+    _army_label(column, "إنشاء عملية جديدة")
+    var mission_select := OptionButton.new()
+    var mission_ids: Array[String] = ["base_security", "training_exercise", "logistics", "search_and_rescue", "joint_ceremony"]
+    var mission_names: Array[String] = ["تأمين القاعدة", "تمرين ميداني", "قافلة إمداد", "بحث وإنقاذ مدني", "تأمين فعالية مشتركة"]
+    for index in range(mission_ids.size()):
+        mission_select.add_item(mission_names[index], index)
+    column.add_child(mission_select)
+
+    var briefing := LineEdit.new()
+    briefing.placeholder_text = "موجز العملية وخطة التنفيذ (8 أحرف على الأقل)"
+    column.add_child(briefing)
+    var start := Button.new()
+    start.text = "إنشاء العملية على الخادم"
+    start.custom_minimum_size.y = 44
+    start.pressed.connect(func():
+        var selected_index := clampi(mission_select.get_selected_id(), 0, mission_ids.size() - 1)
+        var request_error: Error = ApiClient.start_v95_army_operation(mission_ids[selected_index], briefing.text)
+        if request_error != OK:
+            _set_status("تعذر إنشاء العملية: " + error_string(request_error))
+    )
+    column.add_child(start)
+
+    _army_label(column, "الانضمام إلى فريق عملية")
+    var join_id := SpinBox.new()
+    join_id.min_value = 1
+    join_id.max_value = 2147483647
+    join_id.step = 1
+    join_id.prefix = "رقم العملية: "
+    column.add_child(join_id)
+    var join := Button.new()
+    join.text = "الانضمام إلى العملية"
+    join.pressed.connect(func():
+        var request_error: Error = ApiClient.join_v95_army_operation(int(join_id.value))
+        if request_error != OK:
+            _set_status("تعذر الانضمام: " + error_string(request_error))
+    )
+    column.add_child(join)
+
+    _army_label(column, "المرحلة التالية للعملية النشطة")
+    var stage_note := LineEdit.new()
+    stage_note.placeholder_text = "ملاحظة تنفيذ المرحلة (8 أحرف على الأقل)"
+    column.add_child(stage_note)
+    var advance := Button.new()
+    advance.text = "تسجيل المرحلة التالية المعتمدة"
+    advance.custom_minimum_size.y = 44
+    advance.pressed.connect(func():
+        if army_current_operation_id <= 0 or army_current_operation_next_stage.is_empty():
+            _set_status("لا توجد عملية نشطة أو مرحلة تالية محملة من الخادم. حدّث حالة الفريق أولاً.")
+            return
+        var request_error: Error = ApiClient.advance_v95_army_operation(
+            army_current_operation_id, army_current_operation_next_stage, stage_note.text
+        )
+        if request_error != OK:
+            _set_status("تعذر تسجيل المرحلة: " + error_string(request_error))
+    )
+    column.add_child(advance)
+
+    var cancel_operation := Button.new()
+    cancel_operation.text = "إلغاء العملية النشطة"
+    cancel_operation.custom_minimum_size.y = 42
+    cancel_operation.pressed.connect(func():
+        if army_current_operation_id <= 0:
+            _set_status("لا توجد عملية نشطة لإلغائها.")
+            return
+        var confirmation := ConfirmationDialog.new()
+        confirmation.title = "تأكيد إلغاء العملية"
+        confirmation.dialog_text = "سيتم إغلاق العملية الحالية. يسمح الخادم بالإلغاء لقائد العملية أو القيادة العليا فقط."
+        add_child(confirmation)
+        confirmation.confirmed.connect(func():
+            var request_error: Error = ApiClient.cancel_v95_army_operation(army_current_operation_id)
+            if request_error != OK:
+                _set_status("تعذر إلغاء العملية: " + error_string(request_error))
+            confirmation.queue_free()
+        )
+        confirmation.close_requested.connect(func():
+            confirmation.queue_free()
+        )
+        confirmation.popup_centered()
+    )
+    column.add_child(cancel_operation)
+
+    var report_input := TextEdit.new()
+    report_input.custom_minimum_size.y = 82
+    report_input.placeholder_text = "تقرير RP للعملية (30 حرفاً على الأقل)"
+    column.add_child(report_input)
+    var report := Button.new()
+    report.text = "رفع تقرير العملية إلى القيادة"
+    report.pressed.connect(func():
+        if army_current_operation_id <= 0:
+            _set_status("لا توجد عملية نشطة لرفع تقريرها.")
+            return
+        var request_error: Error = ApiClient.report_v95_army_operation(army_current_operation_id, report_input.text)
+        if request_error != OK:
+            _set_status("تعذر رفع التقرير: " + error_string(request_error))
+    )
+    column.add_child(report)
+
+    _army_label(column, "مراجعة التقارير — صلاحية القيادة فقط")
+    var review_id := SpinBox.new()
+    review_id.min_value = 1
+    review_id.max_value = 2147483647
+    review_id.step = 1
+    review_id.prefix = "رقم العملية: "
+    column.add_child(review_id)
+    var decision := OptionButton.new()
+    decision.add_item("اعتماد التقرير", 0)
+    decision.add_item("رفض التقرير وإعادته", 1)
+    column.add_child(decision)
+    var review_note := LineEdit.new()
+    review_note.placeholder_text = "سبب قرار القيادة (8 أحرف على الأقل)"
+    column.add_child(review_note)
+    var review := Button.new()
+    review.text = "تسجيل قرار المراجعة"
+    review.pressed.connect(func():
+        var choice := "approve" if decision.get_selected_id() == 0 else "reject"
+        var request_error: Error = ApiClient.review_v95_army_operation(int(review_id.value), choice, review_note.text)
+        if request_error != OK:
+            _set_status("تعذر مراجعة العملية: " + error_string(request_error))
+    )
+    column.add_child(review)
+
+    ApiClient.fetch_v95_army_operations_catalog()
+    ApiClient.fetch_v95_army_operations_me()
+    ApiClient.fetch_v95_army_operations_pending()
+    ui.window.popup_centered()
+

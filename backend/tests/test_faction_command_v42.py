@@ -61,3 +61,9 @@ def test_authority_catalog_matches_server_enforced_rank_limits():
         assert limits[key]["max_target_rank_before_promotion"] == 9
         assert limits[key]["max_promoted_rank"] == 10
     assert catalog["migration_blockers"] == []
+
+
+def test_resignation_reason_schema_migration_imports_sqlalchemy_text():
+    source = (Path(__file__).resolve().parents[1] / "app" / "faction_command_v42.py").read_text(encoding="utf-8")
+    assert "from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table, func, inspect, select, text" in source
+    assert 'conn.execute(text("""ALTER TABLE faction_resignation_intents' in source

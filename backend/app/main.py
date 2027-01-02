@@ -683,6 +683,10 @@ def current_user_account(authorization: Optional[str] = Header(default=None), db
         if int(payload["exp"]) < int(time.time()) or payload.get("kind") != "user": raise ValueError()
         user = db.get(UserAccount, int(payload["sub"]))
         if not user: raise ValueError()
+        # Free the global-account read transaction before the character endpoint
+        # enters its serialized SQLite writer transaction.
+        db.expunge(user)
+        db.rollback()
         return user
     except HTTPException:
         raise
@@ -6661,7 +6665,7 @@ register_v39(app, engine, current_account, db_dep, Profile, WalletTransaction, F
 
 # V40: one authoritative command/uniform contract for the four main factions.
 from app.faction_command_v40 import register_v40
-register_v40(app, {"Base": Base, "engine": engine, "FactionMembership": FactionMembership,
+register_v40(app, {"Base": Base, "engine": engine, "Account": Account, "FactionMembership": FactionMembership,
                    "FactionMemberUnit": FactionMemberUnit, "CharacterAppearance": CharacterAppearance,
                    "FactionActionLog": FactionActionLog, "FactionLeave": FactionLeave,
                    "V23FactionRecord": V23FactionRecord, "V23_FACTIONS": V23_FACTIONS,

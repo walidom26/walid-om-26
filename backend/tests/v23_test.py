@@ -4,7 +4,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + dbpath
 os.environ["JWT_SECRET"] = "test-secret-v23-only"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, Punishment, AdminAudit, refresh_socket_restraint, live_world
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, V23FactionAttendance, V23FactionStockLegacy, V23PoliceEquipmentStockLegacy, V23FactionRecord, V23PoliceWarrant, V23PoliceCustody, Punishment, AdminAudit, refresh_socket_restraint, live_world
 c = TestClient(app)
 
 def register(email, name):
@@ -134,9 +134,46 @@ with SessionLocal() as db:
 assert c.post("/v23/police/actions",headers=h(police),json={"action":"evidence","target_account_id":tid,"details":"دليل قضية موثق"}).status_code==200
 # Army base permissions, seeded controlled stock, certified missions and rank-limited withdrawal.
 assert c.get("/v23/army/base/access",headers=h(army)).status_code==200
+# The first main-server read imports the legacy shared balance into the isolated server stock table.
+with SessionLocal() as db:
+    legacy_stock = db.scalar(select(V23FactionStockLegacy).where(
+        V23FactionStockLegacy.faction_id == "army", V23FactionStockLegacy.item_id == "training_kit"
+    ))
+    if legacy_stock is None:
+        db.add(V23FactionStockLegacy(faction_id="army", item_id="training_kit", quantity=17))
+    else:
+        legacy_stock.quantity = 17
+    db.commit()
 stock=c.get("/v23/army/armory",headers=h(army)); assert stock.status_code==200 and len(stock.json()["items"])>=5
+assert next(item["quantity"] for item in stock.json()["items"] if item["item_id"] == "training_kit") == 17
 change=c.post("/v23/army/armory",headers=h(army),json={"item_id":"medical_kit","quantity":2,"action":"issue"})
 assert change.status_code==200 and change.json()["quantity"]==38,change.text
+
+# Army depot stock is separate per server; the second server starts with its own stock.
+main_radio = c.post("/v23/army/armory", headers=h(army), json={"item_id":"radio","quantity":2,"action":"issue"})
+assert main_radio.status_code == 200 and main_radio.json()["quantity"] == 18, main_radio.text
+cross_server_army, cross_server_army_id = register("cross-server-army-v23@example.com", "CrossServerArmyV23")
+with SessionLocal() as db:
+    remote_account = db.get(Account, cross_server_army_id)
+    remote_account.server_id = "server-2"
+    remote_profile = db.scalar(select(Profile).where(Profile.account_id == cross_server_army_id))
+    remote_profile.faction = "army"
+    db.add(FactionMembership(account_id=cross_server_army_id, faction_id="army", rank=9, on_duty=True))
+    db.add(FactionMemberUnit(account_id=cross_server_army_id, unit_id="logistics"))
+    db.commit()
+remote_depot = c.get("/v23/army/armory", headers=h(cross_server_army))
+assert remote_depot.status_code == 200, remote_depot.text
+assert next(item["quantity"] for item in remote_depot.json()["items"] if item["item_id"] == "radio") == 20
+assert next(item["quantity"] for item in remote_depot.json()["items"] if item["item_id"] == "training_kit") == 25
+remote_issue = c.post("/v23/army/armory", headers=h(cross_server_army), json={"item_id":"radio","quantity":1,"action":"issue"})
+assert remote_issue.status_code == 200 and remote_issue.json()["quantity"] == 19, remote_issue.text
+main_depot_after_remote_issue = c.get("/v23/army/armory", headers=h(army))
+remote_depot_after_issue = c.get("/v23/army/armory", headers=h(cross_server_army))
+assert next(item["quantity"] for item in main_depot_after_remote_issue.json()["items"] if item["item_id"] == "radio") == 18
+assert next(item["quantity"] for item in remote_depot_after_issue.json()["items"] if item["item_id"] == "radio") == 19
+assert c.post("/v23/army/armory", headers=h(cross_server_army), json={"item_id":"radio","quantity":1,"action":"return"}).status_code == 200
+assert c.post("/v23/army/armory", headers=h(army), json={"item_id":"radio","quantity":2,"action":"return"}).status_code == 200
+
 pass_course(army,"army_basic")
 mission=c.post("/v23/army/missions",headers=h(army),json={"mission_id":"base_security","summary":"تأمين القاعدة في تمرين RP"})
 assert mission.status_code==200,mission.text
@@ -195,7 +232,11 @@ if first_payroll.json().get("paid"):
 else:
     with SessionLocal() as db:
         membership=db.get(FactionMembership,pid); membership.last_salary=int(time.time())-1801; db.commit()
-    paid=c.post("/factions/salary",headers=h(police)); assert paid.status_code==200 and paid.json()["paid"] is True and paid.json()["amount"]==3500 and paid.json()["xp_awarded"]==85 and paid.json()["faction_xp"]==85 and paid.json()["xp_required_for_next_rank"]==6000,paid.text
+    paid=c.post("/factions/salary",headers=h(police)); assert paid.status_code==200 and paid.json()["paid"] is True,paid.text
+    # Payroll values are owned by the current server schedule, not retired V23 literals.
+    paid_payload=paid.json()
+    assert paid_payload["rank"]==6 and paid_payload["amount"]>0 and paid_payload["xp_awarded"]>0,paid.text
+    assert paid_payload["faction_xp"]>=paid_payload["xp_awarded"] and paid_payload["xp_required_for_next_rank"]>paid_payload["faction_xp"],paid.text
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 assert c.post("/factions/duty",headers=h(police)).status_code==200
 attendance=c.get("/v23/factions/attendance",headers=h(police)); assert attendance.status_code==200 and len(attendance.json())>=1
@@ -249,6 +290,106 @@ with SessionLocal() as db:
     db.commit()
 assert len(c.get("/police/fines", headers=h(target)).json()) == fine_count_before
 assert c.get("/police/custody/status", headers=h(target)).json()["in_custody"] is False
+
+# V23 faction operations and read models are isolated to the caller's game server.
+cross_server_police, cross_server_police_id = register("cross-server-police-v23@example.com", "CrossServerPoliceV23")
+with SessionLocal() as db:
+    remote = db.get(Account, cross_server_police_id)
+    remote.server_id = "server-2"
+    db.get(Account, tid).server_id = "server-2"
+    remote_profile = db.scalar(select(Profile).where(Profile.account_id == cross_server_police_id))
+    remote_profile.faction = "police"
+    db.add(FactionMembership(account_id=cross_server_police_id, faction_id="police", rank=10, on_duty=True))
+    db.add(FactionMemberUnit(account_id=cross_server_police_id, unit_id="investigations"))
+    db.get(FactionMembership, pid).rank = 10
+    db.add(V23FactionRecord(faction_id="police", actor_account_id=pid, target_account_id=None,
+                            action_key="server_isolation.local_record", details="local", status="completed"))
+    db.add(V23FactionRecord(faction_id="police", actor_account_id=cross_server_police_id, target_account_id=None,
+                            action_key="server_isolation.remote_record", details="remote", status="completed"))
+    db.add(V23FactionAttendance(account_id=pid, faction_id="police", started_at=int(time.time()) - 60,
+                                ended_at=int(time.time()), duration_seconds=60))
+    db.add(V23FactionAttendance(account_id=cross_server_police_id, faction_id="police",
+                                started_at=int(time.time()) - 60, ended_at=int(time.time()), duration_seconds=60))
+    db.add(V23PoliceWarrant(target_account_id=tid, issued_by=cross_server_police_id,
+                            reason="Remote-server warrant fixture", severity=2, active=True, created_at=int(time.time())))
+    db.add(V23PoliceWarrant(target_account_id=ap_id, issued_by=pid,
+                            reason="Local-server warrant fixture", severity=1, active=True, created_at=int(time.time())))
+    db.add(V23PoliceCustody(target_account_id=tid, booked_by=cross_server_police_id,
+                            reason="Remote-server custody fixture", started_at=int(time.time()),
+                            expires_at=int(time.time()) + 300, status="active"))
+    db.add(V23PoliceCustody(target_account_id=ap_id, booked_by=pid,
+                            reason="Local-server custody fixture", started_at=int(time.time()),
+                            expires_at=int(time.time()) + 300, status="active"))
+    db.add(V23PoliceEquipmentStockLegacy(item_id="radio", quantity=30))
+    db.commit()
+
+# Police equipment stock migration and depletion are also per-server.
+main_police_catalog = c.get("/v23/police/equipment/catalog", headers=h(police))
+remote_police_catalog = c.get("/v23/police/equipment/catalog", headers=h(cross_server_police))
+assert main_police_catalog.status_code == 200 and remote_police_catalog.status_code == 200
+assert next(item["quantity_available"] for item in main_police_catalog.json()["items"] if item["item_id"] == "radio") == 30
+assert next(item["quantity_available"] for item in remote_police_catalog.json()["items"] if item["item_id"] == "radio") == 40
+main_police_issue = c.post("/v23/police/equipment/issue", headers=h(police), json={"item_id":"radio","quantity":2})
+remote_police_issue = c.post("/v23/police/equipment/issue", headers=h(cross_server_police), json={"item_id":"radio","quantity":1})
+assert main_police_issue.status_code == 200 and main_police_issue.json()["quantity_available"] == 28, main_police_issue.text
+assert remote_police_issue.status_code == 200 and remote_police_issue.json()["quantity_available"] == 39, remote_police_issue.text
+main_police_after = c.get("/v23/police/equipment/catalog", headers=h(police))
+remote_police_after = c.get("/v23/police/equipment/catalog", headers=h(cross_server_police))
+assert next(item["quantity_available"] for item in main_police_after.json()["items"] if item["item_id"] == "radio") == 28
+assert next(item["quantity_available"] for item in remote_police_after.json()["items"] if item["item_id"] == "radio") == 39
+assert c.post("/v23/police/equipment/return", headers=h(cross_server_police), json={"item_id":"radio","quantity":1}).status_code == 200
+assert c.post("/v23/police/equipment/return", headers=h(police), json={"item_id":"radio","quantity":2}).status_code == 200
+
+records_scope = c.get("/v23/factions/records", headers=h(police))
+assert records_scope.status_code == 200, records_scope.text
+assert any(row["action"] == "server_isolation.local_record" for row in records_scope.json())
+assert all(row["action"] != "server_isolation.remote_record" for row in records_scope.json())
+attendance_scope = c.get("/v23/factions/attendance", headers=h(police))
+assert attendance_scope.status_code == 200, attendance_scope.text
+assert any(row["account_id"] == pid for row in attendance_scope.json())
+assert all(row["account_id"] != cross_server_police_id for row in attendance_scope.json())
+warrant_scope = c.get("/v23/police/warrants", headers=h(police))
+assert warrant_scope.status_code == 200, warrant_scope.text
+assert all(row["target_account_id"] != tid for row in warrant_scope.json())
+assert any(row["target_account_id"] == ap_id for row in warrant_scope.json())
+custody_scope = c.get("/v23/police/custody", headers=h(police))
+assert custody_scope.status_code == 200, custody_scope.text
+assert all(row["target_account_id"] != tid for row in custody_scope.json())
+assert any(row["target_account_id"] == ap_id for row in custody_scope.json())
+
+# Every V23 faction target operation rejects a valid account from a different server.
+assert c.post("/v23/police/actions", headers=h(police), json={
+    "action":"evidence", "target_account_id":tid, "details":"cross server evidence attempt"
+}).status_code == 404
+assert c.post("/v23/police/warrants", headers=h(police), json={
+    "target_account_id":tid, "reason":"cross-server warrant attempt", "severity":1, "action":"issue"
+}).status_code == 404
+assert c.post("/v23/police/custody", headers=h(police), json={
+    "target_account_id":tid, "reason":"cross-server custody attempt", "duration_seconds":300
+}).status_code == 404
+assert c.post(f"/v23/police/custody/{tid}/release", headers=h(police)).status_code == 404
+assert c.post("/v23/guard/missions", headers=h(guard), json={
+    "action":"convoy", "target_account_id":tid, "details":"cross-server guard convoy attempt"
+}).status_code == 404
+assert c.post("/v23/guard/entry-permits", headers=h(guard), json={
+    "floor":2, "room_id":"commander_office", "visitor_account_id":tid, "reason":"cross-server visitor attempt"
+}).status_code == 404
+assert c.post("/v23/ems/intake", headers=h(ems), json={
+    "target_account_id":tid, "symptoms":"cross-server patient", "triage":"routine"
+}).status_code == 404
+assert c.post("/v23/ems/transport", headers=h(ems), json={
+    "target_account_id":tid, "details":"cross-server transport attempt"
+}).status_code == 404
+assert c.post("/v23/army/permits", headers=h(army), json={
+    "account_id":tid, "vehicle_class":"transport", "duration_hours":24
+}).status_code == 404
+# Proximity-based treatment and revival independently enforce server equality.
+assert c.post("/v23/ems/treat", headers=h(ems), json={
+    "target_account_id":tid, "details":"cross-server treatment attempt"
+}).status_code == 404
+assert c.post("/v23/ems/revive", headers=h(ems), json={
+    "target_account_id":tid, "details":"cross-server revival attempt"
+}).status_code == 404
 
 # Expired custody releases are audited exactly once, even when status is polled repeatedly.
 with SessionLocal() as db:

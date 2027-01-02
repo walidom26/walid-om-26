@@ -93,7 +93,7 @@ with SessionLocal() as db:
         FactionVehicleLease.lease_token == vehicle_checkout.json()["lease_token"]
     ))
     assert vehicle_lease is not None and vehicle_lease.active is False
-    radio_stock = db.scalar(select(V23FactionStock).where(V23FactionStock.faction_id == "army", V23FactionStock.item_id == "radio"))
+    radio_stock = db.scalar(select(V23FactionStock).where(V23FactionStock.server_id == db.get(Account, commander_id).server_id, V23FactionStock.faction_id == "army", V23FactionStock.item_id == "radio"))
     assert radio_stock is not None and radio_stock.quantity == initial_radio_stock
 restarted_duty = client.post("/v27/factions/duty/start", headers=headers(commander))
 assert restarted_duty.status_code == 200, restarted_duty.text
@@ -134,6 +134,9 @@ start = client.post("/v95/army/operations", headers=headers(leader), json={"miss
 assert start.status_code == 200, start.text
 operation_id = start.json()["operation_id"]
 assert start.json()["next_stage"] == "briefing"
+with SessionLocal() as db:
+    created_operation = db.get(V23ArmyOperation, operation_id)
+    assert created_operation is not None and created_operation.server_id == "main"
 
 # Outsiders and different-unit members cannot join the operation.
 assert client.post(f"/v95/army/operations/{operation_id}/join", headers=headers(outsider)).status_code == 403

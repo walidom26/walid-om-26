@@ -1,5 +1,5 @@
 -- Reference schema. Runtime tables are created by SQLAlchemy in app/main.py.
-CREATE TABLE IF NOT EXISTS accounts (id BIGSERIAL PRIMARY KEY, email VARCHAR(254) UNIQUE NOT NULL, password_hash VARCHAR(256) NOT NULL, role VARCHAR(24) NOT NULL DEFAULT 'player', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+CREATE TABLE IF NOT EXISTS accounts (id BIGSERIAL PRIMARY KEY, email VARCHAR(254) UNIQUE NOT NULL, password_hash VARCHAR(256) NOT NULL, role VARCHAR(24) NOT NULL DEFAULT 'player', server_id VARCHAR(40) NOT NULL DEFAULT 'main', created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS profiles (id BIGSERIAL PRIMARY KEY, account_id BIGINT UNIQUE NOT NULL REFERENCES accounts(id), display_name VARCHAR(24) NOT NULL, level INT NOT NULL DEFAULT 1, xp INT NOT NULL DEFAULT 0, cash INT NOT NULL DEFAULT 2500, bank INT NOT NULL DEFAULT 10000, faction VARCHAR(32) NOT NULL DEFAULT 'Civilian', job VARCHAR(32) NOT NULL DEFAULT 'Unemployed', wanted INT NOT NULL DEFAULT 0, jail_until BIGINT NOT NULL DEFAULT 0, last_x DOUBLE PRECISION NOT NULL DEFAULT 0, last_y DOUBLE PRECISION NOT NULL DEFAULT 0.15, last_z DOUBLE PRECISION NOT NULL DEFAULT 8);
 CREATE TABLE IF NOT EXISTS wallet_transactions (id BIGSERIAL PRIMARY KEY, account_id BIGINT NOT NULL REFERENCES accounts(id), amount INT NOT NULL, kind VARCHAR(24) NOT NULL, reason VARCHAR(180) NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE TABLE IF NOT EXISTS admin_audit (id BIGSERIAL PRIMARY KEY, actor_account_id BIGINT NOT NULL REFERENCES accounts(id), target_account_id BIGINT REFERENCES accounts(id), action VARCHAR(32) NOT NULL, reason VARCHAR(300) NOT NULL, duration_seconds INT NOT NULL DEFAULT 0, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
@@ -26,6 +26,61 @@ CREATE TABLE IF NOT EXISTS property_furniture (id BIGSERIAL PRIMARY KEY, propert
 
 CREATE TABLE IF NOT EXISTS property_access (id BIGSERIAL PRIMARY KEY, property_id BIGINT NOT NULL REFERENCES owned_properties(id), account_id BIGINT NOT NULL REFERENCES accounts(id), access_level VARCHAR(16) NOT NULL DEFAULT 'guest');
 CREATE TABLE IF NOT EXISTS faction_memberships (account_id BIGINT PRIMARY KEY REFERENCES accounts(id), faction_id VARCHAR(32) NOT NULL, rank INT NOT NULL DEFAULT 1, on_duty BOOLEAN NOT NULL DEFAULT FALSE, last_salary BIGINT NOT NULL DEFAULT 0);
+
+CREATE TABLE IF NOT EXISTS v27_faction_tasks (
+    id BIGSERIAL PRIMARY KEY,
+    server_id VARCHAR(40) NOT NULL DEFAULT 'main',
+    faction_id VARCHAR(32) NOT NULL,
+    title VARCHAR(120) NOT NULL,
+    description VARCHAR(500) NOT NULL,
+    unit_id VARCHAR(40) NOT NULL DEFAULT 'general',
+    min_rank INTEGER NOT NULL DEFAULT 1,
+    status VARCHAR(16) NOT NULL DEFAULT 'open',
+    assigned_account_id BIGINT REFERENCES accounts(id),
+    created_at BIGINT NOT NULL,
+    claimed_at BIGINT,
+    completed_at BIGINT,
+    created_by BIGINT REFERENCES accounts(id)
+);
+CREATE INDEX IF NOT EXISTS ix_v27_faction_tasks_server_id ON v27_faction_tasks(server_id);
+CREATE INDEX IF NOT EXISTS ix_v27_faction_tasks_faction_id ON v27_faction_tasks(faction_id);
+CREATE INDEX IF NOT EXISTS ix_v27_faction_tasks_status ON v27_faction_tasks(status);
+CREATE INDEX IF NOT EXISTS ix_v27_faction_tasks_assigned_account_id ON v27_faction_tasks(assigned_account_id);
+
+CREATE TABLE IF NOT EXISTS v23_army_operations (
+    id BIGSERIAL PRIMARY KEY,
+    server_id VARCHAR(40) NOT NULL DEFAULT 'main',
+    leader_account_id BIGINT NOT NULL REFERENCES accounts(id),
+    unit_id VARCHAR(32) NOT NULL,
+    mission_id VARCHAR(48) NOT NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'active',
+    completed_stages INTEGER NOT NULL DEFAULT 0,
+    last_stage_at BIGINT NOT NULL DEFAULT 0,
+    briefing VARCHAR(1000) NOT NULL DEFAULT '',
+    report TEXT NOT NULL DEFAULT '',
+    review_note VARCHAR(1000) NOT NULL DEFAULT '',
+    reviewed_by BIGINT NULL,
+    created_at BIGINT NOT NULL,
+    submitted_at BIGINT NULL,
+    reviewed_at BIGINT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_server_id ON v23_army_operations(server_id);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_leader_account_id ON v23_army_operations(leader_account_id);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_unit_id ON v23_army_operations(unit_id);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_mission_id ON v23_army_operations(mission_id);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_status ON v23_army_operations(status);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operations_created_at ON v23_army_operations(created_at);
+CREATE TABLE IF NOT EXISTS v23_army_operation_members (
+    id BIGSERIAL PRIMARY KEY,
+    operation_id BIGINT NOT NULL REFERENCES v23_army_operations(id),
+    account_id BIGINT NOT NULL REFERENCES accounts(id),
+    joined_at BIGINT NOT NULL,
+    is_leader BOOLEAN NOT NULL DEFAULT FALSE,
+    CONSTRAINT uq_v23_army_operation_member UNIQUE(operation_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operation_members_operation_id ON v23_army_operation_members(operation_id);
+CREATE INDEX IF NOT EXISTS ix_v23_army_operation_members_account_id ON v23_army_operation_members(account_id);
+
 CREATE TABLE IF NOT EXISTS faction_member_units (account_id BIGINT PRIMARY KEY REFERENCES accounts(id), unit_id VARCHAR(40) NOT NULL DEFAULT 'general', assignment VARCHAR(64) NOT NULL DEFAULT 'general', mission_profile VARCHAR(64) NOT NULL DEFAULT 'standard', updated_by BIGINT, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 ALTER TABLE faction_member_units ADD COLUMN IF NOT EXISTS assignment VARCHAR(64) NOT NULL DEFAULT 'general';
 ALTER TABLE faction_member_units ADD COLUMN IF NOT EXISTS mission_profile VARCHAR(64) NOT NULL DEFAULT 'standard';
@@ -117,6 +172,29 @@ CREATE INDEX IF NOT EXISTS ix_v23_police_point_ledger_account_id ON v23_police_p
 CREATE INDEX IF NOT EXISTS ix_v23_police_point_ledger_task_id ON v23_police_point_ledger(task_id);
 CREATE TABLE IF NOT EXISTS v23_police_equipment_stock (id BIGSERIAL PRIMARY KEY, item_id VARCHAR(48) NOT NULL UNIQUE, quantity INTEGER NOT NULL DEFAULT 0, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW());
 CREATE INDEX IF NOT EXISTS ix_v23_police_equipment_stock_item_id ON v23_police_equipment_stock(item_id);
+
+CREATE TABLE IF NOT EXISTS v23_faction_stock_by_server (
+    id BIGSERIAL PRIMARY KEY,
+    server_id VARCHAR(40) NOT NULL DEFAULT 'main',
+    faction_id VARCHAR(32) NOT NULL,
+    item_id VARCHAR(48) NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_v23_faction_stock_server_item UNIQUE(server_id, faction_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS ix_v23_faction_stock_by_server_server_id ON v23_faction_stock_by_server(server_id);
+CREATE INDEX IF NOT EXISTS ix_v23_faction_stock_by_server_faction_id ON v23_faction_stock_by_server(faction_id);
+CREATE TABLE IF NOT EXISTS v23_police_equipment_stock_by_server (
+    id BIGSERIAL PRIMARY KEY,
+    server_id VARCHAR(40) NOT NULL DEFAULT 'main',
+    item_id VARCHAR(48) NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_v23_police_stock_server_item UNIQUE(server_id, item_id)
+);
+CREATE INDEX IF NOT EXISTS ix_v23_police_stock_by_server_server_id ON v23_police_equipment_stock_by_server(server_id);
+CREATE INDEX IF NOT EXISTS ix_v23_police_stock_by_server_item_id ON v23_police_equipment_stock_by_server(item_id);
+
 CREATE TABLE IF NOT EXISTS v23_police_equipment_leases (id BIGSERIAL PRIMARY KEY, account_id BIGINT NOT NULL REFERENCES accounts(id), item_id VARCHAR(48) NOT NULL, quantity INTEGER NOT NULL DEFAULT 1, active BOOLEAN NOT NULL DEFAULT TRUE, issued_at BIGINT NOT NULL, returned_at BIGINT, CONSTRAINT uq_v23_police_equipment_lease UNIQUE(account_id, item_id));
 CREATE INDEX IF NOT EXISTS ix_v23_police_equipment_leases_account_id ON v23_police_equipment_leases(account_id);
 CREATE INDEX IF NOT EXISTS ix_v23_police_equipment_leases_item_id ON v23_police_equipment_leases(item_id);
