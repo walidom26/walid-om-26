@@ -132,6 +132,13 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertNotIn("سباق الجمعة الأسبوعي", RACING_UI)
         self.assertNotIn("1,000,000$ + 15 ذهب", RACING_UI)
 
+    def test_duplicate_join_is_idempotent_and_never_charges_twice(self):
+        duplicate_branch = RACING.split("if existing:", 1)[1].split("total = len(", 1)[0]
+        self.assertIn('"already_joined": True', duplicate_branch)
+        self.assertIn('"entry_fee_paid": 0', duplicate_branch)
+        self.assertIn('bool(join_result.get("already_joined", false))', RACING_UI)
+        self.assertIn("لم يُخصم أي رسم إضافي", RACING_UI)
+
     def test_entry_fee_is_atomic_and_reported_to_players(self):
         self.assertIn('WEEKLY_RACE_ENTRY_FEE = 30_000', RACING)
         self.assertIn('entry_fee: Mapped[int] = mapped_column(Integer, default=WEEKLY_RACE_ENTRY_FEE, nullable=False)', RACING)
