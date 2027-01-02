@@ -376,6 +376,12 @@ def register_v103(
             raise HTTPException(409, "Training vehicle is unavailable")
         if vehicle.stored or not vehicle.lease_token or int(vehicle.lease_until) <= now:
             raise HTTPException(409, "Take the school car out of the garage before submitting a checkpoint")
+        vehicle_state_age = now - int(vehicle.last_state_at or 0)
+        if vehicle_state_age < 0 or vehicle_state_age > 10:
+            raise HTTPException(409, detail={
+                "message": "حالة سيارة التدريب قديمة؛ أعد الاتصال وأرسل موقع المركبة الحالي.",
+                "vehicle_state_age": vehicle_state_age,
+            })
         stage = int(session["stage"])
         if stage >= len(DRIVING_ROUTE):
             raise HTTPException(409, "Driving course is already complete")
