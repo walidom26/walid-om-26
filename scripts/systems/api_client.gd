@@ -1616,17 +1616,17 @@ func enroll_weapon_range() -> Error:
 func start_weapon_range() -> Error:
     return _send("v104_weapon_range_start", "/rp/weapon-range/start", HTTPClient.METHOD_POST, {}, true)
 
-func submit_weapon_range_shot(target_index: int, zone: String) -> Error:
+func submit_weapon_range_shot(ray_origin: Vector3, ray_direction: Vector3) -> Error:
     if weapon_range_session_id <= 0 or weapon_range_session_token.length() < 32:
         return ERR_INVALID_PARAMETER
-    if target_index < 0 or target_index > 3 or not zone in ["center","inner","outer","miss"]:
+    if ray_direction.length_squared() < 0.25:
         return ERR_INVALID_PARAMETER
     return _send("v104_weapon_range_shot", "/rp/weapon-range/shot", HTTPClient.METHOD_POST, {
         "session_id":weapon_range_session_id,
         "session_token":weapon_range_session_token,
         "shot_index":weapon_range_shots_fired,
-        "target_index":target_index,
-        "zone":zone
+        "ray_origin":[ray_origin.x, ray_origin.y, ray_origin.z],
+        "ray_direction":[ray_direction.x, ray_direction.y, ray_direction.z]
     }, true)
 
 func cancel_weapon_range() -> Error:
