@@ -51,9 +51,16 @@ assert "_store_local_vehicle_after_server_return" in main
 
 spawn = backend_main.split("def spawn_owned_vehicle(", 1)[1].split("\n@app.post", 1)[0]
 assert 'row.model_id in {"city_bus", "cargo_truck"} and not is_job_fleet_vehicle' in spawn
-assert "v28_license_applications" not in spawn
-assert "يلزم الحصول على رخصة قيادة سيارة" not in spawn
-assert "Civilian cars and motorcycles are freely drivable" in spawn
+assert '_require_vehicle_driving_authority(db, row, account, now)' in spawn
+assert backend_main.count('_require_vehicle_driving_authority(db, row, account, now)') >= 3
+assert 'def _has_current_car_license(' in backend_main
+assert 'def _require_vehicle_driving_authority(' in backend_main
+assert 'category == "motorcycle"' in backend_main
+assert "expires_at>:now" in backend_main
+assert "رخصة سياقة سيارة سارية مطلوبة للسيارات المدنية" in backend_main
+assert '"motorcycle_license_required": False' in school
+assert '"car_license_required": True' in school
+assert '"car_driving_course_optional": False' in school
 assert 'استلام الحافلة أو الشاحنة مسموح من مستودع الوظيفة فقط' in spawn
 assert "depot_distance > 45.0" in spawn
 
