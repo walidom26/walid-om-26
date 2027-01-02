@@ -4532,7 +4532,7 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     if active_market_listing: raise HTTPException(409,"Cancel the public used-car listing before driving")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==row.id,VehicleImpound.released==False))
     if impound: raise HTTPException(403,"Vehicle is impounded")
-    if is_owner and not row.stored and row.lease_until>now:
+    if is_owner and not row.stored and row.lease_until>now and mission_run is None:
         raise HTTPException(409,"Vehicle already has an active driving lease")
     if is_owner:
         db.execute(text("""UPDATE v83_gang_driver_leases SET status='expired',ended_at=:now,
