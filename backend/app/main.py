@@ -7519,7 +7519,7 @@ async def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn
                     raise HTTPException(409, "انتهت مهلة إنقاذ المصاب؛ لا يمكن اعتماد تسليم طبي متأخر")
 
                 health_before_handoff = int(patient.health)
-                patient.health = 75
+                patient.health = max(75, min(100, health_before_handoff))
                 patient.is_down = False
                 patient.updated_at = datetime.now(timezone.utc)
                 if timer:
@@ -7558,7 +7558,7 @@ async def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn
                     medic_id=account.id,
                     treatment="hospital_handoff",
                     health_before=health_before_handoff,
-                    health_after=75,
+                    health_after=int(patient.health),
                     created_at=now,
                 ))
                 db.add(RpEmergencyEvent(
@@ -7616,7 +7616,7 @@ async def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn
 
     return {"success": True, "incident": _rp_incident_payload(row),
             "patient_handoff": patient_to_handoff is not None,
-            "patient_health": 75 if patient_to_handoff is not None else None}
+            "patient_health": int(patient.health) if patient_to_handoff is not None else None}
 
 
 @app.post("/medical/supplies/issue")
