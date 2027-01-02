@@ -94,6 +94,10 @@ def main():
         assert state.status_code == 200, state.text
         assert state.json()["permit"]["active"] is False, state.json()
         assert state.json()["enrollment"]["enrolled"] is False, state.json()
+        wallet = client.get("/v29/documents/me", headers=headers)
+        assert wallet.status_code == 200, wallet.text
+        assert wallet.json()["documents"]["weapon_permit"]["active"] is False, wallet.json()
+        assert all(item["type"] != "weapon" for item in wallet.json()["documents"]["driving_license"]), wallet.json()
         legacy_only_start = client.post("/rp/weapon-range/start", headers=headers)
         assert legacy_only_start.status_code == 409, legacy_only_start.text
 
@@ -192,6 +196,10 @@ def main():
         status = client.get("/rp/weapon-range/state", headers=headers)
         assert status.status_code == 200 and status.json()["permit"]["active"] is True, status.text
         assert int(status.json()["permit"]["expires_at"]) == clock.time() + 365 * 86400
+        wallet_after_pass = client.get("/v29/documents/me", headers=headers)
+        assert wallet_after_pass.status_code == 200, wallet_after_pass.text
+        assert wallet_after_pass.json()["documents"]["weapon_permit"]["active"] is True, wallet_after_pass.json()
+        assert all(item["type"] != "weapon" for item in wallet_after_pass.json()["documents"]["driving_license"]), wallet_after_pass.json()
         duplicate_enrol = client.post("/rp/weapon-range/enroll", headers=headers)
         assert duplicate_enrol.status_code == 409, duplicate_enrol.text
     finally:
