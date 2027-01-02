@@ -3092,7 +3092,9 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 var mission_spawn_error_for_start: Error = ApiClient.spawn_owned_vehicle(mission_vehicle_id_for_start)
                 if mission_spawn_error_for_start != OK:
                     _online_feedback("تم تسجيل الوردية، لكن تعذر استدعاء مركبة المهمة من الخادم. أعد المحاولة من لوحة الوظائف.")
-            ApiClient.fetch_v22_job_state()
+                    ApiClient.fetch_v22_job_state()
+            else:
+                ApiClient.fetch_v22_job_state()
         "v22_job_state":
             var mission_vehicle_id_from_state := int(payload.get("mission_vehicle_id", 0))
             if mission_vehicle_id_from_state > 0 and active_server_vehicle_id != mission_vehicle_id_from_state:
@@ -3384,6 +3386,8 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             vehicle.call("configure_vehicle", payload.get("model", {}), saved_vehicle)
             var model_id := str(saved_vehicle.get("model_id", "compact_sedan"))
             VEHICLE_VISUAL_FACTORY.apply_model(vehicle, model_id, str(saved_vehicle.get("color", "")))
+            if model_id in ["city_bus", "cargo_truck"]:
+                ApiClient.fetch_v22_job_state()
             VitalsVehicleSystem.set_vehicle_snapshot(str(active_server_vehicle_id), {
                 "fuel": float(saved_vehicle.get("fuel", 100.0)),
                 "health": float(saved_vehicle.get("health", 1000.0)) / 10.0,
