@@ -15,7 +15,7 @@ def test_showroom_catalog_is_split_and_civilian_only():
     response = client.get("/vehicles/showrooms")
     assert response.status_code == 200
     showrooms = response.json()
-    assert [item["id"] for item in showrooms] == ["standard", "luxury", "sports", "motorcycles", "legendary"]
+    assert [item["id"] for item in showrooms] == ["standard", "luxury", "sports", "motorcycles", "legendary", "commercial"]
     ids = []
     for showroom in showrooms:
         vehicles = showroom["vehicles"]
@@ -28,7 +28,9 @@ def test_showroom_catalog_is_split_and_civilian_only():
     assert all(v["category"] == "sports" for v in by_id["sports"])
     assert all(v["category"] == "legendary" for v in by_id["legendary"])
     assert all(v["category"] == "motorcycle" for v in by_id["motorcycles"])
-    assert all(v["category"] not in {"luxury", "sports", "motorcycle"} for v in by_id["standard"])
+    assert all(v["category"] == "delivery" for v in by_id["commercial"])
+    assert "delivery_van" in {v["id"] for v in by_id["commercial"]}
+    assert all(v["category"] not in {"luxury", "sports", "motorcycle", "delivery"} for v in by_id["standard"])
 
 if __name__ == "__main__":
     test_showroom_catalog_is_split_and_civilian_only()
