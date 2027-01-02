@@ -10,25 +10,31 @@ from typing import Any
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, select, text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, inspect as sa_inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Mapped, Session, mapped_column
+from .vehicle_rules import vehicle_class
 
 try:
     WEEKLY_RACE_TIMEZONE = ZoneInfo("Africa/Algiers")
 except ZoneInfoNotFoundError:
     WEEKLY_RACE_TIMEZONE = timezone(timedelta(hours=1), name="Africa/Algiers")
 WEEKLY_RACE_HOUR = 20
-WEEKLY_RACE_WEEKDAY = 4
+WEEKLY_RACE_WEEKDAYS = (1, 4)  # Tuesday and Friday, Africa/Algiers
+WEEKLY_RACE_ENTRY_FEE = 30_000
 
 
 def next_weekly_race_start(now_utc: datetime | None = None) -> datetime:
+    """Return the next Tuesday/Friday 20:00 slot in Algeria local time."""
     current = (now_utc or datetime.now(timezone.utc)).astimezone(WEEKLY_RACE_TIMEZONE)
-    days = (WEEKLY_RACE_WEEKDAY - current.weekday()) % 7
-    candidate = current.replace(hour=WEEKLY_RACE_HOUR, minute=0, second=0, microsecond=0) + timedelta(days=days)
-    if current > candidate:
-        candidate += timedelta(days=7)
-    return candidate.astimezone(timezone.utc)
+    candidates = []
+    for weekday in WEEKLY_RACE_WEEKDAYS:
+        days = (weekday - current.weekday()) % 7
+        candidate = current.replace(hour=WEEKLY_RACE_HOUR, minute=0, second=0, microsecond=0) + timedelta(days=days)
+        if current > candidate:
+            candidate += timedelta(days=7)
+        candidates.append(candidate)
+    return min(candidates).astimezone(timezone.utc)
 
 
 def register_v52(app, context: dict[str, Any]) -> None:
@@ -39,6 +45,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
     WalletTransaction = context["WalletTransaction"]
     OwnedVehicle = context["OwnedVehicle"]
     PlayerState = context["PlayerState"]
+    vehicle_catalog = context["vehicle_catalog"]
     current_account = context["current_account"]
     admin_account = context["admin_account"]
     db_dep = context["db_dep"]
@@ -82,6 +89,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         status: Mapped[str] = mapped_column(String(16), default="open", index=True)
         checkpoint_keys_json: Mapped[str] = mapped_column(Text)
         max_players: Mapped[int] = mapped_column(Integer, default=100)
+        entry_fee: Mapped[int] = mapped_column(Integer, default=WEEKLY_RACE_ENTRY_FEE, nullable=False)
         created_by: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
         created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
         started_at: Mapped[int] = mapped_column(Integer, default=0)
@@ -123,6 +131,14 @@ def register_v52(app, context: dict[str, Any]) -> None:
         created_at: Mapped[int] = mapped_column(Integer, default=0)
 
     Base.metadata.create_all(bind=engine)
+    # Base.metadata.create_all does not add columns to existing production tables.
+    # Apply this additive migration for existing SQLite/PostgreSQL installations.
+    race_columns = {column["name"] for column in sa_inspect(engine).get_columns("v52_races")}
+    if "entry_fee" not in race_columns:
+        with engine.begin() as connection:
+            connection.exec_driver_sql(
+                "ALTER TABLE v52_races ADD COLUMN entry_fee INTEGER NOT NULL DEFAULT 30000"
+            )
 
     class CheckpointDefinition(BaseModel):
         key: str = Field(min_length=1, max_length=64)
@@ -135,6 +151,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         title: str = Field(min_length=3, max_length=80)
         checkpoints: list[CheckpointDefinition] = Field(min_length=2, max_length=50)
         max_players: int = Field(default=100, ge=2, le=100)
+        entry_fee: int = Field(default=WEEKLY_RACE_ENTRY_FEE, ge=0, le=1_000_000)
 
     class RaceJoinIn(BaseModel):
         vehicle_id: int = Field(gt=0)
@@ -161,10 +178,28 @@ def register_v52(app, context: dict[str, Any]) -> None:
         for previous in pending:
             _advance_weekly_race(db, previous)
         scheduled_utc = next_weekly_race_start()
-        week_key = scheduled_utc.astimezone(WEEKLY_RACE_TIMEZONE).strftime("%G-W%V")
+        scheduled_local = scheduled_utc.astimezone(WEEKLY_RACE_TIMEZONE)
+        # A date key allows two independent championships in the same ISO week.
+        week_key = scheduled_local.strftime("%Y%m%d")
         existing = db.get(V52WeeklyRaceSchedule, week_key)
         if existing:
             return existing
+        # Reuse a still-future schedule created by the previous ISO-week scheme.
+        # This prevents a deployment from leaving an old Friday event beside the
+        # newly-created Tuesday/Friday calendar entry.
+        local_day_start = scheduled_local.replace(hour=0, minute=0, second=0, microsecond=0)
+        local_day_end = local_day_start + timedelta(days=1)
+        existing_legacy = db.scalar(select(V52WeeklyRaceSchedule).where(
+            V52WeeklyRaceSchedule.scheduled_start_at >= int(local_day_start.timestamp()),
+            V52WeeklyRaceSchedule.scheduled_start_at < int(local_day_end.timestamp()),
+            V52WeeklyRaceSchedule.status.in_(["scheduled", "running"]),
+        ).order_by(V52WeeklyRaceSchedule.scheduled_start_at.asc()).limit(1))
+        if existing_legacy:
+            existing_legacy.week_key = week_key
+            db.commit()
+            db.refresh(existing_legacy)
+            return existing_legacy
+        weekday_name = "الثلاثاء" if scheduled_local.weekday() == 1 else "الجمعة"
         points = [
             {"key": "start", "x": 0.0, "y": 0.0, "z": -48.0, "radius": 14.0},
             {"key": "north_bend", "x": 48.0, "y": 0.0, "z": -48.0, "radius": 14.0},
@@ -172,7 +207,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
             {"key": "south_curve", "x": 48.0, "y": 0.0, "z": 48.0, "radius": 14.0},
             {"key": "finish", "x": 0.0, "y": 0.0, "z": 72.0, "radius": 14.0},
         ]
-        race = V52Race(title="سباق الجمعة الأسبوعي", status="open", checkpoint_keys_json=json.dumps(points, ensure_ascii=False), max_players=100, created_by=creator_id)
+        race = V52Race(title=f"سباق {weekday_name} الأسبوعي", status="open", checkpoint_keys_json=json.dumps(points, ensure_ascii=False), max_players=100, entry_fee=WEEKLY_RACE_ENTRY_FEE, created_by=creator_id)
         db.add(race)
         db.flush()
         schedule = V52WeeklyRaceSchedule(week_key=week_key, race_id=race.id, scheduled_start_at=int(scheduled_utc.timestamp()), status="scheduled", created_at=now)
@@ -200,7 +235,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         for entry in unfinished:
             entry.status = "dnf"
         rows = db.scalars(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id, V52RaceEntry.status == "finished").order_by(V52RaceEntry.finished_at.asc(), V52RaceEntry.id.asc()).limit(10).with_for_update()).all()
-        rewards = [(1, 1_000_000, 15), (2, 700_000, 10), (3, 400_000, 5), (4, 200_000, 0), (5, 100_000, 0), (6, 50_000, 0), (7, 28_000, 0), (8, 14_000, 0), (9, 7_000, 0), (10, 5_000, 0)]
+        rewards = [(1, 800_000, 30), (2, 500_000, 20), (3, 300_000, 10), (4, 180_000, 5), (5, 120_000, 0), (6, 90_000, 0), (7, 65_000, 0), (8, 45_000, 0), (9, 30_000, 0), (10, 20_000, 0)]
         results = []
         for row, (place, cash, gold) in zip(rows, rewards):
             existing = db.scalar(select(V52RacePrize.id).where(V52RacePrize.race_id == race_id, V52RacePrize.account_id == row.account_id))
@@ -268,6 +303,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
             "title": race.title,
             "status": race.status,
             "max_players": race.max_players,
+            "entry_fee": int(race.entry_fee),
             "checkpoint_count": len(json.loads(race.checkpoint_keys_json)),
             "checkpoints": json.loads(race.checkpoint_keys_json),
             "my_entry": _my_race_entry(db, race.id, account_id),
@@ -292,7 +328,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         keys = [item["key"].strip() for item in checkpoints]
         if any(not k or len(k) > 64 for k in keys) or len(set(keys)) != len(keys):
             raise HTTPException(400, "نقاط المسار غير صالحة أو مكررة")
-        race = V52Race(title=data.title.strip(), checkpoint_keys_json=json.dumps(checkpoints), max_players=data.max_players, created_by=account.id)
+        race = V52Race(title=data.title.strip(), checkpoint_keys_json=json.dumps(checkpoints), max_players=data.max_players, entry_fee=data.entry_fee, created_by=account.id)
         db.add(race)
         db.commit()
         db.refresh(race)
@@ -303,7 +339,8 @@ def register_v52(app, context: dict[str, Any]) -> None:
         schedule = _ensure_weekly_race(db, account.id)
         race = _advance_weekly_race(db, schedule)
         now = int(datetime.now(timezone.utc).timestamp())
-        return {"timezone": "Africa/Algiers", "weekday": "Friday", "local_start": "20:00", "week_key": schedule.week_key, "race_id": schedule.race_id, "status": schedule.status, "scheduled_start_at": schedule.scheduled_start_at, "seconds_until_start": max(0, schedule.scheduled_start_at - now), "race_status": race.status if race else "invalid", "max_players": 100}
+        scheduled_local = datetime.fromtimestamp(schedule.scheduled_start_at, timezone.utc).astimezone(WEEKLY_RACE_TIMEZONE)
+        return {"timezone": "Africa/Algiers", "weekday": "Tuesday" if scheduled_local.weekday() == 1 else "Friday", "local_start": "20:00", "week_key": schedule.week_key, "race_id": schedule.race_id, "status": schedule.status, "scheduled_start_at": schedule.scheduled_start_at, "seconds_until_start": max(0, schedule.scheduled_start_at - now), "race_status": race.status if race else "invalid", "max_players": 100, "entry_fee": WEEKLY_RACE_ENTRY_FEE}
 
     @app.get("/v52/races")
     def v52_list_races(account=Depends(current_account), db: Session = Depends(race_write_db_dep)):
@@ -322,25 +359,49 @@ def register_v52(app, context: dict[str, Any]) -> None:
             raise HTTPException(409, "انتهى التسجيل؛ يبدأ السباق الأسبوعي تلقائياً عند الساعة 20:00")
         existing = db.scalar(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id, V52RaceEntry.account_id == account.id))
         if existing:
-            return {"joined": True, "entry_id": existing.id}
+            # Duplicate requests are idempotent: acknowledge the existing entry
+            # and explicitly report that no second participation fee was charged.
+            return {"joined": True, "already_joined": True, "entry_id": existing.id, "entry_fee_paid": 0}
         total = len(db.scalars(select(V52RaceEntry.id).where(V52RaceEntry.race_id == race_id)).all())
         if total >= race.max_players:
             raise HTTPException(409, "اكتمل العدد الأقصى للمتسابقين")
-        profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
+        profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
         if not profile:
             raise HTTPException(404, "ملف اللاعب غير موجود")
+        entry_fee = max(0, int(race.entry_fee))
+        if int(profile.cash) < entry_fee:
+            raise HTTPException(409, f"تحتاج إلى {entry_fee:,}$ نقداً للتسجيل في السباق")
         now = int(datetime.now(timezone.utc).timestamp())
         vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.id == data.vehicle_id, OwnedVehicle.owner_account_id == account.id))
         if not vehicle or vehicle.stored or vehicle.health <= 0 or not vehicle.lease_token or vehicle.lease_until <= now:
-            raise HTTPException(409, "يجب إخراج سيارة سليمة تملكها بعهدة قيادة نشطة قبل التسجيل")
-        license_row = db.execute(text("SELECT id FROM v28_license_applications WHERE account_id=:a AND license_type='car' AND status='active' AND expires_at>:n ORDER BY id DESC LIMIT 1"), {"a": account.id, "n": now}).first()
-        if not license_row:
-            raise HTTPException(403, "تحتاج إلى رخصة قيادة سارية للمشاركة في السباق")
+            raise HTTPException(409, "يجب إخراج مركبة مدنية سليمة تملكها بعهدة قيادة نشطة قبل التسجيل")
+        vehicle_spec = vehicle_catalog.get(str(vehicle.model_id), {})
+        vehicle_category = vehicle_class(vehicle_spec)
+        vehicle_extras = vehicle.extras_json or ""
+        if (vehicle_category in {"bus", "truck"} or vehicle.model_id in {"city_bus", "cargo_truck"}
+                or vehicle_spec.get("faction")
+                or '"job_fleet"' in vehicle_extras or '"driving_school"' in vehicle_extras):
+            raise HTTPException(403, "مركبات الوظائف والتدريب والفصائل غير مؤهلة لسباقات المواطنين")
+        # Motorcycles have a separate licence class and are explicitly exempt
+        # from the civilian car-driving licence requirement.
+        if vehicle_category != "motorcycle":
+            license_row = db.execute(text("""
+                SELECT id FROM v28_license_applications
+                WHERE account_id=:a AND server_id=:server AND license_type='car'
+                  AND status='active' AND expires_at>:n
+                ORDER BY id DESC LIMIT 1
+            """), {"a": account.id, "server": account.server_id, "n": now}).first()
+            if not license_row:
+                raise HTTPException(403, "تحتاج إلى رخصة قيادة سيارة سارية للمشاركة بهذا النوع من المركبات")
+        # Charge only after every eligibility check, in the same serialized
+        # transaction as the unique race entry (duplicate retries above are free).
+        profile.cash = int(profile.cash) - entry_fee
+        db.add(WalletTransaction(account_id=account.id, amount=-entry_fee, kind="race_entry", reason=f"Race #{race_id} entry fee"))
         entry = V52RaceEntry(race_id=race_id, account_id=account.id, display_name=profile.display_name, vehicle_id=vehicle.id)
         db.add(entry)
         db.commit()
         db.refresh(entry)
-        return {"joined": True, "entry_id": entry.id, "registered_players": total + 1, "max_players": race.max_players}
+        return {"joined": True, "entry_id": entry.id, "registered_players": total + 1, "max_players": race.max_players, "entry_fee_paid": entry_fee, "cash_balance": int(profile.cash)}
 
     @app.post("/v52/races/{race_id}/start")
     def v52_start_race(race_id: int, account=Depends(admin_account), db: Session = Depends(race_write_db_dep)):

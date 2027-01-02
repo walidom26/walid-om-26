@@ -47,9 +47,15 @@ def register_v57_fleet(app, Base, engine, current_account, db_dep,
 
     @app.get("/v57/fleet/active")
     def v57_active_fleet(account=Depends(current_account), db=Depends(db_dep)):
+        now = int(time.time())
+        member = db.get(FactionMembership, account.id)
+        if not member:
+            return {"active": False, "vehicle": None}
         lease = db.scalar(select(FactionVehicleLease).where(
             FactionVehicleLease.account_id == account.id,
-            FactionVehicleLease.active == True
+            FactionVehicleLease.faction_id == member.faction_id,
+            FactionVehicleLease.active == True,
+            FactionVehicleLease.expires_at > now
         ).order_by(FactionVehicleLease.id.desc()).limit(1))
         if not lease:
             return {"active": False, "vehicle": None}
@@ -102,17 +108,16 @@ def register_v57_fleet(app, Base, engine, current_account, db_dep,
 
     @app.get("/v57/fleet/history")
     def v57_fleet_history(limit: int = 50, account=Depends(current_account), db=Depends(db_dep)):
+        # This is an account-owned audit trail and remains accessible after faction changes.
         member = db.get(FactionMembership, account.id)
-        if not member:
-            raise HTTPException(403, "Faction membership required")
         safe_limit = max(1, min(limit, 100))
         rows = db.scalars(select(FleetReturn).where(
-            FleetReturn.account_id == account.id,
-            FleetReturn.faction_id == member.faction_id
+            FleetReturn.account_id == account.id
         ).order_by(FleetReturn.returned_at.desc()).limit(safe_limit)).all()
-        return {"faction_id": member.faction_id, "returns": [
-            {"lease_id": row.lease_id, "model_id": row.model_id, "fuel_percent": row.fuel_percent,
-             "condition": row.condition, "damage_note": row.damage_note, "returned_at": row.returned_at}
+        return {"current_faction_id": member.faction_id if member else None, "returns": [
+            {"lease_id": row.lease_id, "faction_id": row.faction_id, "model_id": row.model_id,
+             "fuel_percent": row.fuel_percent, "condition": row.condition,
+             "damage_note": row.damage_note, "returned_at": row.returned_at}
             for row in rows
         ]}
 
@@ -128,6 +133,10 @@ def register_v57_fleet(app, Base, engine, current_account, db_dep,
         member = db.get(FactionMembership, account.id)
         if not member or member.faction_id != lease.faction_id:
             raise HTTPException(403, "Faction membership does not match this vehicle lease")
+        if not member.on_duty:
+            raise HTTPException(403, "An active faction duty shift is required to inspect a fleet vehicle")
+        if lease.expires_at and lease.expires_at <= int(time.time()):
+            raise HTTPException(409, "This vehicle lease has expired; return it before requesting an inspection")
         if data.condition in ("minor_damage", "major_damage", "out_of_service") and len(data.damage_note.strip()) < 8:
             raise HTTPException(422, "Describe the vehicle damage (at least 8 characters)")
         existing = db.scalar(select(FleetInspection.id).where(FleetInspection.lease_id == lease.id))

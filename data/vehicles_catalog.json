@@ -279,19 +279,21 @@
       "id": "city_bus",
       "label_ar": "حافلة مدينة",
       "class": "bus",
-      "price": 90000,
+      "price": 0,
       "seats": 28,
       "max_speed_mps": 28,
-      "faction": null
+      "faction": null,
+      "access": "job_only"
     },
     {
       "id": "cargo_truck",
       "label_ar": "شاحنة بضائع",
       "class": "truck",
-      "price": 110000,
+      "price": 0,
       "seats": 3,
       "max_speed_mps": 32,
-      "faction": null
+      "faction": null,
+      "access": "job_only"
     },
     {
       "id": "police_sedan",

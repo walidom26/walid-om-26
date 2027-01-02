@@ -457,15 +457,19 @@
       "id": "bus_01",
       "name_ar": "حافلة",
       "class": "public_transport",
-      "price": 110000,
-      "max_speed": 115
+      "price": 0,
+      "max_speed": 115,
+      "access": "job_only",
+      "ownership": "server_fleet"
     },
     {
       "id": "truck_01",
       "name_ar": "شاحنة نقل",
       "class": "heavy",
-      "price": 145000,
-      "max_speed": 105
+      "price": 0,
+      "max_speed": 105,
+      "access": "job_only",
+      "ownership": "server_fleet"
     },
     {
       "id": "police_01",

@@ -194,6 +194,25 @@ func clear_gps_destination() -> void:
     queue_redraw()
 
 
+func set_gps_destination_world(position: Vector3) -> void:
+    if _road_graph.get_point_count() <= 0:
+        return
+    var destination_id := _road_graph.get_closest_point(position)
+    if destination_id < 0:
+        return
+    var snapped_position := _road_graph.get_point_position(destination_id)
+    if position.distance_to(snapped_position) > GPS_MAX_SNAP_DISTANCE:
+        return
+    _gps_destination = snapped_position
+    _gps_active = true
+    _last_route_origin = Vector3(INF, INF, INF)
+    _rebuild_gps_route()
+    gps_destination_changed.emit(true, _gps_destination, _gps_route_length)
+    queue_redraw()
+
+
+
+
 func _gui_input(event: InputEvent) -> void:
     var activate := false
     var local_position := Vector2.ZERO

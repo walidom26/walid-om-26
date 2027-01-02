@@ -7,8 +7,8 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "police-v32.db
 os.environ["JWT_SECRET"] = "test-only-police-v32-secret-000000000000"
 
 from fastapi.testclient import TestClient
-from sqlalchemy import select
-from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, WalletTransaction, CourtCase
+from sqlalchemy import select, text
+from app.main import app, SessionLocal, Account, Profile, FactionMembership, FactionMemberUnit, WalletTransaction, CourtCase, FactionActionLog
 
 client = TestClient(app)
 
@@ -41,9 +41,31 @@ assert board.status_code == 200, board.text
 patrol = next(task for task in board.json()["tasks"] if task["title"] == "دورية ميدانية")
 assert patrol["available"] is True
 assert client.post("/v27/factions/tasks/claim", headers=police_headers, json={"task_id": patrol["id"]}).status_code == 200
+patrol_action = client.post("/v23/police/actions", headers=police_headers, json={"action": "report", "details": "بلاغ ميداني موثق بعد استلام مهمة الدورية."})
+assert patrol_action.status_code == 200, patrol_action.text
+with SessionLocal() as db:
+    latest_report = db.scalar(select(FactionActionLog.id).where(
+        FactionActionLog.account_id == police_id,
+        FactionActionLog.faction_id == "police",
+        FactionActionLog.action_key == "police.report",
+    ).order_by(FactionActionLog.id.desc()))
+    claim_cursor = db.execute(text(
+        "SELECT claimed_action_log_id FROM v27_faction_tasks WHERE id=:task"
+    ), {"task": patrol["id"]}).scalar_one()
+    assert latest_report is not None and latest_report > claim_cursor, (latest_report, claim_cursor)
 completed = client.post("/v27/factions/tasks/complete", headers=police_headers, json={"task_id": patrol["id"], "report": "تمت الدورية وتوثيق الملاحظات."})
-assert completed.status_code == 200 and completed.json()["police_points_awarded"] == 20, completed.text
+assert completed.status_code == 200 and completed.json()["status"] == "pending_review", completed.text
+assert completed.json()["service_points_awarded"] == 0, completed.json()
 assert client.post("/v27/factions/tasks/complete", headers=police_headers, json={"task_id": patrol["id"], "report": "محاولة التكرار."}).status_code == 403
+leader_token, leader_id = register("police-v32-leader@test.invalid", "PoliceV32Leader")
+leader_headers = headers(leader_token)
+with SessionLocal() as db:
+    db.add(FactionMembership(account_id=leader_id, faction_id="police", rank=12, on_duty=True))
+    db.commit()
+review = client.post("/v27/factions/tasks/review", headers=leader_headers, json={
+    "task_id": patrol["id"], "decision": "approve", "reason": "تمت مراجعة سجل البلاغ ومحتوى المهمة."
+})
+assert review.status_code == 200 and review.json()["points_awarded"] == 20, review.text
 points = client.get("/v23/police/points", headers=police_headers)
 assert points.status_code == 200 and points.json()["points"] == 20, points.text
 

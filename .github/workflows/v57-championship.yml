@@ -1,0 +1,55 @@
+name: V57 Persistent Championship
+on:
+  push:
+    branches: [main, master, feature/driving-school-job-only-fleet]
+    paths:
+      - "backend/app/main.py"
+      - "backend/app/v56_weekly_race_schedule.py"
+      - "backend/app/v57_friday_championship.py"
+      - "backend/app/v57_championship_service.py"
+      - "backend/app/v57_economy_and_race_prizes.py"
+      - "backend/tests/v57_championship_test.py"
+      - "tests/test_v57_championship_service.py"
+      - ".github/workflows/v57-championship.yml"
+      - "tests/test_weapon_range_v104.py"
+      - "scripts/main.gd"
+      - "scripts/systems/api_client.gd"
+  pull_request:
+    paths:
+      - "backend/app/main.py"
+      - "backend/app/v56_weekly_race_schedule.py"
+      - "backend/app/v57_friday_championship.py"
+      - "backend/app/v57_championship_service.py"
+      - "backend/app/v57_economy_and_race_prizes.py"
+      - "backend/tests/v57_championship_test.py"
+      - "tests/test_v57_championship_service.py"
+      - ".github/workflows/v57-championship.yml"
+      - "tests/test_weapon_range_v104.py"
+      - "scripts/main.gd"
+      - "scripts/systems/api_client.gd"
+  workflow_dispatch:
+jobs:
+  championship-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install backend and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r backend/requirements.txt pytest
+      - name: Compile championship service and app
+        run: python -m compileall -q backend/app/v57_championship_service.py backend/app/v57_friday_championship.py backend/app/main.py
+      - name: Run persistent championship lifecycle smoke test
+        env:
+          PYTHONPATH: backend
+        run: python backend/tests/v57_championship_test.py
+      - name: Run V57 backend and Godot integration contracts
+        run: |
+          python tests/test_v57_championship_service.py
+          python tests/test_weapon_range_v104.py

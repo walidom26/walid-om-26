@@ -3,7 +3,8 @@ fd, dbpath = tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL'] = 'sqlite:///' + dbpath
 os.environ['JWT_SECRET'] = 'test-secret-v22-only'
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal, Account, Profile, JobRun, V22EconomyAudit, live_world
+from sqlalchemy import text
+from app.main import app, SessionLocal, Account, Profile, JobRun, PlayerState, OwnedVehicle, V22EconomyAudit, live_world
 c=TestClient(app)
 def register(email,name):
  r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text
@@ -11,7 +12,10 @@ def register(email,name):
 def h(token): return {'Authorization':'Bearer '+token}
 _live_sessions = {}
 def set_live_pose(account_id, waypoint):
-    room = f"v22-test-{account_id}"
+    with SessionLocal() as db:
+        owner = db.get(Account, account_id)
+        server_id = str(owner.server_id if owner else "main")
+    room = f"{server_id}:v22-test-{account_id}"
     ws = _live_sessions.setdefault(account_id, object())
     x, z = float(waypoint["x"]), float(waypoint["z"])
     live_world.by_account[account_id] = (room, ws)
@@ -120,6 +124,159 @@ with SessionLocal() as db:
 assert c.get('/v22/properties/commercial/catalog',headers=h(b)).json()[0]['available'] is True
 commercial=c.post('/v22/properties/commercial/buy',headers=h(b),json={'site_key':'market_stall','idempotency_key':'v22-commercial-buy-0001'}); assert commercial.status_code==200,commercial.text
 assert c.post('/v22/properties/commercial/buy',headers=h(a),json={'site_key':'market_stall','idempotency_key':'v22-commercial-buy-0002'}).status_code==409
+# Government buses and trucks are temporary custody, never personal ownership.
+fleet_token, fleet_account_id = register('v22-fleet-driver@example.com','FleetDriver')
+fleet_headers = h(fleet_token)
+with SessionLocal() as db:
+    fleet_profile = db.get(Profile, fleet_account_id)
+    fleet_profile.job = 'bus_driver'
+    fleet_state = db.get(PlayerState, fleet_account_id)
+    if fleet_state is None:
+        fleet_state = PlayerState(account_id=fleet_account_id, x=-82.0, y=0.15, z=-18.0)
+        db.add(fleet_state)
+    else:
+        fleet_state.x, fleet_state.y, fleet_state.z = -82.0, 0.15, -18.0
+    db.commit()
+fleet_run = c.post('/v22/jobs/start', headers=fleet_headers)
+assert fleet_run.status_code == 200, fleet_run.text
+fleet_run_id = int(fleet_run.json()['run_id'])
+set_live_pose(fleet_account_id, {"x": -82.0, "z": -18.0})
+dispatch = c.post('/rp/job-fleet/dispatch', headers=fleet_headers)
+assert dispatch.status_code == 200, dispatch.text
+fleet_vehicle_id = int(dispatch.json()['vehicle_id'])
+fleet_session_id = int(dispatch.json()['session_id'])
+assert dispatch.json()['job_id'] == 'bus_driver'
+assert c.post('/rp/job-fleet/dispatch', headers=fleet_headers).json()['already_dispatched'] is True
+with SessionLocal() as db:
+    fleet_session = db.execute(text('SELECT * FROM v103_job_fleet_sessions WHERE id=:id'), {'id':fleet_session_id}).mappings().one()
+    assert int(fleet_session['job_run_id']) == fleet_run_id
+    assert int(fleet_session['vehicle_id']) == fleet_vehicle_id
+    fleet_vehicle = db.get(OwnedVehicle, fleet_vehicle_id)
+    assert fleet_vehicle and fleet_vehicle.model_id == 'city_bus'
+    assert '"job_fleet"' in fleet_vehicle.extras_json
+# Transport shift checkpoints cannot be completed while the government vehicle is still stored.
+uncollected_progress = c.post('/v22/jobs/progress', headers=fleet_headers,
+    json={'run_id':fleet_run_id,'stage':'1','idempotency_key':'v22-fleet-without-vehicle'})
+assert uncollected_progress.status_code == 409, uncollected_progress.text
+# Temporary fleet is excluded from citizen garage, ownership records and all sale channels.
+assert all(int(row['id']) != fleet_vehicle_id for row in c.get('/vehicles/mine', headers=fleet_headers).json())
+fleet_wallet = c.get('/v29/documents/me', headers=fleet_headers)
+assert fleet_wallet.status_code == 200, fleet_wallet.text
+assert all(int(row['id']) != fleet_vehicle_id for row in fleet_wallet.json()['documents']['ownership']['vehicles'])
+assert c.post(f'/vehicles/{fleet_vehicle_id}/sale-offers', headers=fleet_headers,
+              json={'buyer_account_id':bid,'price':1000}).status_code == 403
+assert c.post('/vehicles/market-listings', headers=fleet_headers,
+              json={'vehicle_id':fleet_vehicle_id,'price':1000,'duration_hours':24}).status_code == 403
+spawned_fleet = c.post(f'/vehicles/{fleet_vehicle_id}/spawn', headers=fleet_headers)
+assert spawned_fleet.status_code == 200, spawned_fleet.text
+fleet_lease_token = spawned_fleet.json()['lease_token']
+assert len(fleet_lease_token) >= 32
+# Temporary assets cannot be converted into personal, upgraded, registered or insured assets.
+assert c.post(f'/vehicles/{fleet_vehicle_id}/service', headers=fleet_headers,
+              json={'action':'repair'}).status_code == 403
+assert c.patch(f'/vehicles/{fleet_vehicle_id}/customize', headers=fleet_headers,
+               json={'color':'#FFFFFF'}).status_code == 403
+assert c.post(f'/vehicles/{fleet_vehicle_id}/upgrade', headers=fleet_headers,
+              json={'upgrade':'engine'}).status_code == 403
+assert c.post(f'/vehicles/{fleet_vehicle_id}/insurance', headers=fleet_headers,
+              json={'action':'renew'}).status_code == 403
+assert c.post(f'/rp/civic/vehicles/{fleet_vehicle_id}/register', headers=fleet_headers).status_code == 403
+# Repeating dispatch while the vehicle is already spawned must report it as outside,
+# not trigger a second spawn attempt from the client.
+repeat_dispatch = c.post('/rp/job-fleet/dispatch', headers=fleet_headers)
+assert repeat_dispatch.status_code == 200, repeat_dispatch.text
+assert repeat_dispatch.json()['already_dispatched'] is True
+assert repeat_dispatch.json()['vehicle_is_out'] is True
+# Expiring the four-hour session while its vehicle lease is still live must
+# atomically return the old vehicle, revoke its key, and permit redispatch.
+with SessionLocal() as db:
+    db.execute(text("UPDATE v103_job_fleet_sessions SET expires_at=:expired WHERE id=:id"),
+               {"expired": int(time.time()) - 1, "id": fleet_session_id})
+    fleet_vehicle = db.get(OwnedVehicle, fleet_vehicle_id)
+    fleet_vehicle.lease_until = int(time.time()) + 3600
+    db.commit()
+expired_lease_token = fleet_lease_token
+redispatch = c.post('/rp/job-fleet/dispatch', headers=fleet_headers)
+assert redispatch.status_code == 200, redispatch.text
+assert redispatch.json()["already_dispatched"] is False
+assert int(redispatch.json()["vehicle_id"]) == fleet_vehicle_id
+old_fleet_session_id = fleet_session_id
+fleet_session_id = int(redispatch.json()["session_id"])
+with SessionLocal() as db:
+    expired_session = db.execute(text(
+        "SELECT status,returned_at FROM v103_job_fleet_sessions WHERE id=:id"),
+        {"id": old_fleet_session_id}).mappings().one()
+    renewed_session = db.execute(text(
+        "SELECT status,vehicle_id FROM v103_job_fleet_sessions WHERE id=:id"),
+        {"id": fleet_session_id}).mappings().one()
+    fleet_vehicle = db.get(OwnedVehicle, fleet_vehicle_id)
+    assert expired_session["status"] == "expired" and int(expired_session["returned_at"]) > 0
+    assert renewed_session["status"] == "active" and int(renewed_session["vehicle_id"]) == fleet_vehicle_id
+    assert fleet_vehicle.stored is True and fleet_vehicle.locked is True
+    assert fleet_vehicle.lease_token is None and int(fleet_vehicle.lease_until) == 0
+old_lease_attempt = c.post(f'/vehicles/{fleet_vehicle_id}/state', headers=fleet_headers,
+    json={'lease_token':expired_lease_token,'x':-79.0,'y':0.15,'z':-18.0,'heading':0.0,'speed':1.0})
+assert old_lease_attempt.status_code == 409, old_lease_attempt.text
+renewed_spawn = c.post(f'/vehicles/{fleet_vehicle_id}/spawn', headers=fleet_headers)
+assert renewed_spawn.status_code == 200, renewed_spawn.text
+fleet_lease_token = renewed_spawn.json()['lease_token']
+assert fleet_lease_token and fleet_lease_token != expired_lease_token
+# Abandoning the exact shift immediately stores the government vehicle and invalidates its lease.
+abandon_fleet = c.post(f'/v22/jobs/abandon/{fleet_run_id}', headers=fleet_headers)
+assert abandon_fleet.status_code == 200, abandon_fleet.text
+assert fleet_vehicle_id in abandon_fleet.json()['fleet_vehicles_returned']
+with SessionLocal() as db:
+    fleet_session = db.execute(text('SELECT status,returned_at FROM v103_job_fleet_sessions WHERE id=:id'), {'id':fleet_session_id}).mappings().one()
+    fleet_vehicle = db.get(OwnedVehicle, fleet_vehicle_id)
+    assert fleet_session['status'] == 'cancelled' and int(fleet_session['returned_at']) > 0
+    assert fleet_vehicle.stored is True and fleet_vehicle.locked is True
+    assert fleet_vehicle.lease_token is None and int(fleet_vehicle.lease_until) == 0
+invalidated = c.post(f'/vehicles/{fleet_vehicle_id}/state', headers=fleet_headers,
+    json={'lease_token':fleet_lease_token,'x':-79.0,'y':0.15,'z':-18.0,'heading':0.0,'speed':1.0})
+assert invalidated.status_code == 409, invalidated.text
+assert c.post(f'/vehicles/{fleet_vehicle_id}/spawn', headers=fleet_headers).status_code == 403
+
+# The same server authority applies to the trucker career and its cargo truck.
+trucker_token, trucker_account_id = register('v22-trucker-driver@example.com','TruckerDriver')
+trucker_headers = h(trucker_token)
+with SessionLocal() as db:
+    trucker_profile = db.get(Profile, trucker_account_id)
+    trucker_profile.job = 'trucker'
+    trucker_state = db.get(PlayerState, trucker_account_id)
+    if trucker_state is None:
+        trucker_state = PlayerState(account_id=trucker_account_id, x=-4200.0, y=0.15, z=0.0)
+        db.add(trucker_state)
+    else:
+        trucker_state.x, trucker_state.y, trucker_state.z = -4200.0, 0.15, 0.0
+    db.commit()
+trucker_run = c.post('/v22/jobs/start', headers=trucker_headers)
+assert trucker_run.status_code == 200, trucker_run.text
+trucker_run_id = int(trucker_run.json()['run_id'])
+set_live_pose(trucker_account_id, {"x": -4200.0, "z": 0.0})
+truck_dispatch = c.post('/rp/job-fleet/dispatch', headers=trucker_headers)
+assert truck_dispatch.status_code == 200, truck_dispatch.text
+truck_vehicle_id = int(truck_dispatch.json()['vehicle_id'])
+assert truck_dispatch.json()['model_id'] == 'cargo_truck'
+assert truck_dispatch.json()['job_id'] == 'trucker'
+assert all(int(row['id']) != truck_vehicle_id for row in c.get('/vehicles/mine', headers=trucker_headers).json())
+truck_spawn = c.post(f'/vehicles/{truck_vehicle_id}/spawn', headers=trucker_headers)
+assert truck_spawn.status_code == 200, truck_spawn.text
+truck_lease = truck_spawn.json()['lease_token']
+truck_abandon = c.post(f'/v22/jobs/abandon/{trucker_run_id}', headers=trucker_headers)
+assert truck_abandon.status_code == 200, truck_abandon.text
+assert truck_vehicle_id in truck_abandon.json()['fleet_vehicles_returned']
+with SessionLocal() as db:
+    truck_vehicle = db.get(OwnedVehicle, truck_vehicle_id)
+    assert truck_vehicle and truck_vehicle.model_id == 'cargo_truck'
+    assert truck_vehicle.stored is True and truck_vehicle.locked is True
+    assert truck_vehicle.lease_token is None and int(truck_vehicle.lease_until) == 0
+assert c.post(f'/vehicles/{truck_vehicle_id}/state', headers=trucker_headers,
+    json={'lease_token':truck_lease,'x':-4197.0,'y':0.15,'z':0.0,'heading':0.0,'speed':1.0}).status_code == 409
+assert c.post(f'/vehicles/{truck_vehicle_id}/spawn', headers=trucker_headers).status_code == 403
+
+# Direct purchase of either government transport model is prohibited.
+assert c.post('/vehicles/buy', headers=fleet_headers, json={'item_id':'city_bus'}).status_code == 403
+assert c.post('/vehicles/buy', headers=trucker_headers, json={'item_id':'cargo_truck'}).status_code == 403
 # Global guard logs legacy endpoints that directly change Profile balances.
 with SessionLocal() as db:
  rows=db.query(V22EconomyAudit).filter(V22EconomyAudit.account_id==aid).all()

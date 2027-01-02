@@ -6,7 +6,7 @@
   "venues": [
     {
       "id": "commercial_dealership",
-      "name_ar": "معرض وايز للمركبات التجارية والثقيلة",
+      "name_ar": "معرض وايز لفانات الأعمال",
       "role": "Commercial Dealership",
       "district": "المنطقة الصناعية واللوجستية",
       "position": [
@@ -16,15 +16,12 @@
       ],
       "category": "vehicle_dealership",
       "models": [
-        "delivery_van",
-        "city_bus",
-        "cargo_truck"
+        "delivery_van"
       ],
       "features": [
-        "فانات التوصيل",
-        "حافلات النقل",
-        "شاحنات البضائع",
+        "فانات التوصيل المدنية",
         "معاينة قبل الشراء",
+        "شراء من الخادم",
         "تسليم إلى المرآب"
       ],
       "building_position": [
@@ -56,10 +53,16 @@
         "family_sedan",
         "family_suv",
         "pickup",
-        "offroad_4x4"
+        "offroad_4x4",
+        "electric_sedan",
+        "taxi_sedan"
       ],
       "features": [
-        "معاينة سيارات",
+        "معاينة سيارات مدنية",
+        "سيارات اقتصادية وعائلية",
+        "سيارات دفع رباعي وبيك أب",
+        "سيارات كهربائية",
+        "سيارات أجرة مدنية",
         "شراء من الخادم",
         "تمويل/رصيد البنك",
         "تسليم إلى المرآب"
@@ -1157,24 +1160,120 @@
       "name_ar": "صالون الحلاقة الفاخر",
       "role": "Barber Shop",
       "district": "وسط المدينة",
-      "position": [190, 0, -190],
+      "position": [
+        190,
+        0,
+        -190
+      ],
       "category": "barber_shop",
       "models": [],
-      "features": ["قصات شعر احترافية", "خدمات حلاقة", "ألوان شعر"],
-      "building_position": [190, 0, -190],
-      "entry_position": [190, 0, -174]
+      "features": [
+        "قصات شعر احترافية",
+        "خدمات حلاقة",
+        "ألوان شعر"
+      ],
+      "building_position": [
+        190,
+        0,
+        -190
+      ],
+      "entry_position": [
+        190,
+        0,
+        -174
+      ]
     },
     {
       "id": "beauty_clinic_01",
       "name_ar": "عيادة التجميل",
       "role": "Beauty Clinic",
       "district": "المنطقة الطبية",
-      "position": [180, 0, -1362],
+      "position": [
+        180,
+        0,
+        -1362
+      ],
       "category": "beauty_clinic",
       "models": [],
-      "features": ["تغيير لون البشرة", "استشارات المظهر", "خدمات تجميل"],
-      "building_position": [180, 0, -1362],
-      "entry_position": [180, 0, -1346]
+      "features": [
+        "تغيير لون البشرة",
+        "استشارات المظهر",
+        "خدمات تجميل"
+      ],
+      "building_position": [
+        180,
+        0,
+        -1362
+      ],
+      "entry_position": [
+        180,
+        0,
+        -1346
+      ]
+    },
+    {
+      "id": "driving_school",
+      "name_ar": "مدرسة وايز لتعليم السياقة",
+      "role": "Driving School",
+      "district": "الحي الطبي",
+      "position": [
+        320,
+        0,
+        -1350
+      ],
+      "category": "driving_school",
+      "models": [],
+      "features": [
+        "التسجيل في مدرسة السياقة",
+        "تعليم إشارات المرور",
+        "تدريب عملي على الطرق",
+        "التوقف عند الإشارات وممرات المشاة",
+        "التقاطعات والدوارات",
+        "اختبار الركن النهائي",
+        "إصدار رخصة قيادة السيارة"
+      ],
+      "building_position": [
+        320,
+        0,
+        -1350
+      ],
+      "entry_position": [
+        320,
+        0,
+        -1370
+      ],
+      "asset": "external/cc0_buildings/modern_school_building.glb"
+    },
+    {
+      "id": "weapon_training_range",
+      "name_ar": "مركز وايز للتدريب على الرماية",
+      "role": "Weapon Training Range",
+      "district": "الحي الطبي",
+      "position": [
+        920,
+        0,
+        -1320
+      ],
+      "building_position": [
+        920,
+        0,
+        -1320
+      ],
+      "entry_position": [
+        920,
+        0,
+        -1340
+      ],
+      "category": "weapon_training_range",
+      "models": [],
+      "asset": "external/cc0_buildings/industrial_metal_warehouse.glb",
+      "features": [
+        "التسجيل في دورة الرماية المدنية",
+        "ثماني محاولات تصويب على أهداف متتابعة",
+        "تقييم الإصابة والدقة",
+        "إعادة التدريب عند عدم اجتياز الحد المطلوب",
+        "إصدار تصريح حمل السلاح لمدة سنة عند النجاح"
+      ]
     }
   ]
 }

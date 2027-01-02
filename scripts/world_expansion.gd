@@ -94,6 +94,10 @@ var _gang_training_last_shot_ms := 0
 var _gang_training_hits := 0
 var _gang_training_misses := 0
 var _gang_training_score := 0
+var _weapon_range_last_shot_ms := 0
+var _weapon_range_hits := 0
+var _weapon_range_misses := 0
+var _weapon_range_score := 0
 
 
 func build_world() -> void:
@@ -1804,6 +1808,8 @@ func _create_commercial_venues() -> void:
 	for venue in venues:
 		_add_commercial_venue(str(venue["id"]), str(venue["asset"]),
 			venue["position"] as Vector3, float(venue["scale"]))
+	_create_driving_school_campus()
+	_create_weapon_training_range()
 	_create_six_gang_headquarters()
 	_create_city_retail_and_fuel_network()
 	_create_vehicle_market_plaza()
@@ -1821,6 +1827,133 @@ func set_diamond_facility_state(facility_payload: Dictionary, bag_payload: Dicti
 	if not is_instance_valid(facility):
 		return
 	DIAMOND_FACILITY_WORLD.set_facility_state(facility, facility_payload, bag_payload)
+
+
+func _create_driving_school_campus() -> void:
+	# A real school building anchors the practical driving course beside the medical district.
+	var school := _add_city_asset("external/cc0_buildings/modern_school_building.glb",
+		Vector3(320.0, 0.0, -1350.0), 0.0, 0.46)
+	if school == null:
+		push_warning("[DrivingSchool] School building asset could not be loaded.")
+		return
+	school.name = "WISE_CITY_DrivingSchool"
+	school.add_to_group("wise_city_driving_school")
+	school.set_meta("venue_id", "driving_school")
+	school.set_meta("training_mode", "server_validated_practical_route")
+	school.set_meta("practical_route_stages", 4)
+	var sign := Label3D.new()
+	sign.name = "DrivingSchoolCampusSign"
+	sign.text = "WISE CITY • DRIVING SCHOOL\nمدرسة تعليم السياقة"
+	sign.position = Vector3(0.0, 13.0, 0.0)
+	sign.font_size = 38
+	sign.outline_size = 6
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign.modulate = Color("#e6d2a0")
+	school.add_child(sign)
+	# Mark a low-speed practice apron with painted bays; collision and road truth remain world-owned.
+	_ground_patch("DrivingSchoolPracticeApron", Vector3(320.0, -0.035, -1430.0),
+		Vector2(92.0, 48.0), ASPHALT)
+	for bay in range(5):
+		var bay_x := 286.0 + float(bay) * 17.0
+		_add_box(PAINT, Vector3(bay_x, 0.045, -1430.0), Vector3(0.12, 0.04, 18.0))
+	_add_box(PAINT, Vector3(320.0, 0.045, -1450.0), Vector3(76.0, 0.04, 0.12))
+	_add_box(PAINT, Vector3(320.0, 0.045, -1410.0), Vector3(76.0, 0.04, 0.12))
+	_add_city_asset("props/city_furniture/signs/stop-sign.glb",
+		Vector3(274.0, 0.0, -1453.0), 0.0, 0.78)
+
+
+func _create_weapon_training_range() -> void:
+	# Civilian, non-lethal marksmanship course: dedicated targets never enter gang or combat hit groups.
+	var facility := _add_city_asset("external/cc0_buildings/industrial_metal_warehouse.glb",
+		Vector3(920.0, 0.0, -1320.0), 0.0, 0.42)
+	if facility == null:
+		push_warning("[WeaponRange] Training pavilion asset could not be loaded; building the practice lanes independently.")
+	else:
+		facility.name = "WISE_CITY_WeaponTrainingRange"
+		facility.add_to_group("wise_city_weapon_training_range")
+		facility.set_meta("venue_id", "weapon_training_range")
+		facility.set_meta("training_mode", "non_lethal_target_course")
+		var sign := Label3D.new()
+		sign.name = "WeaponRangeCampusSign"
+		sign.text = "WISE CITY • TRAINING RANGE\nمركز تدريب الرماية"
+		sign.position = Vector3(0.0, 11.0, 0.0)
+		sign.font_size = 32
+		sign.outline_size = 6
+		sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sign.modulate = Color("#e6d2a0")
+		facility.add_child(sign)
+	_ground_patch("WeaponRangeTrainingLanes", Vector3(920.0, -0.035, -1418.0),
+		Vector2(62.0, 112.0), ASPHALT)
+	for boundary in range(4):
+		var boundary_x := 902.0 + float(boundary) * 18.0
+		_add_box(PAINT, Vector3(boundary_x, 0.045, -1415.0), Vector3(0.12, 0.04, 92.0))
+	_add_box(PAINT, Vector3(920.0, 0.045, -1372.0), Vector3(36.0, 0.04, 0.16))
+	_add_box(CONCRETE, Vector3(920.0, 4.0, -1470.0), Vector3(58.0, 8.0, 2.0))
+	_add_box(METAL, Vector3(920.0, 1.6, -1360.0), Vector3(36.0, 0.16, 0.16))
+	for target_index in range(3):
+		var target_root := Node3D.new()
+		target_root.name = "WeaponRangeTarget_%02d" % (target_index + 1)
+		target_root.add_to_group("weapon_range_training_target")
+		target_root.set_meta("target_index", target_index + 1)
+		target_root.position = Vector3(908.0 + float(target_index) * 12.0, 2.65, -1450.0)
+		add_child(target_root)
+		var target_material := StandardMaterial3D.new()
+		target_material.albedo_color = Color("#e9e7df")
+		target_material.roughness = 0.82
+		var target_board := MeshInstance3D.new()
+		var board_mesh := CylinderMesh.new()
+		board_mesh.top_radius = 1.05
+		board_mesh.bottom_radius = 1.05
+		board_mesh.height = 0.14
+		target_board.mesh = board_mesh
+		target_board.rotation.x = PI * 0.5
+		target_board.material_override = target_material
+		target_root.add_child(target_board)
+		for ring in [
+			{"radius": 0.78, "color": Color("#252b35"), "z": 0.085},
+			{"radius": 0.53, "color": Color("#bd4b43"), "z": 0.14},
+			{"radius": 0.28, "color": Color("#252b35"), "z": 0.195},
+			{"radius": 0.13, "color": Color("#d8b16c"), "z": 0.25}
+		]:
+			var ring_mesh := MeshInstance3D.new()
+			var ring_cylinder := CylinderMesh.new()
+			ring_cylinder.top_radius = float(ring.radius)
+			ring_cylinder.bottom_radius = float(ring.radius)
+			ring_cylinder.height = 0.045
+			ring_mesh.mesh = ring_cylinder
+			ring_mesh.rotation.x = PI * 0.5
+			ring_mesh.position.z = float(ring.z)
+			var ring_material := StandardMaterial3D.new()
+			ring_material.albedo_color = ring.color
+			ring_material.roughness = 0.68
+			ring_mesh.material_override = ring_material
+			target_root.add_child(ring_mesh)
+		var hitbox := StaticBody3D.new()
+		hitbox.name = "WeaponRangeTargetHitbox"
+		hitbox.collision_layer = 4
+		hitbox.collision_mask = 0
+		hitbox.add_to_group("weapon_range_training_target_hitbox")
+		var shape := CollisionShape3D.new()
+		var cylinder := CylinderShape3D.new()
+		cylinder.radius = 1.05
+		cylinder.height = 0.18
+		shape.shape = cylinder
+		shape.rotation.x = PI * 0.5
+		hitbox.add_child(shape)
+		target_root.add_child(hitbox)
+		var number := Label3D.new()
+		number.text = str(target_index + 1)
+		number.position = Vector3(0.0, 1.35, 0.22)
+		number.font_size = 26
+		number.outline_size = 4
+		target_root.add_child(number)
+	var lane_label := Label3D.new()
+	lane_label.text = "8 SHOTS • 3 TARGET LANES • CIVILIAN PERMIT COURSE"
+	lane_label.position = Vector3(0.0, 4.2, -1372.0)
+	lane_label.font_size = 22
+	lane_label.outline_size = 5
+	lane_label.modulate = Color("#e6d2a0")
+	add_child(lane_label)
 
 
 func _create_vehicle_market_plaza() -> void:
@@ -2125,6 +2258,83 @@ func fire_gang_training_shot() -> Dictionary:
 	return {"ok": true, "hit": true, "zone": zone, "points": points,
 		"hits": _gang_training_hits, "misses": _gang_training_misses,
 		"score": _gang_training_score, "target_index": int(target_root.get_meta("target_index", 0))}
+
+
+func set_weapon_range_training_active(enabled: bool) -> void:
+	var local_player: Node3D = get_tree().get_first_node_in_group("local_player") as Node3D
+	if not is_instance_valid(local_player):
+		return
+	var range_origin: Vector3 = Vector3(920.0, 0.0, -1370.0)
+	var in_range: bool = local_player.global_position.distance_to(range_origin) <= 105.0
+	local_player.set_meta("weapon_range_training_active", enabled and in_range)
+	if not enabled:
+		_weapon_range_last_shot_ms = 0
+		_weapon_range_hits = 0
+		_weapon_range_misses = 0
+		_weapon_range_score = 0
+
+
+func fire_weapon_range_training_shot() -> Dictionary:
+	# Non-lethal target scoring only. It cannot damage players or world entities.
+	var local_player := get_tree().get_first_node_in_group("local_player")
+	if not is_instance_valid(local_player) or not bool(local_player.get_meta("weapon_range_training_active", false)):
+		return {"ok": false, "reason": "ابدأ جلسة مركز تدريب الرماية أولاً."}
+	if local_player.global_position.distance_to(Vector3(920.0, 0.0, -1370.0)) > 38.0:
+		return {"ok": false, "reason": "ابق داخل حدود ميدان التدريب."}
+	var now_ms := Time.get_ticks_msec()
+	if now_ms - _weapon_range_last_shot_ms < 900:
+		return {"ok": false, "reason": "انتظر لحظة بين المحاولات التدريبية."}
+	_weapon_range_last_shot_ms = now_ms
+	var camera := get_viewport().get_camera_3d()
+	if not is_instance_valid(camera):
+		return {"ok": false, "reason": "كاميرا التصويب غير متاحة."}
+	var aim_point := get_viewport().get_visible_rect().size * 0.5
+	var camera_ray_origin := camera.project_ray_origin(aim_point)
+	var aim_direction := camera.project_ray_normal(aim_point)
+	# Bind server-scored rays to the live player eye, not the offset third-person camera.
+	var ray_origin := local_player.global_position + Vector3(0.0, 1.6, 0.0)
+	var ray_end := camera_ray_origin + aim_direction * 115.0
+	var query := PhysicsRayQueryParameters3D.create(ray_origin, ray_end, 4)
+	query.collide_with_areas = false
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		_weapon_range_misses += 1
+		return {"ok": true, "hit": false, "target_index": 0, "zone": "miss",
+			"ray_origin": ray_origin, "ray_direction": aim_direction,
+			"hits": _weapon_range_hits, "misses": _weapon_range_misses, "score": _weapon_range_score}
+	var collider := hit.get("collider") as Node
+	if not is_instance_valid(collider) or not collider is StaticBody3D or not collider.is_in_group("weapon_range_training_target_hitbox"):
+		_weapon_range_misses += 1
+		return {"ok": true, "hit": false, "target_index": 0, "zone": "miss",
+			"ray_origin": ray_origin, "ray_direction": aim_direction,
+			"hits": _weapon_range_hits, "misses": _weapon_range_misses, "score": _weapon_range_score}
+	var target_root := collider.get_parent() as Node3D
+	if not is_instance_valid(target_root) or not target_root.is_in_group("weapon_range_training_target"):
+		_weapon_range_misses += 1
+		return {"ok": true, "hit": false, "target_index": 0, "zone": "miss",
+			"ray_origin": ray_origin, "ray_direction": aim_direction,
+			"hits": _weapon_range_hits, "misses": _weapon_range_misses, "score": _weapon_range_score}
+	var local_hit: Vector3 = target_root.to_local(hit.get("position", Vector3.ZERO))
+	var radius := Vector2(local_hit.x, local_hit.y).length()
+	var zone := "miss"
+	if radius <= 0.13:
+		zone = "center"
+	elif radius <= 0.53:
+		zone = "inner"
+	elif radius <= 0.78:
+		zone = "outer"
+	if zone == "miss":
+		_weapon_range_misses += 1
+	else:
+		_weapon_range_hits += 1
+		_weapon_range_score += 10 if zone == "center" else (5 if zone == "inner" else 2)
+	var feedback := create_tween()
+	feedback.tween_property(target_root, "scale", Vector3.ONE * 1.06, 0.08)
+	feedback.tween_property(target_root, "scale", Vector3.ONE, 0.12)
+	return {"ok": true, "hit": zone != "miss", "target_index": int(target_root.get_meta("target_index", 0)),
+		"zone": zone, "ray_origin": ray_origin, "ray_direction": aim_direction,
+		"hits": _weapon_range_hits, "misses": _weapon_range_misses,
+		"score": _weapon_range_score}
 
 
 func _set_gang_room_runtime_enabled(room: Node, enabled: bool) -> void:

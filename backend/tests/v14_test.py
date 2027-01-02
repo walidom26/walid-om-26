@@ -4,7 +4,7 @@ fd, dbpath = tempfile.mkstemp(suffix='.db'); os.close(fd)
 os.environ['DATABASE_URL'] = 'sqlite:///' + dbpath
 os.environ['JWT_SECRET'] = 'test-secret-v14-only'
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, FactionMembership, live_world, account_from_token
+from app.main import app, SessionLocal, Account, Profile, OwnedVehicle, PlayerState, FactionMembership, live_world, account_from_token
 c=TestClient(app)
 def register(email,name):
  r=c.post('/auth/register',json={'email':email,'password':'StrongPass123!','display_name':name}); assert r.status_code==200,r.text
@@ -24,6 +24,26 @@ r=c.post('/medical/damage?amount=50',headers=h(player)); assert r.json()['health
 r=c.post('/medical/damage?amount=50',headers=h(player)); assert r.json()['is_down'] is True
 assert c.post('/medical/revive',headers=h(player),json={'target_account_id':pid}).status_code==403
 r=c.post('/medical/revive',headers=h(ems),json={'target_account_id':pid}); assert r.status_code==200 and r.json()['health']==50,r.text
+# Hospital treatment follows the authenticated live-world pose, not a stale database snapshot.
+class V14MedicalSocket:
+    async def send_text(self, message):
+        return None
+medical_room = "main:v14-medical-room"
+medical_ws = V14MedicalSocket()
+with SessionLocal() as db:
+    db.add(PlayerState(account_id=pid, x=14.0, y=0.15, z=-14.0))
+    db.commit()
+live_world.by_account[pid] = (medical_room, medical_ws)
+live_world.rooms.setdefault(medical_room, {})[pid] = {
+    "ws": medical_ws,
+    "state": {"x": 100.0, "y": 0.15, "z": 100.0}
+}
+r=c.post('/medical/hospital',headers=h(player)); assert r.status_code==409,r.text
+with SessionLocal() as db:
+    hospital_state = db.get(PlayerState, pid)
+    hospital_state.x, hospital_state.y, hospital_state.z = 100.0, 0.15, 100.0
+    db.commit()
+live_world.rooms[medical_room][pid]["state"] = {"x": 14.0, "y": 0.15, "z": -14.0}
 r=c.post('/medical/hospital',headers=h(player)); assert r.status_code==200 and r.json()['health']==100,r.text
 # Fines require two live characters in the same room with fresh authoritative poses.
 class V14FineSocket:

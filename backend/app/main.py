@@ -6,10 +6,11 @@ from datetime import datetime, timezone
 from typing import Optional
 from fastapi import FastAPI, Depends, HTTPException, Header, WebSocket, WebSocketDisconnect, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import create_engine, String, Integer, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, or_, update, text, func, inspect, event
+from sqlalchemy import create_engine, String, Integer, BigInteger, Float, DateTime, ForeignKey, Text, select, UniqueConstraint, or_, update, text, func, inspect, event
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker, Session, with_loader_criteria
 from sqlalchemy.exc import IntegrityError
 from .server_directory import public_directory
+from .vehicle_rules import vehicle_class
 from .cluster_registry import ClusterRegistry
 from .v83_gang_vehicle_driving import (authorize_vehicle_lease, has_delegated_vehicle_history, find_handover_booking, activate_shared_vehicle_lease, refresh_shared_vehicle_lease, close_shared_vehicle_lease)
 
@@ -213,6 +214,121 @@ class JobRun(Base):
     completed_at: Mapped[int] = mapped_column(Integer, default=0)
     reward: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="active")
+
+def _active_job_fleet_session(db: Session, vehicle: OwnedVehicle, account: Account, now: int):
+    """Require a government transport vehicle to belong to this exact live job shift."""
+    if '"job_fleet"' not in (vehicle.extras_json or ""):
+        return None
+    if int(vehicle.owner_account_id) != int(account.id):
+        raise HTTPException(403, "مركبة الوظيفة ليست بعهدتك")
+    session = db.execute(text("""
+        SELECT * FROM v103_job_fleet_sessions
+        WHERE vehicle_id=:vehicle AND account_id=:account AND server_id=:server
+          AND status='active' AND expires_at>:now
+        ORDER BY id DESC LIMIT 1
+    """), {"vehicle": vehicle.id, "account": account.id,
+           "server": account.server_id, "now": now}).mappings().first()
+    if not session:
+        raise HTTPException(403, "انتهت عهدة مركبة الوردية أو لم تُخصص لهذه المهمة")
+    expected_job = "bus_driver" if vehicle.model_id == "city_bus" else "trucker"
+    run = db.get(JobRun, int(session["job_run_id"]))
+    profile = db.get(Profile, account.id)
+    if (not run or run.account_id != account.id or run.status != "active"
+            or run.job_id != expected_job or str(session["job_id"]) != expected_job
+            or not profile or profile.job != expected_job):
+        raise HTTPException(403, "وردية النقل المرتبطة بالمركبة لم تعد نشطة")
+    return session
+
+
+def _is_temporary_vehicle(vehicle: OwnedVehicle) -> bool:
+    extras = vehicle.extras_json or ""
+    return (
+        vehicle.model_id in {"city_bus", "cargo_truck"}
+        or '"driving_school"' in extras
+        or '"job_fleet"' in extras
+    )
+
+
+def _has_current_car_license(db: Session, account_id: int, server_id: str, now: int) -> bool:
+    current = db.execute(text("""
+        SELECT id FROM v28_license_applications
+        WHERE account_id=:account AND server_id=:server AND license_type='car'
+          AND status='active' AND expires_at>:now
+        ORDER BY id DESC LIMIT 1
+    """), {"account": account_id, "server": server_id, "now": now}).first()
+    if current is not None:
+        return True
+    # Legacy PlayerLicense rows predate server-scoped licences and have no
+    # server_id column. Preserve them only on the original main server; never
+    # let an unscoped legacy approval authorize driving on another server.
+    if str(server_id) != "main":
+        return False
+    return db.scalar(select(PlayerLicense.id).where(
+        PlayerLicense.account_id == account_id,
+        PlayerLicense.license_type == "car",
+        PlayerLicense.status == "active",
+    ).limit(1)) is not None
+
+
+def _require_vehicle_driving_authority(
+    db: Session, vehicle: OwnedVehicle, account: Account, now: int
+) -> None:
+    spec = VEHICLE_CATALOG.get(str(vehicle.model_id))
+    if not spec:
+        raise HTTPException(400, "Unknown vehicle model")
+    extras = vehicle.extras_json or ""
+    category = vehicle_class(spec)
+
+    if vehicle.model_id in {"city_bus", "cargo_truck"} or category in {"bus", "truck"}:
+        if '"job_fleet"' not in extras:
+            raise HTTPException(403, "الحافلات والشاحنات متاحة لمهام النقل فقط")
+        _active_job_fleet_session(db, vehicle, account, now)
+        return
+    if '"job_fleet"' in extras:
+        raise HTTPException(403, "عهدة مركبة النقل لا تطابق نوع الحافلة أو الشاحنة")
+    if spec.get("faction"):
+        raise HTTPException(403, "مركبات الفصائل تُستدعى من مرآب الفصيل فقط")
+    if category == "motorcycle":
+        return
+    if '"driving_school"' in extras:
+        training = db.execute(text("""
+            SELECT id FROM v103_driving_school_sessions
+            WHERE account_id=:account AND server_id=:server AND vehicle_id=:vehicle
+              AND status='active' AND expires_at>:now
+            ORDER BY id DESC LIMIT 1
+        """), {"account": account.id, "server": account.server_id,
+               "vehicle": vehicle.id, "now": now}).first()
+        if int(vehicle.owner_account_id) != int(account.id) or not training:
+            raise HTTPException(403, "سيارة التدريب لا تعمل إلا أثناء حصة قيادة نشطة")
+        return
+    if not _has_current_car_license(db, int(account.id), str(account.server_id), now):
+        raise HTTPException(
+            403,
+            "رخصة سياقة سيارة سارية مطلوبة للسيارات المدنية. "
+            "الدراجات النارية مستثناة؛ أكمل التدريب العملي في مدرسة السياقة.",
+        )
+
+
+def _close_job_fleet_session(db: Session, job_run_id: int, final_status: str, now: int) -> list[int]:
+    rows = db.execute(text("""
+        SELECT vehicle_id FROM v103_job_fleet_sessions
+        WHERE job_run_id=:run AND status='active'
+    """), {"run": job_run_id}).mappings().all()
+    vehicle_ids = [int(row["vehicle_id"]) for row in rows]
+    db.execute(text("""
+        UPDATE v103_job_fleet_sessions
+        SET status=:status,returned_at=:now
+        WHERE job_run_id=:run AND status='active'
+    """), {"status": final_status, "now": now, "run": job_run_id})
+    for vehicle_id in vehicle_ids:
+        vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.id == vehicle_id).with_for_update())
+        if vehicle:
+            vehicle.stored = True
+            vehicle.locked = True
+            vehicle.lease_token = None
+            vehicle.lease_until = 0
+            vehicle.last_reported_speed = 0.0
+    return vehicle_ids
 
 class FactionApplication(Base):
     __tablename__ = "faction_applications"
@@ -491,6 +607,15 @@ class MedicalState(Base):
     is_down: Mapped[bool] = mapped_column(default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
+class MedicalDownTimer(Base):
+    """Server-owned 40-second rescue window for a downed player."""
+    __tablename__ = "medical_down_timers"
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    downed_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    death_at: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    ems_called_at: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
+    state: Mapped[str] = mapped_column(String(16), default="waiting")
+
 class TrafficFine(Base):
     __tablename__ = "traffic_fines"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -683,6 +808,12 @@ def current_user_account(authorization: Optional[str] = Header(default=None), db
         if int(payload["exp"]) < int(time.time()) or payload.get("kind") != "user": raise ValueError()
         user = db.get(UserAccount, int(payload["sub"]))
         if not user: raise ValueError()
+        # Release the read transaction before the endpoint opens its serialized
+        # SQLite writer transaction. Keeping this dependency's SELECT alive while
+        # create_character commits can otherwise hold the reader lock and stall
+        # the first-character flow on SQLite-backed runtime/test deployments.
+        db.expunge(user)
+        db.rollback()
         return user
     except HTTPException:
         raise
@@ -1631,7 +1762,13 @@ def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends
 @app.get("/vehicles/mine")
 def my_vehicles(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     rows = db.scalars(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == account.id)).all()
-    result = [vehicle_payload(v) for v in rows]
+    # School cars and transport-job fleet are temporary server equipment, never citizen inventory.
+    civilian_rows = [
+        v for v in rows
+        if v.model_id not in {"city_bus", "cargo_truck"}
+        and not any(tag in (v.extras_json or "") for tag in ('"driving_school"', '"job_fleet"'))
+    ]
+    result = [vehicle_payload(v) for v in civilian_rows]
     owned_ids = {int(v.id) for v in rows}
     now = int(time.time())
     delegated = db.execute(text("""SELECT DISTINCT v.id AS vehicle_id,b.id AS booking_id,
@@ -2549,8 +2686,8 @@ VEHICLE_CATALOG = {
     "spectral_gt_rs":{"name":"Spectral GT RS","price":780000,"category":"legendary","seats":2,"max_speed":88,"acceleration":20.0,"fuel_rate":1.85},
     "taxi_sedan":{"name":"City Taxi","price":22000,"category":"taxi","seats":5,"max_speed":40,"acceleration":8.5,"fuel_rate":0.75},
     "delivery_van":{"name":"Delivery Van","price":29000,"category":"delivery","seats":3,"max_speed":34,"acceleration":7.0,"fuel_rate":0.95},
-    "city_bus":{"name":"City Bus","price":90000,"category":"bus","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55},
-    "cargo_truck":{"name":"Cargo Truck","price":110000,"category":"truck","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75},
+    "city_bus":{"name":"City Bus","price":0,"category":"bus","access":"job_only","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55},
+    "cargo_truck":{"name":"Cargo Truck","price":0,"category":"truck","access":"job_only","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75},
     "police_sedan":{"name":"Police Patrol","price":0,"category":"police","faction":"police","seats":5,"max_speed":48,"acceleration":11.0,"fuel_rate":0.9},
     "police_suv":{"name":"Police SUV","price":0,"category":"police","faction":"police","seats":5,"max_speed":46,"acceleration":10.0,"fuel_rate":1.0},
     "swat_van":{"name":"SWAT Tactical Van","price":0,"category":"swat","faction":"police","seats":8,"max_speed":39,"acceleration":8.0,"fuel_rate":1.2},
@@ -2634,9 +2771,9 @@ APPEARANCE_SERVICE_CATALOG = {
     "skin_tone": {"light": 400, "medium": 400, "dark": 400},
 }
 FACTION_CATALOG = {"police", "army", "republican_guard", "ems", "government", "mechanic", "taxi", "media", "gang"}
-JOB_REWARDS = {"delivery_driver": (100, 180), "taxi_driver": (90, 160), "mechanic": (120, 220), "trucker": (180, 300), "farmer": (80, 140),
+JOB_REWARDS = {"delivery_driver": (100, 180), "taxi_driver": (90, 160), "mechanic": (120, 220), "trucker": (180, 300), "bus_driver": (130, 240), "farmer": (80, 140),
                "quick_delivery": (850, 850), "quick_mechanic": (1100, 1100), "quick_taxi": (700, 700)}
-JOB_XP_REWARDS = {"quick_delivery": 90, "quick_mechanic": 120, "quick_taxi": 75}
+JOB_XP_REWARDS = {"quick_delivery": 90, "quick_mechanic": 120, "quick_taxi": 75, "bus_driver": 130, "trucker": 180}
 JOB_DESTINATIONS = {
     "quick_delivery": {"name": "مركز التداول", "x": 62.0, "z": -28.0, "radius": 18.0},
     "quick_taxi": {"name": "مركز سيارات الأجرة", "x": -82.0, "z": -48.0, "radius": 18.0},
@@ -2654,10 +2791,11 @@ def start_job(data: Optional[JobIn] = None, account: Account = Depends(current_a
         "Taxi Driver": {"taxi_driver", "quick_taxi"},
         "Mechanic": {"mechanic", "quick_mechanic"},
         "Trucker": {"trucker"},
+        "Bus Driver": {"bus_driver"},
         "Farmer": {"farmer"},
     }
     permitted = allowed_by_profile.get(profile.job, set())
-    default_job = {"Delivery Driver":"delivery_driver", "Taxi Driver":"taxi_driver", "Mechanic":"mechanic", "Trucker":"trucker", "Farmer":"farmer"}.get(profile.job)
+    default_job = {"Delivery Driver":"delivery_driver", "Taxi Driver":"taxi_driver", "Mechanic":"mechanic", "Trucker":"trucker", "Bus Driver":"bus_driver", "Farmer":"farmer"}.get(profile.job)
     job_id = data.job_id if data else default_job
     if not job_id or job_id not in permitted:
         raise HTTPException(403, "Requested job run does not match your accepted job")
@@ -2678,7 +2816,9 @@ def complete_job(data: JobCompleteIn, account: Account = Depends(current_account
     if elapsed < 30: raise HTTPException(400, "Job must run for at least 30 seconds")
     deadline = JOB_DEADLINES_SECONDS.get(run.job_id)
     if deadline is not None and elapsed >= deadline:
-        run.status, run.completed_at = "expired", int(time.time())
+        expired_at = int(time.time())
+        run.status, run.completed_at = "expired", expired_at
+        _close_job_fleet_session(db, run.id, "expired", expired_at)
         db.commit()
         raise HTTPException(409, "Quick contract deadline has expired")
     destination = JOB_DESTINATIONS.get(run.job_id)
@@ -2704,9 +2844,11 @@ def complete_job(data: JobCompleteIn, account: Account = Depends(current_account
     run.status, run.completed_at, run.reward = "completed", int(time.time()), reward
     db.add(WalletTransaction(account_id=account.id, amount=reward, kind="job_reward", reason=run.job_id))
     progression_result = _v64_progression["record_contract_completion"](db, account.id, run.id)
+    fleet_returned_ids = _close_job_fleet_session(db, run.id, "completed", int(time.time()))
     db.commit()
     return {"success":True,"reward":reward,"xp_reward":xp_reward,
-            "cash":profile.cash,"xp":profile.xp,"progression":progression_result}
+            "cash":profile.cash,"xp":profile.xp,"progression":progression_result,
+            "fleet_vehicles_returned":fleet_returned_ids}
 
 @app.post("/jobs/abandon")
 def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
@@ -2716,14 +2858,23 @@ def abandon_job(data: JobCompleteIn, account: Account = Depends(current_account)
         raise HTTPException(404, "Job run not found")
     if run.status != "active":
         raise HTTPException(409, "Job run is not active")
+    cancelled_at = int(time.time())
     run.status = "cancelled"
-    run.completed_at = int(time.time())
+    run.completed_at = cancelled_at
+    fleet_returned_ids = _close_job_fleet_session(db, run.id, "cancelled", cancelled_at)
     db.commit()
-    return {"success":True,"run_id":run.id,"status":run.status}
+    return {"success":True,"run_id":run.id,"status":run.status,
+            "fleet_vehicles_returned":fleet_returned_ids}
 
 @app.get("/vehicles/catalog")
 def vehicle_catalog():
-    return [{"id":key,**value,"available_to_players":value["price"] > 0} for key,value in VEHICLE_CATALOG.items()]
+    return [{
+        "id": key,
+        **value,
+        "available_to_players": value["price"] > 0
+            and key not in {"city_bus", "cargo_truck"}
+            and value.get("category") not in {"bus", "truck"},
+    } for key, value in VEHICLE_CATALOG.items()]
 
 @app.get("/vehicles/showrooms")
 def vehicle_showrooms():
@@ -2731,12 +2882,16 @@ def vehicle_showrooms():
     civilian = [
         {"id": key, **value}
         for key, value in VEHICLE_CATALOG.items()
-        if value.get("price", 0) > 0 and not value.get("faction")
+        if value.get("price", 0) > 0
+        and not value.get("faction")
+        and key not in {"city_bus", "cargo_truck"}
+        and value.get("category") not in {"bus", "truck"}
     ]
     # Keep each advertised dealership separate. In particular, sports and
     # legendary vehicles must never silently fall into the standard showroom.
     groups = {
-        "standard": [v for v in civilian if v["category"] not in {"luxury", "sports", "motorcycle", "legendary"}],
+        "standard": [v for v in civilian if v["category"] not in {"luxury", "sports", "motorcycle", "legendary", "delivery", "bus", "truck", "commercial", "heavy"}],
+        "commercial": [v for v in civilian if v["category"] == "delivery"],
         "luxury": [v for v in civilian if v["category"] == "luxury"],
         "sports": [v for v in civilian if v["category"] == "sports"],
         "motorcycles": [v for v in civilian if v["category"] == "motorcycle"],
@@ -2753,7 +2908,9 @@ def buy_vehicle(data: PurchaseIn, account: Account = Depends(current_account), d
     if data.item_id not in VEHICLE_CATALOG: raise HTTPException(404, "Vehicle not found")
     item = VEHICLE_CATALOG[data.item_id]
     name, price = item["name"], item["price"]
-    if price <= 0: raise HTTPException(403, "Faction vehicle is not sold to civilians")
+    if data.item_id in {"city_bus", "cargo_truck"} or item.get("category") in {"bus", "truck"}:
+        raise HTTPException(403, "الحافلات وشاحنات النقل مخصصة لورديات العمل فقط ولا يمكن شراؤها أو تسجيلها باسم المواطن")
+    if item.get("access") == "job_only" or price <= 0: raise HTTPException(403, "هذه المركبة مخصصة لمهام النقل ولا تباع للمواطنين")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
     profile.bank -= price
@@ -3493,6 +3650,7 @@ def auction_create(data:AuctionCreateIn,account:Account=Depends(current_account)
     if data.item_type=="vehicle":
         item=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.item_id).with_for_update())
         if not item or item.owner_account_id!=account.id or not item.stored: raise HTTPException(404,"Stored owned vehicle not found")
+        if any(tag in (item.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or item.model_id in {"city_bus","cargo_truck"}: raise HTTPException(403,"Job and training vehicles cannot be auctioned")
         now=int(time.time()); ref=str(item.id)
         active=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==ref,AuctionListing.status=="open"))
         offer=db.scalar(select(VehicleSaleOffer).where(VehicleSaleOffer.vehicle_id==item.id,VehicleSaleOffer.status=="pending",VehicleSaleOffer.expires_at>now))
@@ -3539,6 +3697,8 @@ def auction_bid(listing_id:int,data:AuctionBidIn,account:Account=Depends(current
         item=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
         if not item or item.owner_account_id!=row.seller_id or item.stored or item.lease_token or item.lease_until>now:
             raise HTTPException(409,"Auction vehicle is no longer safely listed by its seller")
+        if any(tag in (item.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or item.model_id in {"city_bus","cargo_truck"}:
+            raise HTTPException(403,"Job and training vehicles cannot be auctioned")
     minimum=max(row.start_price,row.highest_bid+1)
     if data.amount<minimum:
         raise HTTPException(400,f"Minimum bid is {minimum}")
@@ -3587,6 +3747,8 @@ def auction_buy_now(listing_id:int,account:Account=Depends(current_account),db:S
         auction_vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
         if not auction_vehicle or auction_vehicle.owner_account_id!=row.seller_id or auction_vehicle.stored or auction_vehicle.lease_token or auction_vehicle.lease_until>now:
             raise HTTPException(409,"Auction vehicle is no longer safely listed by its seller")
+        if any(tag in (auction_vehicle.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or auction_vehicle.model_id in {"city_bus","cargo_truck"}:
+            raise HTTPException(403,"Job and training vehicles cannot be auctioned")
     else:
         property_row=db.scalar(select(OwnedProperty).where(OwnedProperty.id==int(row.item_ref)).with_for_update())
         if not property_row or property_row.owner_account_id!=row.seller_id:
@@ -4452,6 +4614,8 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
     # Serialize service requests and lock both owned vehicle and wallet before calculating charges.
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if _is_temporary_vehicle(row):
+        raise HTTPException(403, "مركبات التدريب والنقل الحكومي لا تخضع لخدمات المركبات الشخصية")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before service")
     if row.stored: raise HTTPException(400,"Take the vehicle out of the garage first")
@@ -4497,6 +4661,61 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             raise HTTPException(404,"Vehicle owner-confirmed gang dispatch authorization not found")
         if not row.stored:
             raise HTTPException(409,"Vehicle is already outside its garage")
+    extras = row.extras_json or "[]"
+    is_training_vehicle = '"driving_school"' in extras
+    is_job_fleet_vehicle = '"job_fleet"' in extras
+    model_spec = VEHICLE_CATALOG.get(row.model_id, {})
+    model_category = str(model_spec.get("category", ""))
+    live_spawn_position = None
+    if row.model_id in {"city_bus", "cargo_truck"} and not is_job_fleet_vehicle:
+        raise HTTPException(403, "الحافلات والشاحنات متاحة لمهام النقل فقط")
+    if is_job_fleet_vehicle:
+        if not is_owner:
+            raise HTTPException(403, "مركبات الوظائف الحكومية لا تُعَار ولا تُنقل بين اللاعبين")
+        fleet_session = _active_job_fleet_session(db, row, account, now)
+        expected_job = "bus_driver" if row.model_id == "city_bus" else "trucker"
+        live_spawn_position = _rp_live_world_position(account.id)
+        active_session = live_world.by_account.get(account.id)
+        last_pose = live_world.last_pose.get(account.id)
+        if (
+            live_spawn_position is None
+            or not active_session
+            or not str(active_session[0]).startswith(str(account.server_id) + ":")
+            or not last_pose
+            or len(last_pose) < 4
+            or time.monotonic() - float(last_pose[3]) > 8.0
+        ):
+            raise HTTPException(409, "اتصل بعالم المدينة وتأكد من تحديث موقعك قبل استلام مركبة الوردية")
+        depot = {"bus_driver": (-82.0, -18.0), "trucker": (-4200.0, 0.0)}[expected_job]
+        depot_distance = math.hypot(float(live_spawn_position[0]) - depot[0], float(live_spawn_position[2]) - depot[1])
+        if depot_distance > 45.0:
+            raise HTTPException(409, "استلام الحافلة أو الشاحنة مسموح من مستودع الوظيفة فقط")
+    elif is_training_vehicle:
+        training = db.execute(text("""
+            SELECT id FROM v103_driving_school_sessions
+            WHERE account_id=:account AND server_id=:server AND vehicle_id=:vehicle
+              AND status='active' AND expires_at>:now
+            ORDER BY id DESC LIMIT 1
+        """), {"account": account.id, "server": account.server_id, "vehicle": row.id, "now": now}).first()
+        if not is_owner or not training:
+            raise HTTPException(403, "سيارة التدريب لا تعمل إلا أثناء حصة قيادة نشطة")
+        live_spawn_position = _rp_live_world_position(account.id)
+        active_session = live_world.by_account.get(account.id)
+        last_pose = live_world.last_pose.get(account.id)
+        if (
+            live_spawn_position is None
+            or not active_session
+            or not str(active_session[0]).startswith(str(account.server_id) + ":")
+            or not last_pose
+            or len(last_pose) < 4
+            or time.monotonic() - float(last_pose[3]) > 8.0
+        ):
+            raise HTTPException(409, "اتصل بعالم المدينة وحدّث موقعك قبل استدعاء سيارة التدريب")
+        school_distance = math.hypot(float(live_spawn_position[0]) - 320.0,
+                                     float(live_spawn_position[2]) + 1350.0)
+        if school_distance > 55.0:
+            raise HTTPException(409, "استدعاء سيارة التدريب مسموح من موقف مدرسة تعليم السياقة فقط")
+    _require_vehicle_driving_authority(db, row, account, now)
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
     active_market_listing=db.scalar(select(UsedVehicleListing).where(UsedVehicleListing.vehicle_id==row.id,UsedVehicleListing.status=="open",UsedVehicleListing.expires_at>int(time.time())))
@@ -4515,16 +4734,28 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
             WHERE vehicle_id=:vehicle AND status='active_driving' AND expires_at<=:now"""),
             {"vehicle":vehicle_id,"now":now})
     saved_position=db.get(PlayerState,account.id)
+    live_spawn_position = live_spawn_position if (is_job_fleet_vehicle or is_training_vehicle) else None
+    if live_spawn_position is not None:
+        spawn_x, spawn_y, spawn_z = live_spawn_position
+        current_session = live_world.by_account.get(account.id)
+        current_entry = live_world.rooms.get(current_session[0], {}).get(account.id) if current_session else None
+        spawn_heading = float((current_entry or {}).get("state", {}).get("heading", 0.0))
+    elif saved_position:
+        spawn_x, spawn_y, spawn_z = float(saved_position.x), float(saved_position.y), float(saved_position.z)
+        spawn_heading = float(saved_position.heading)
+    else:
+        spawn_x = spawn_y = spawn_z = None
+        spawn_heading = 0.0
     requested_coordinates = (data.x, data.y, data.z) if data is not None else (None, None, None)
     if any(value is not None for value in requested_coordinates):
-        if any(value is None for value in requested_coordinates) or not saved_position:
-            raise HTTPException(400,"A complete parking position and saved player position are required")
-        spawn_distance = math.sqrt((data.x-saved_position.x)**2 + (data.y-saved_position.y)**2 + (data.z-saved_position.z)**2)
+        if any(value is None for value in requested_coordinates) or spawn_x is None:
+            raise HTTPException(400,"A complete parking position and current player position are required")
+        spawn_distance = math.sqrt((data.x-spawn_x)**2 + (data.y-spawn_y)**2 + (data.z-spawn_z)**2)
         if spawn_distance > 12.0:
-            raise HTTPException(403,"Vehicle spawn point is too far from your last saved position")
-        row.world_x=data.x; row.world_y=data.y; row.world_z=data.z; row.world_heading=saved_position.heading
-    elif saved_position:
-        row.world_x=saved_position.x+3.0; row.world_y=saved_position.y; row.world_z=saved_position.z; row.world_heading=saved_position.heading
+            raise HTTPException(403,"Vehicle spawn point is too far from your current position")
+        row.world_x=data.x; row.world_y=data.y; row.world_z=data.z; row.world_heading=spawn_heading
+    elif spawn_x is not None:
+        row.world_x=spawn_x+3.0; row.world_y=spawn_y; row.world_z=spawn_z; row.world_heading=spawn_heading
     row.stored=False; row.locked=False; row.lease_token=secrets.token_hex(24); row.lease_until=now+90; row.last_state_at=now
     if booking:
         activate_shared_vehicle_lease(db, booking, row, account.id, row.lease_token, now, account.server_id)
@@ -4543,20 +4774,28 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
+    _require_vehicle_driving_authority(db, row, account, now)
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog: raise HTTPException(400,"Unknown vehicle model")
     max_speed=float(catalog["max_speed"])*(1.0+0.06*row.engine_level+0.05*row.performance_level)
-    if data.speed>min(80.0,max_speed*1.35): raise HTTPException(400,"Reported speed exceeds the server vehicle limit")
+    server_speed_limit=min(80.0,max_speed*1.35)
+    if data.speed>server_speed_limit: raise HTTPException(400,"Reported speed exceeds the server vehicle limit")
     elapsed=max(1,min(90,now-row.last_state_at))
     dx,dy,dz=data.x-row.world_x,data.y-row.world_y,data.z-row.world_z
     distance=math.sqrt(dx*dx+dy*dy+dz*dz)
     max_distance=min(650.0,max_speed*1.35*elapsed+12.0)
     if distance>max_distance: raise HTTPException(409,"Vehicle movement rejected by server validation")
+    # Never trust a client-reported low speed for driving-school checkpoints.
+    # Server movement and elapsed time provide a second, independently checked bound.
+    measured_speed=distance/float(elapsed)
+    if measured_speed>server_speed_limit+2.0:
+        raise HTTPException(400,"Measured vehicle speed exceeds the server vehicle limit")
+    authoritative_speed=max(float(data.speed),measured_speed)
     fuel_used=(distance/1000.0)*float(catalog["fuel_rate"])
     if fuel_used>row.fuel+0.001: raise HTTPException(400,"Vehicle has insufficient fuel")
     row.world_x,row.world_y,row.world_z=data.x,data.y,data.z; row.world_heading=data.heading
     row.odometer+=distance; row.fuel=max(0.0,row.fuel-fuel_used)
-    row.last_state_at=now; row.last_reported_speed=data.speed; row.lease_until=now+90
+    row.last_state_at=now; row.last_reported_speed=authoritative_speed; row.lease_until=now+90
     if vehicle_actor == "driver":
         refresh_shared_vehicle_lease(db,row,data.lease_token,now)
     _v64_progression["record_vehicle_distance"](db, account.id, distance)
@@ -4573,6 +4812,7 @@ def report_vehicle_collision(vehicle_id:int,data:VehicleDamageIn,account:Account
         if int(row.owner_account_id) != int(account.id) and not has_delegated_vehicle_history(db,row,account.id,account.server_id):
             raise HTTPException(404,"Owned vehicle not found")
         raise HTTPException(409,"Driving lease is invalid, expired or not authorized for this account")
+    _require_vehicle_driving_authority(db, row, account, now)
     catalog=VEHICLE_CATALOG.get(row.model_id)
     if not catalog or data.impact_speed<8.0 or data.impact_speed>min(80.0,float(catalog["max_speed"])*1.1): raise HTTPException(400,"Impact speed exceeds the vehicle model limit")
     maximum=int(max(1.0,min(100.0,(data.impact_speed-7.0)*1.8)))
@@ -4614,6 +4854,8 @@ def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Dep
 def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if _is_temporary_vehicle(row):
+        raise HTTPException(403, "لا يمكن تخصيص مركبة التدريب أو مركبة الوردية")
     if not row.stored: raise HTTPException(409,"Store the vehicle before customization")
     if not any([data.color,data.wheel_style,data.plate,data.extras is not None]): raise HTTPException(400,"No customization selected")
     extras_allowed={"spoiler","roof_rack","bullbar","lightbar","siren","taxi_sign","tow_hook"}
@@ -4636,6 +4878,8 @@ def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Accou
 def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if _is_temporary_vehicle(row):
+        raise HTTPException(403, "لا يمكن ترقية مركبة التدريب أو مركبة الوردية")
     if not row.stored: raise HTTPException(409,"Store the vehicle before upgrading")
     fields={"engine":"engine_level","brakes":"brakes_level","suspension":"suspension_level","performance":"performance_level"}
     field=fields[data.upgrade]; level=int(getattr(row,field))
@@ -4651,6 +4895,8 @@ def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=D
 def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if _is_temporary_vehicle(row):
+        raise HTTPException(403, "لا يمكن تأمين مركبة التدريب أو مركبة الوردية كتأمين شخصي")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before insurance service")
     profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update()); now=int(time.time())
@@ -4674,6 +4920,8 @@ def create_used_vehicle_listing(data:UsedVehicleListingIn,account:Account=Depend
     now=int(time.time())
     vehicle=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==data.vehicle_id).with_for_update())
     if not vehicle or vehicle.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if any(tag in (vehicle.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or vehicle.model_id in {"city_bus","cargo_truck"}:
+        raise HTTPException(403,"مركبات التدريب ومركبات مهام النقل غير قابلة للبيع أو التداول")
     if not vehicle.stored: raise HTTPException(409,"Store the vehicle before listing it")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
     auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(vehicle.id),AuctionListing.status=="open"))
@@ -4708,6 +4956,7 @@ def buy_used_vehicle_listing(listing_id:int,account:Account=Depends(current_acco
     seller=db.scalar(select(Profile).where(Profile.account_id==listing.seller_id).with_for_update())
     buyer=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update())
     if not vehicle or vehicle.owner_account_id!=listing.seller_id or not vehicle.stored: raise HTTPException(409,"Vehicle ownership or storage changed")
+    if any(tag in (vehicle.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or vehicle.model_id in {"city_bus","cargo_truck"}: raise HTTPException(403,"Job and training vehicles cannot be transferred")
     if not seller or not buyer or buyer.bank<listing.price: raise HTTPException(400,"Buyer has insufficient bank balance")
     impound=db.scalar(select(VehicleImpound).where(VehicleImpound.vehicle_id==vehicle.id,VehicleImpound.released==False))
     if impound: raise HTTPException(409,"Vehicle became impounded")
@@ -4729,6 +4978,7 @@ def cancel_used_vehicle_listing(listing_id:int,account:Account=Depends(current_a
 def create_vehicle_sale_offer(vehicle_id:int,data:VehicleSaleOfferIn,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if any(tag in (row.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or row.model_id in {"city_bus","cargo_truck"}: raise HTTPException(403,"Job and training vehicles cannot be sold")
     buyer_account=db.get(Account,data.buyer_account_id)
     if data.buyer_account_id==account.id or not buyer_account or buyer_account.server_id!=account.server_id: raise HTTPException(400,"Buyer must be a different account on the same server")
     if not row.stored: raise HTTPException(409,"Store the vehicle before sale")
@@ -4763,6 +5013,7 @@ def confirm_vehicle_sale_offer(offer_id:int,account:Account=Depends(current_acco
         seller=db.scalar(select(Profile).where(Profile.account_id==offer.seller_id).with_for_update())
         buyer=db.scalar(select(Profile).where(Profile.account_id==offer.buyer_id).with_for_update())
         if not vehicle or vehicle.owner_account_id!=offer.seller_id or not vehicle.stored: raise HTTPException(409,"Vehicle ownership or storage changed")
+        if any(tag in (vehicle.extras_json or "") for tag in ('"driving_school"', '"job_fleet"')) or vehicle.model_id in {"city_bus","cargo_truck"}: raise HTTPException(403,"Job and training vehicles cannot be transferred")
         if not seller or not buyer or buyer.bank<offer.price: raise HTTPException(400,"Buyer has insufficient bank balance")
         vehicle.owner_account_id=offer.buyer_id; vehicle.stored=True; vehicle.locked=True; vehicle.lease_token=None; vehicle.lease_until=0
         buyer.bank-=offer.price; seller.bank+=offer.price; offer.status="completed"
@@ -4903,6 +5154,8 @@ def list_licenses(account: Account = Depends(current_account), db: Session = Dep
 
 @app.post("/licenses/request")
 def request_license(data: LicenseRequestIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    if data.license_type == "weapon":
+        raise HTTPException(409, "تصريح حمل السلاح يصدر بعد اجتياز دورة مركز تدريب الرماية فقط")
     db.scalar(select(Account).where(Account.id == account.id).with_for_update())
     existing = db.scalar(select(PlayerLicense).where(PlayerLicense.account_id == account.id, PlayerLicense.license_type == data.license_type, PlayerLicense.status.in_(["pending","approved"])).with_for_update())
     if existing: raise HTTPException(409, "License request already exists")
@@ -4921,6 +5174,15 @@ def admin_licenses(actor: Account = Depends(admin_account), db: Session = Depend
 def review_license(license_id:int, data:LicenseReviewIn, actor:Account=Depends(admin_account), db:Session=Depends(serialized_write_db_dep)):
     row=db.scalar(select(PlayerLicense).join(Account,Account.id==PlayerLicense.account_id).where(PlayerLicense.id==license_id,Account.server_id==actor.server_id).with_for_update())
     if not row: raise HTTPException(404,"License request not found")
+    if row.license_type == "weapon" and data.status == "approved":
+        trained = db.execute(text("""
+            SELECT id FROM v104_weapon_permits
+            WHERE account_id=:account AND server_id=:server
+              AND status='active' AND expires_at>:now
+            LIMIT 1
+        """), {"account": row.account_id, "server": actor.server_id, "now": int(time.time())}).first()
+        if not trained:
+            raise HTTPException(409, "يجب اجتياز دورة مركز تدريب الرماية قبل اعتماد تصريح حمل السلاح")
     row.status=data.status; row.reviewed_by=actor.id
     db.add(AdminAudit(actor_account_id=actor.id,target_account_id=row.account_id,action="license_"+data.status,reason="License review"))
     db.commit()
@@ -5085,15 +5347,26 @@ class HealIn(BaseModel):
 
 @app.get("/medical/status")
 def medical_status(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    # Status is a read-only endpoint; absent rows represent a healthy player.
     row = db.get(MedicalState, account.id)
     if not row:
-        return {"health": 100, "is_down": False}
-    return {"health": row.health, "is_down": row.is_down}
+        return {"health": 100, "is_down": False, "is_dead": False,
+                "remaining_seconds": 0, "ems_called": False,
+                "respawn_available": False, "state": "stable"}
+    timer = db.get(MedicalDownTimer, account.id)
+    now_ts = int(time.time())
+    expired = bool(timer and timer.state == "waiting" and now_ts >= timer.death_at)
+    dead = bool(timer and (timer.state == "dead" or expired))
+    is_down = bool(row.is_down and not dead)
+    remaining = max(0, timer.death_at - now_ts) if is_down and timer and timer.state == "waiting" else 0
+    return {"health": 0 if dead else row.health, "is_down": is_down, "is_dead": dead,
+            "remaining_seconds": remaining,
+            "death_at": timer.death_at if timer else None,
+            "ems_called": bool(timer and timer.ems_called_at),
+            "respawn_available": dead,
+            "state": "dead" if expired else (timer.state if timer else "stable")}
 
 @app.post("/medical/damage")
 def medical_damage(amount: int = 10, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    # Serialize first-time row creation and simultaneous damage updates.
     if amount < 1 or amount > 50:
         raise HTTPException(400, "Damage must be between 1 and 50")
     db.scalar(select(Account).where(Account.id == account.id).with_for_update())
@@ -5106,12 +5379,86 @@ def medical_damage(amount: int = 10, account: Account = Depends(current_account)
     row.health = max(0, row.health - amount)
     row.is_down = row.health == 0
     row.updated_at = datetime.now(timezone.utc)
+    if row.is_down:
+        now_ts = int(time.time())
+        timer = db.get(MedicalDownTimer, account.id)
+        if timer is None:
+            timer = MedicalDownTimer(account_id=account.id, downed_at=now_ts,
+                                     death_at=now_ts + 40, state="waiting")
+            db.add(timer)
+        else:
+            timer.downed_at = now_ts
+            timer.death_at = now_ts + 40
+            timer.ems_called_at = None
+            timer.state = "waiting"
     db.commit()
-    return {"health": row.health, "is_down": row.is_down}
+    return {"health": row.health, "is_down": row.is_down,
+            "remaining_seconds": 40 if row.is_down else 0}
+
+@app.post("/medical/call-ems")
+def medical_call_ems(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    row = db.get(MedicalState, account.id)
+    timer = db.get(MedicalDownTimer, account.id)
+    now_ts = int(time.time())
+    if not row or not row.is_down or not timer or timer.state != "waiting" or now_ts >= timer.death_at:
+        raise HTTPException(409, "لا يوجد نداء إسعاف نشط لهذه الحالة")
+    if timer.ems_called_at:
+        return {"success": True, "already_called": True, "remaining_seconds": max(0, timer.death_at-now_ts)}
+    active = db.scalar(select(RpEmergencyIncident).where(
+        RpEmergencyIncident.caller_id == account.id,
+        RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
+    ).order_by(RpEmergencyIncident.id.desc()))
+    if active and active.service == "ems" and active.category == "medical":
+        timer.ems_called_at = now_ts
+        db.commit()
+        return {"success": True, "already_called": True, "incident_id": active.id,
+                "remaining_seconds": max(0, timer.death_at-now_ts)}
+    x, y, z = _rp_player_position(db, account.id)
+    incident = RpEmergencyIncident(
+        caller_id=account.id, service="ems", category="medical",
+        description="نداء إنعاش عاجل — لاعب ساقط، الحساب #%s" % account.id,
+        x=x, y=y, z=z, status="open", created_at=now_ts
+    )
+    db.add(incident)
+    db.flush()
+    db.add(RpEmergencyEvent(incident_id=incident.id, actor_id=account.id,
+        event="created", details="Downed player automatic EMS rescue call", created_at=now_ts))
+    timer.ems_called_at = now_ts
+    db.commit()
+    return {"success": True, "already_called": False, "incident_id": incident.id,
+            "remaining_seconds": max(0, timer.death_at-now_ts)}
+
+@app.post("/medical/choose-death")
+def medical_choose_death(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    row = db.get(MedicalState, account.id)
+    timer = db.get(MedicalDownTimer, account.id)
+    if not row or not row.is_down or not timer or timer.state != "waiting":
+        raise HTTPException(409, "لا يمكنك اختيار الموت خارج حالة السقوط")
+    timer.state = "dead"
+    row.is_down = False
+    row.health = 0
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"success": True, "is_dead": True, "respawn_required": True}
 
 @app.post("/medical/hospital")
 def hospital_treatment(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
-    # Wallet and medical state change together; repeated requests cannot double-charge a healthy player.
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    durable_position = db.scalar(select(PlayerState).where(PlayerState.account_id == account.id).with_for_update())
+    live_position = _rp_live_world_position(account.id)
+    if live_position is None and not durable_position:
+        raise HTTPException(409, "موقعك الحالي غير متاح؛ ادخل العالم الجماعي واقترب من المستشفى ثم حاول مجدداً")
+    if live_position is not None:
+        px, py, pz = live_position
+    else:
+        px, py, pz = float(durable_position.x), float(durable_position.y), float(durable_position.z)
+    hospital_distance = math.sqrt((px - 14.0) ** 2 + py ** 2 + (pz + 14.0) ** 2)
+    inside_hospital_interior = abs(px) <= 18.0 and -160.0 <= py <= -140.0 and -15.0 <= pz <= 15.0
+    if hospital_distance > 30.0 and not inside_hospital_interior:
+        raise HTTPException(409, "يجب أن تكون داخل المستشفى أو عند مدخله لتلقي العلاج")
+
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if not profile:
         raise HTTPException(404, "Profile not found")
@@ -5119,6 +5466,10 @@ def hospital_treatment(account: Account = Depends(current_account), db: Session 
     if not row:
         row = MedicalState(account_id=account.id, health=100, is_down=False)
         db.add(row)
+    timer = db.scalar(select(MedicalDownTimer).where(MedicalDownTimer.account_id == account.id).with_for_update())
+    now_ts = int(time.time())
+    if timer and (timer.state == "dead" or (timer.state == "waiting" and now_ts >= timer.death_at)):
+        raise HTTPException(409, "انتهت مهلة الإنقاذ؛ استخدم زر العودة إلى المستشفى أولاً")
     if row.health >= 100 and not row.is_down:
         return {"success": True, "health": 100, "cost": 0, "cash": profile.cash}
     cost = 300
@@ -5128,6 +5479,9 @@ def hospital_treatment(account: Account = Depends(current_account), db: Session 
     row.health = 100
     row.is_down = False
     row.updated_at = datetime.now(timezone.utc)
+    if timer:
+        timer.state = "revived"
+        timer.ems_called_at = None
     db.add(WalletTransaction(account_id=account.id, amount=-cost, kind="hospital", reason="Hospital treatment"))
     db.commit()
     return {"success": True, "health": 100, "cost": cost, "cash": profile.cash}
@@ -5143,12 +5497,89 @@ def revive_player(data: HealIn, actor: Account = Depends(current_account), db: S
     row = db.scalar(select(MedicalState).where(MedicalState.account_id == target.id).with_for_update())
     if not row or not row.is_down:
         raise HTTPException(409, "Player is not down and does not need revival")
+    timer = db.scalar(select(MedicalDownTimer).where(MedicalDownTimer.account_id == target.id).with_for_update())
+    now_ts = int(time.time())
+    if timer and (timer.state != "waiting" or now_ts >= timer.death_at):
+        raise HTTPException(409, "انتهت مهلة إنقاذ اللاعب")
     row.health = 50
     row.is_down = False
     row.updated_at = datetime.now(timezone.utc)
+    if timer:
+        timer.state = "revived"
+        timer.ems_called_at = None
     db.add(AdminAudit(actor_account_id=actor.id, target_account_id=target.id, action="medical_revive", reason="EMS revive"))
     db.commit()
     return {"success": True, "target_account_id": target.id, "health": 50}
+
+@app.post("/medical/respawn")
+async def medical_respawn(account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    db.scalar(select(Account).where(Account.id == account.id).with_for_update())
+    profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
+    row = db.scalar(select(MedicalState).where(MedicalState.account_id == account.id).with_for_update())
+    timer = db.scalar(select(MedicalDownTimer).where(MedicalDownTimer.account_id == account.id).with_for_update())
+    now_ts = int(time.time())
+    expired = bool(timer and timer.state == "waiting" and now_ts >= timer.death_at)
+    if not row or not timer or not (timer.state == "dead" or expired):
+        raise HTTPException(409, "لا يمكن العودة إلى المستشفى قبل انتهاء حالة السقوط")
+    spawn = {"x": 14.0, "y": 0.15, "z": -14.0}
+    state = db.scalar(select(PlayerState).where(PlayerState.account_id == account.id).with_for_update())
+    if state:
+        state.x, state.y, state.z = spawn["x"], spawn["y"], spawn["z"]
+        state.updated_at = datetime.now(timezone.utc)
+    else:
+        db.add(PlayerState(account_id=account.id, x=spawn["x"], y=spawn["y"], z=spawn["z"]))
+    if profile:
+        profile.last_x, profile.last_y, profile.last_z = spawn["x"], spawn["y"], spawn["z"]
+    row.health = 75
+    row.is_down = False
+    row.updated_at = datetime.now(timezone.utc)
+    timer.state = "respawned"
+    timer.ems_called_at = None
+    incident = db.scalar(select(RpEmergencyIncident).where(
+        RpEmergencyIncident.caller_id == account.id,
+        RpEmergencyIncident.service == "ems",
+        RpEmergencyIncident.category == "medical",
+        RpEmergencyIncident.status.in_(["open", "accepted", "enroute", "on_scene", "transporting"])
+    ).order_by(RpEmergencyIncident.id.desc()).with_for_update())
+    if incident:
+        incident.status = "cancelled"
+        incident.resolved_at = now_ts
+        incident.outcome = "Patient respawned after the rescue window expired"
+        db.add(RpEmergencyEvent(incident_id=incident.id, actor_id=account.id,
+            event="cancelled", details="Patient respawned after rescue timeout", created_at=now_ts))
+    db.commit()
+
+    # Keep the accepted live-world socket in sync with the durable respawn pose.
+    # Otherwise its previous pose remains the movement baseline and the first
+    # post-respawn input can be rejected by the movement envelope.
+    session = live_world.by_account.get(account.id)
+    if session:
+        room, ws = session
+        current = live_world.rooms.get(room, {}).get(account.id)
+        if current and current.get("ws") is ws:
+            previous_pose = current.get("state") or {}
+            pose = {
+                "x": spawn["x"],
+                "y": spawn["y"],
+                "z": spawn["z"],
+                "heading": float(previous_pose.get("heading", 0.0)),
+            }
+            current["state"] = pose
+            live_world._index_pose(room, account.id, current, pose)
+            now_mono = time.monotonic()
+            seq = int(current.get("last_seq", -1))
+            current["last_pose_at"] = now_mono
+            live_world.last_pose[account.id] = (pose["x"], pose["y"], pose["z"], now_mono, seq)
+            live_world.last_persist_at[account.id] = now_mono
+            await live_world.broadcast_pose(room, account.id, {
+                "type": "player_position",
+                "account_id": account.id,
+                **pose,
+                "seq": seq,
+                "server_time_ms": int(time.time() * 1000),
+            })
+
+    return {"success": True, "health": 75, "position": spawn, "respawned_at": now_ts}
 
 # V61: roleplay law-enforcement actions. All actions are server-authoritative.
 POLICE_JAIL_CAPACITY = 20
@@ -6327,6 +6758,23 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
     run=db.scalar(select(JobRun).where(JobRun.id==data.run_id).with_for_update())
     if not run or run.account_id!=account.id or run.status!="active": raise HTTPException(404,"Active job run not found")
     if run.job_id=="street_racer": raise HTTPException(409,"سباق السيارات لا يقبل مراحل الوظائف العامة؛ استخدم نقاط السباق المعتمدة")
+    if run.job_id in ("bus_driver", "trucker"):
+        fleet_session = db.execute(text("""
+            SELECT * FROM v103_job_fleet_sessions
+            WHERE account_id=:account AND server_id=:server AND job_run_id=:run
+              AND job_id=:job AND status='active' AND expires_at>:now
+            ORDER BY id DESC LIMIT 1
+        """), {"account": account.id, "server": account.server_id,
+               "run": run.id, "job": run.job_id, "now": int(time.time())}).mappings().first()
+        if not fleet_session:
+            raise HTTPException(403, "استلم مركبة الوردية الحكومية من المستودع قبل تنفيذ مراحل النقل")
+        fleet_vehicle = db.scalar(select(OwnedVehicle).where(
+            OwnedVehicle.id == int(fleet_session["vehicle_id"]),
+            OwnedVehicle.owner_account_id == account.id,
+        ).with_for_update())
+        if (not fleet_vehicle or fleet_vehicle.stored or not fleet_vehicle.lease_token
+                or int(fleet_vehicle.lease_until) <= int(time.time())):
+            raise HTTPException(409, "مركبة الوردية غير مستلمة أو انتهت صلاحية قيادتها")
     stages=JOB_CATALOG_V22.get(run.job_id,(None,None,None,0,0,0,[]))[6]
     done=db.scalars(select(V22JobProgress).where(V22JobProgress.run_id==run.id).order_by(V22JobProgress.id)).all()
     idx=len(done)
@@ -6337,6 +6785,17 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
     current_position = _v22_current_world_position(account.id)
     if current_position is None:
         raise HTTPException(409, detail={"message": "يجب الاتصال بالعالم وإرسال موقع حديث قبل اعتماد نقطة العمل", "reason": "fresh_world_pose_required"})
+    if run.job_id in ("bus_driver", "trucker"):
+        vehicle_distance = math.hypot(
+            current_position["x"] - float(fleet_vehicle.world_x),
+            current_position["z"] - float(fleet_vehicle.world_z),
+        )
+        if vehicle_distance > 35.0:
+            raise HTTPException(409, detail={
+                "message": "يجب تنفيذ مرحلة النقل قرب مركبة الوردية الحكومية.",
+                "distance_m": round(vehicle_distance, 1),
+                "max_distance_m": 35.0,
+            })
     waypoint = route[idx]
     distance = math.hypot(current_position["x"] - float(waypoint["x"]), current_position["z"] - float(waypoint["z"]))
     if distance > JOB_STAGE_WAYPOINT_RADIUS_V22:
@@ -6383,7 +6842,20 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
     _v22_money(db,p,"cash",reward,"job_salary",f"{run.job_id} run:{run.id}",account.id)
     p.xp+=max(5,reward//10); run.status="completed"; run.completed_at=int(time.time()); run.reward=reward
     db.add(WalletTransaction(account_id=account.id,amount=reward,kind="job_reward",reason=f"v22:{run.job_id}:{run.id}"))
-    db.commit(); return {"success":True,"reward":reward,"cash":p.cash,"xp":p.xp,"rank":rank+1}
+    fleet_returned_ids = _close_job_fleet_session(db, run.id, "completed", int(time.time()))
+    # Return legacy fleet rows as a defensive migration fallback without
+    # discarding the exact-session return list or duplicating vehicle IDs.
+    for fleet_vehicle in db.scalars(select(OwnedVehicle).where(
+        OwnedVehicle.owner_account_id == account.id,
+        OwnedVehicle.extras_json.like('%job_fleet%'),
+    ).with_for_update()).all():
+        fleet_vehicle.stored=True; fleet_vehicle.locked=True
+        fleet_vehicle.lease_token=None; fleet_vehicle.lease_until=0
+        fleet_vehicle.last_reported_speed=0.0
+        if int(fleet_vehicle.id) not in fleet_returned_ids:
+            fleet_returned_ids.append(int(fleet_vehicle.id))
+    db.commit(); return {"success":True,"reward":reward,"cash":p.cash,"xp":p.xp,"rank":rank+1,
+                         "fleet_vehicles_returned":fleet_returned_ids}
 @app.post("/v22/jobs/abandon/{run_id}")
 def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     run=db.scalar(select(JobRun).where(JobRun.id==run_id).with_for_update())
@@ -6391,10 +6863,23 @@ def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Sessi
         raise HTTPException(404,"Job run not found")
     if run.status!="active":
         raise HTTPException(409,"Only an active shift can be abandoned")
+    cancelled_at = int(time.time())
     run.status="cancelled"
-    run.completed_at=int(time.time())
+    run.completed_at=cancelled_at
+    fleet_returned_ids = _close_job_fleet_session(db, run.id, "cancelled", cancelled_at)
+    for fleet_vehicle in db.scalars(select(OwnedVehicle).where(
+        OwnedVehicle.owner_account_id == account.id,
+        OwnedVehicle.extras_json.like('%job_fleet%'),
+    ).with_for_update()).all():
+        fleet_vehicle.stored=True; fleet_vehicle.locked=True
+        fleet_vehicle.lease_token=None; fleet_vehicle.lease_until=0
+        fleet_vehicle.last_reported_speed=0.0
+        if int(fleet_vehicle.id) not in fleet_returned_ids:
+            fleet_returned_ids.append(int(fleet_vehicle.id))
     db.commit()
-    return {"success":True,"run_id":run.id,"status":"cancelled","message":"تم إلغاء الوردية دون مكافأة"}
+    return {"success":True,"run_id":run.id,"status":"cancelled",
+            "fleet_vehicles_returned":fleet_returned_ids,
+            "message":"تم إلغاء الوردية دون مكافأة"}
 
 @app.post("/v22/properties/{property_id}/rent")
 def v22_offer_rent(property_id:int,data:V22RentIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -6644,6 +7129,11 @@ def v22_list_doors(property_id:int,account:Account=Depends(current_account),db:S
 from app.v28_civic import register_v28
 register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle)
 
+# V103: practical driving-school sessions and shift-locked bus/truck fleet.
+from app.v103_driving_school import register_v103
+register_v103(app, engine, current_account, db_dep, serialized_write_db_dep,
+              Profile, WalletTransaction, OwnedVehicle, PlayerState, JobRun, VEHICLE_CATALOG, live_world)
+
 # V23 official faction catalog must populate the shared namespace before V29/V40.
 from . import factions_v23 as _factions_v23
 _factions_v23.install(app, globals())
@@ -6698,8 +7188,9 @@ register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Acc
 from app.v52_racing import register_v52
 register_v52(app, {"Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
                    "WalletTransaction": WalletTransaction, "OwnedVehicle": OwnedVehicle,
-                   "PlayerState": PlayerState, "current_account": current_account,
-                   "admin_account": admin_account, "db_dep": db_dep})
+                   "PlayerState": PlayerState, "vehicle_catalog": VEHICLE_CATALOG,
+                   "current_account": current_account, "admin_account": admin_account,
+                   "db_dep": db_dep})
 
 
 # V64 persistent progression: created after all legacy models are registered.
@@ -6733,6 +7224,18 @@ register_v66_voice(app, current_account, livekit_access_token, configured_liveki
 from app.faction_radio_v67 import register_v67_radio
 register_v67_radio(app, current_account, db_dep, FactionMembership, livekit_access_token, configured_livekit_public_url, account_server_id)
 
+# V68: cumulative on-duty armory unlocks and independently cooled-down ammunition/armor supplies.
+from app.faction_armory_v68 import register_v68_armory
+_v68_armory = register_v68_armory(app, {
+    "Base": Base,
+    "engine": engine,
+    "current_account": current_account,
+    "db_dep": db_dep,
+    "serialized_write_db_dep": serialized_write_db_dep,
+    "FactionMembership": FactionMembership,
+    "FactionActionLog": FactionActionLog,
+})
+
 
 # V56: fixed weekly Friday 20:00 race schedule (+01:00 game clock).
 from app.v56_weekly_race_schedule import register_v56_weekly_race
@@ -6741,6 +7244,23 @@ register_v56_weekly_race(app)
 # V57: separate USD/Gold balances and admin-reviewed weekly city sprint prizes.
 from app.v57_economy_and_race_prizes import register_v57_economy
 register_v57_economy(app, engine, SessionLocal, current_account, admin_account, Profile, WalletTransaction)
+
+# V57 Championship: persistent twice-weekly elimination rounds and server-observed finish order.
+from app.v57_championship_service import register_v57_championship
+register_v57_championship(app, {
+    "Base": Base,
+    "engine": engine,
+    "Account": Account,
+    "Profile": Profile,
+    "WalletTransaction": WalletTransaction,
+    "OwnedVehicle": OwnedVehicle,
+    "current_account": current_account,
+    "admin_account": admin_account,
+    "db_dep": db_dep,
+    "serialized_write_db_dep": serialized_write_db_dep,
+    "server_position": _v22_current_world_position,
+    "vehicle_catalog": VEHICLE_CATALOG,
+})
 
 
 # Ported V51/V52 and V54-V57 server-authoritative systems from the legacy foundation PR.
@@ -6790,7 +7310,7 @@ register_v79_gang_treasury(app, engine, current_account, db_dep)
 # Legacy gang reward/territory/direct-treasury mutation routes are retired (HTTP 410);
 # V73/V77/V78/V79 own current gang activities, war scoring and treasury authority.
 from app.v24_systems import register_v24
-register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account)
+register_v24(app, engine, SessionLocal, Account, Profile, WalletTransaction, CourtCase, EvidenceRecord, current_account, db_dep, admin_account, serialized_write_db_dep)
 Base.metadata.create_all(engine)
 
 # V80: audited gang membership lifecycle, rank governance and discipline.
@@ -6910,7 +7430,32 @@ def _rp_emergency_responder(account: Account, db: Session, service: str) -> Fact
         raise HTTPException(403, "Responder must be an eligible on-duty member of this service")
     return member
 
+def _rp_live_world_position(account_id: int) -> tuple[float, float, float] | None:
+    session = live_world.by_account.get(int(account_id))
+    if not session:
+        return None
+    room, websocket = session
+    entry = live_world.rooms.get(room, {}).get(int(account_id))
+    if not entry or entry.get("ws") is not websocket:
+        return None
+    pose = entry.get("state")
+    if not isinstance(pose, dict):
+        return None
+    try:
+        xyz = (float(pose.get("x", 0.0)), float(pose.get("y", 0.15)), float(pose.get("z", 0.0)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if not all(math.isfinite(value) for value in xyz):
+        return None
+    return xyz
+
+
 def _rp_player_position(db: Session, account_id: int) -> tuple[float, float, float]:
+    # The live gateway is the movement authority. A recent durable snapshot is
+    # only a fallback for disconnected players and test fixtures.
+    live_position = _rp_live_world_position(account_id)
+    if live_position is not None:
+        return live_position
     state = db.get(PlayerState, account_id)
     if state:
         return (float(state.x), float(state.y), float(state.z))
@@ -6998,11 +7543,15 @@ def rp_claim_emergency_incident(incident_id: int, account: Account = Depends(cur
     return {"success": True, "incident": _rp_incident_payload(row)}
 
 @app.patch("/rp/emergency/incidents/{incident_id}/status")
-def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(RpEmergencyIncident, incident_id)
+async def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    row = db.scalar(select(RpEmergencyIncident).where(RpEmergencyIncident.id == incident_id).with_for_update())
     if not row:
         raise HTTPException(404, "Emergency incident not found")
     _rp_require_incident_server(row, account, db)
+    now = int(time.time())
+    patient_to_handoff = None
+    patient_heading = 0.0
+
     if data.status == "cancelled":
         if row.caller_id != account.id or row.status != "open":
             raise HTTPException(403, "Only the caller can cancel an unassigned open incident")
@@ -7013,12 +7562,40 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
         allowed = {"accepted": "enroute", "enroute": "on_scene", "on_scene": "transporting", "transporting": "resolved"}
         if allowed.get(row.status) != data.status:
             raise HTTPException(409, "Invalid incident status transition")
+
         if data.status == "on_scene":
             if _rp_incident_distance(db, row, account.id) > 35.0:
                 raise HTTPException(409, "Responder must be at the incident location")
+
         elif data.status == "transporting":
             if row.status != "on_scene" or _rp_incident_distance(db, row, account.id) > 45.0:
                 raise HTTPException(409, "Responder must be at the incident before transport")
+            if row.service == "ems":
+                care_exists = db.scalar(select(RpMedicalCareLog.id).where(
+                    RpMedicalCareLog.incident_id == row.id,
+                    RpMedicalCareLog.patient_id == row.caller_id,
+                ).limit(1))
+                if not care_exists:
+                    raise HTTPException(409, "يجب إجراء الإسعاف الأولي أو تثبيت المصاب وتسجيل العلاج قبل نقله")
+                db.scalar(select(Account.id).where(Account.id == row.caller_id).with_for_update())
+                patient = db.scalar(select(MedicalState).where(
+                    MedicalState.account_id == row.caller_id
+                ).with_for_update())
+                timer = db.scalar(select(MedicalDownTimer).where(
+                    MedicalDownTimer.account_id == row.caller_id
+                ).with_for_update())
+                if patient and patient.is_down:
+                    if timer and (timer.state == "dead" or (timer.state == "waiting" and now >= timer.death_at)):
+                        raise HTTPException(409, "انتهت مهلة إنقاذ المصاب قبل بدء النقل")
+                    previous_care = db.scalars(select(RpMedicalCareLog.treatment).where(
+                        RpMedicalCareLog.incident_id == row.id,
+                        RpMedicalCareLog.patient_id == row.caller_id,
+                    )).all()
+                    if not any(treatment in ("stabilize", "revive") for treatment in previous_care):
+                        raise HTTPException(409, "المصاب فاقد الوعي؛ يجب تثبيته أو إنعاشه قبل النقل")
+                    if timer and timer.state == "waiting":
+                        timer.death_at = max(int(timer.death_at), now + 180)
+
         elif data.status == "resolved":
             if row.service == "ems":
                 x, y, z = _rp_player_position(db, account.id)
@@ -7027,9 +7604,121 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
                 inside_hospital_interior = abs(x) <= 18.0 and -160.0 <= y <= -140.0 and -15.0 <= z <= 15.0
                 if row.status != "transporting" or (hospital_distance > 30.0 and not inside_hospital_interior):
                     raise HTTPException(409, "EMS responder must complete patient handoff at the hospital")
+
+                care_exists = db.scalar(select(RpMedicalCareLog.id).where(
+                    RpMedicalCareLog.incident_id == row.id,
+                    RpMedicalCareLog.patient_id == row.caller_id,
+                ).limit(1))
+                if not care_exists:
+                    raise HTTPException(409, "لا يمكن إغلاق بلاغ الإسعاف دون سجل علاج ميداني")
+
+                patient_account = db.scalar(select(Account).where(
+                    Account.id == row.caller_id
+                ).with_for_update())
+                if not patient_account or patient_account.server_id != account.server_id:
+                    raise HTTPException(404, "Emergency patient is not on this server")
+                patient = db.scalar(select(MedicalState).where(
+                    MedicalState.account_id == row.caller_id
+                ).with_for_update())
+                if not patient:
+                    raise HTTPException(409, "ملف الحالة الطبية للمصاب غير متاح")
+                timer = db.scalar(select(MedicalDownTimer).where(
+                    MedicalDownTimer.account_id == row.caller_id
+                ).with_for_update())
+                if timer and (timer.state == "dead" or (timer.state == "waiting" and now >= timer.death_at)):
+                    raise HTTPException(409, "انتهت مهلة إنقاذ المصاب؛ لا يمكن اعتماد تسليم طبي متأخر")
+
+                health_before_handoff = int(patient.health)
+                patient.health = max(75, min(100, health_before_handoff))
+                patient.is_down = False
+                patient.updated_at = datetime.now(timezone.utc)
+                if timer:
+                    timer.state = "hospitalized"
+                    timer.ems_called_at = None
+
+                hospital_position = {"x": 14.0, "y": 0.15, "z": -14.0}
+                patient_state = db.scalar(select(PlayerState).where(
+                    PlayerState.account_id == row.caller_id
+                ).with_for_update())
+                if patient_state:
+                    patient_heading = float(patient_state.heading or 0.0)
+                    patient_state.x = hospital_position["x"]
+                    patient_state.y = hospital_position["y"]
+                    patient_state.z = hospital_position["z"]
+                    patient_state.updated_at = datetime.now(timezone.utc)
+                else:
+                    db.add(PlayerState(
+                        account_id=row.caller_id,
+                        x=hospital_position["x"],
+                        y=hospital_position["y"],
+                        z=hospital_position["z"],
+                        heading=patient_heading,
+                    ))
+                patient_profile = db.scalar(select(Profile).where(
+                    Profile.account_id == row.caller_id
+                ).with_for_update())
+                if patient_profile:
+                    patient_profile.last_x = hospital_position["x"]
+                    patient_profile.last_y = hospital_position["y"]
+                    patient_profile.last_z = hospital_position["z"]
+
+                db.add(RpMedicalCareLog(
+                    incident_id=row.id,
+                    patient_id=row.caller_id,
+                    medic_id=account.id,
+                    treatment="hospital_handoff",
+                    health_before=health_before_handoff,
+                    health_after=int(patient.health),
+                    created_at=now,
+                ))
+                db.add(RpEmergencyEvent(
+                    incident_id=row.id,
+                    actor_id=account.id,
+                    event="hospital_handoff",
+                    details="Patient admitted, rescue timer closed and health restored to 75%",
+                    created_at=now,
+                ))
+                proof_details = f"incident_id={row.id};hospital_handoff=confirmed;health={int(patient.health)};outcome={row.outcome[:180]}"
+                db.add(FactionActionLog(
+                    account_id=account.id,
+                    faction_id="ems",
+                    action_key="ems.transport",
+                    target_account_id=row.caller_id,
+                    details=f"incident={row.id};destination=hospital;health={int(patient.health)}",
+                ))
+                # The V23 work book is a separate, user-facing official record.
+                # Keep one transport record per incident even if an idempotent
+                # retry reaches this block in a future transport implementation.
+                existing_transport_record = db.scalar(select(V23FactionRecord.id).where(
+                    V23FactionRecord.faction_id == "ems",
+                    V23FactionRecord.actor_account_id == account.id,
+                    V23FactionRecord.action_key == "ems.transport",
+                    V23FactionRecord.details.like(f"incident_id={row.id};%"),
+                ).limit(1))
+                if existing_transport_record is None:
+                    db.add(V23FactionRecord(
+                        faction_id="ems",
+                        actor_account_id=account.id,
+                        target_account_id=row.caller_id,
+                        action_key="ems.transport",
+                        details=proof_details,
+                        status="completed",
+                    ))
+                patient_to_handoff = row.caller_id
+                patient_heading = float(patient_heading)
+
             elif _rp_incident_distance(db, row, account.id) > 45.0:
                 raise HTTPException(409, "Responder must be at the incident location")
-    now = int(time.time())
+
+    if row.service == "ems" and data.status == "on_scene":
+        db.add(FactionActionLog(
+            account_id=account.id,
+            faction_id="ems",
+            action_key="ems.patient_intake",
+            target_account_id=row.caller_id,
+            details=f"incident={row.id};stage=on_scene;triage=initial_assessment",
+        ))
+
     row.status = data.status
     if data.status == "resolved":
         row.resolved_at = now
@@ -7038,7 +7727,42 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
         row.outcome = data.outcome.strip()
     db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event=data.status, details=data.outcome.strip()[:300], created_at=now))
     db.commit()
-    return {"success": True, "incident": _rp_incident_payload(row)}
+
+    # The patient's durable pose and medical state are committed together above.
+    # Keep an online character session and nearby players synchronized with the
+    # hospital handoff; disconnected players resume at the hospital on next login.
+    if patient_to_handoff is not None:
+        session = live_world.by_account.get(patient_to_handoff)
+        if session:
+            room, patient_ws = session
+            current = live_world.rooms.get(room, {}).get(patient_to_handoff)
+            if current and current.get("ws") is patient_ws:
+                pose = {"x": 14.0, "y": 0.15, "z": -14.0, "heading": patient_heading}
+                current["state"] = pose
+                live_world._index_pose(room, patient_to_handoff, current, pose)
+                now_mono = time.monotonic()
+                seq = int(current.get("last_seq", -1))
+                current["last_pose_at"] = now_mono
+                live_world.last_pose[patient_to_handoff] = (pose["x"], pose["y"], pose["z"], now_mono, seq)
+                live_world.last_persist_at[patient_to_handoff] = now_mono
+                await live_world.send(patient_ws, {
+                    "type": "player_teleported",
+                    **pose,
+                    "reason": "ems_hospital_handoff",
+                    "server_time_ms": int(time.time() * 1000),
+                })
+                await live_world.broadcast_pose(room, patient_to_handoff, {
+                    "type": "player_position",
+                    "account_id": patient_to_handoff,
+                    **pose,
+                    "seq": seq,
+                    "server_time_ms": int(time.time() * 1000),
+                })
+
+    return {"success": True, "incident": _rp_incident_payload(row),
+            "patient_handoff": patient_to_handoff is not None,
+            "patient_health": int(patient.health) if patient_to_handoff is not None else None}
+
 
 @app.post("/medical/supplies/issue")
 def issue_ems_medical_supply(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
@@ -7076,7 +7800,7 @@ class RpMedicalCareIn(BaseModel):
     treatment: str = Field(pattern="^(first_aid|stabilize|revive|medical_kit)$")
 
 @app.post("/rp/emergency/incidents/{incident_id}/treat")
-def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
+def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
     row = db.get(RpEmergencyIncident, incident_id)
     if not row:
         raise HTTPException(404, "Emergency incident not found")
@@ -7088,11 +7812,16 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
         raise HTTPException(403, "Advanced resuscitation requires EMS rank 4 or higher")
     if _rp_incident_distance(db, row, account.id) > 20.0:
         raise HTTPException(409, "Medic must be within 20 metres of the patient")
-    patient = db.get(MedicalState, row.caller_id)
+    db.scalar(select(Account).where(Account.id == row.caller_id).with_for_update())
+    patient = db.scalar(select(MedicalState).where(MedicalState.account_id == row.caller_id).with_for_update())
     if not patient:
         patient = MedicalState(account_id=row.caller_id, health=100, is_down=False)
         db.add(patient)
         db.flush()
+    patient_timer = db.scalar(select(MedicalDownTimer).where(MedicalDownTimer.account_id == row.caller_id).with_for_update())
+    now = int(time.time())
+    if patient.is_down and patient_timer and (patient_timer.state != "waiting" or now >= patient_timer.death_at):
+        raise HTTPException(409, "انتهت مهلة إنقاذ المصاب")
     before = int(patient.health)
     previous_treatment = db.scalar(select(RpMedicalCareLog).where(
         RpMedicalCareLog.incident_id == row.id,
@@ -7125,16 +7854,28 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
             raise HTTPException(409, "Patient is not unconscious")
         patient.health = max(10, patient.health)
         patient.is_down = True
+        if patient_timer:
+            patient_timer.death_at = max(int(patient_timer.death_at), now + 90)
     elif data.treatment == "revive":
         if not patient.is_down:
             raise HTTPException(409, "Patient is not unconscious")
         patient.health = max(35, patient.health)
         patient.is_down = False
+        if patient_timer:
+            patient_timer.state = "revived"
+            patient_timer.ems_called_at = None
     patient.updated_at = datetime.now(timezone.utc)
-    now = int(time.time())
     db.add(RpMedicalCareLog(
         incident_id=row.id, patient_id=row.caller_id, medic_id=account.id,
         treatment=data.treatment, health_before=before, health_after=int(patient.health), created_at=now
+    ))
+    evidence_action = "ems.revive" if data.treatment == "revive" else "ems.treat"
+    db.add(FactionActionLog(
+        account_id=account.id,
+        faction_id="ems",
+        action_key=evidence_action,
+        target_account_id=row.caller_id,
+        details=f"incident={row.id};treatment={data.treatment};health_before={before};health_after={int(patient.health)}",
     ))
     db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event="medical_treatment", details=data.treatment, created_at=now))
     db.commit()
@@ -7179,4 +7920,9 @@ register_v96_live_events(
     app, engine, current_account, db_dep, Account, Profile,
     WalletTransaction, FactionMembership, live_world, serialized_write_db_dep,
 )
+
+# V104: public non-lethal target range and one-year civilian weapon permits.
+from app.v104_weapon_range import register_v104
+register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
+              PlayerState, PlayerLicense, Profile, WalletTransaction, live_world)
 

@@ -797,6 +797,21 @@ func toggle_phone() -> void:
     _show_phone()
     _root.visible = true
 
+func open_driving_school_terminal() -> void:
+    if not _is_entered:
+        return
+    _show_phone()
+    _root.visible = true
+    _open_phone_app("civic")
+
+func open_weapon_training_terminal() -> void:
+    if not _is_entered:
+        return
+    _show_phone()
+    _root.visible = true
+    _open_phone_app("civic")
+    ApiClient.fetch_weapon_range_state()
+
 func _phone_panel_style(accent: Color = Color("#45d6bd")) -> StyleBoxFlat:
     var style := StyleBoxFlat.new()
     style.bg_color = Color("#17252d")
@@ -1147,24 +1162,63 @@ func _open_phone_app(app: String) -> void:
             _button("إلغاء البلاغ المفتوح الذي أنشأته", func(): ApiClient.update_rp_emergency_incident(int(incident_field.text), "cancelled", "إلغاء من صاحب البلاغ"))
             _button("عرض سجل البلاغ والعلاج", func(): ApiClient.fetch_rp_emergency_history(int(incident_field.text)))
         "civic":
-            _message("السجل المدني: بطاقة مواطن رقمية، رخصة قيادة باختبار نظري، تسجيل مركبات وفحص مروري للشرطة. جميع الرسوم والقرارات تحفظ على الخادم.")
+            _message("السجل المدني ومدرسة القيادة: السيارات تتطلب رخصة سارية تُكتسب بعد جولة عملية ونقاط قيادة. الدراجات النارية لا تتطلب رخصة سيارة. الحافلات والشاحنات مخصصة لورديات النقل ولا تُباع للمواطنين.")
             _button("عرض بطاقة المواطن والرخص والتسجيلات", func(): ApiClient.fetch_v28_civic_identity(), true)
-            _button("التقديم على رخصة قيادة سيارة — 500 WCR", func(): ApiClient.apply_v28_driver_license("car"), true)
-            _button("التقديم على رخصة قيادة تجارية — 1500 WCR", func(): ApiClient.apply_v28_driver_license("commercial"), true)
-            var application_id := _field("رقم طلب الرخصة للاختبار أو قرار الموظف")
-            application_id.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
-            _button("فتح اختبار قواعد المرور", func():
-                var e := ApiClient.fetch_v28_license_questions()
-                _message("تعذر تحميل الاختبار: " + str(e) if e != OK else "جارٍ تحميل أسئلة الاختبار.")
+            _button("فتح اختبار قواعد المرور — مراجعة اختيارية", func():
+                var exam_error := ApiClient.fetch_v28_license_questions()
+                if exam_error != OK: _message("تعذر تحميل أسئلة المراجعة: " + str(exam_error))
+            )
+            _button("التسجيل في مدرسة تعليم السياقة — 500$ من البنك", func():
+                var e := ApiClient.enroll_driving_school()
+                _message("تعذر التسجيل: " + str(e) if e != OK else "أُرسل طلب التسجيل إلى مدرسة القيادة.")
             , true)
-            var decision_reason := _field("سبب قرار موظف السجل المدني (5 أحرف على الأقل)")
-            _button("اعتماد الطلب (لموظف حكومي مناوب رتبة 2+)", func():
-                var e := ApiClient.decide_v28_driver_license(int(application_id.text), "approve", decision_reason.text)
-                _message("تعذر الاعتماد: " + str(e) if e != OK else "أُرسل قرار الاعتماد إلى الخادم.")
+            _button("عرض حالة الرخصة والحصة العملية", func():
+                var e := ApiClient.fetch_driving_school_state()
+                if e != OK: _message("تعذر تحميل حالة التدريب: " + str(e))
+            )
+            _button("بدء / استئناف الحصة العملية", func():
+                var e := ApiClient.start_driving_school()
+                _message("تعذر بدء الحصة: " + str(e) if e != OK else "جارٍ تجهيز سيارة التدريب.")
             , true)
-            _button("رفض الطلب (لموظف حكومي مناوب رتبة 2+)", func():
-                var e := ApiClient.decide_v28_driver_license(int(application_id.text), "reject", decision_reason.text)
-                _message("تعذر الرفض: " + str(e) if e != OK else "أُرسل قرار الرفض إلى الخادم.")
+            _button("تأكيد الوصول إلى نقطة التدريب التالية", func():
+                var e := ApiClient.complete_driving_school_checkpoint()
+                _message("تعذر تسجيل النقطة: " + str(e) if e != OK else "أُرسل طلب اعتماد نقطة التدريب إلى الخادم.")
+            , true)
+            _button("إلغاء الحصة العملية", func():
+                var e := ApiClient.cancel_driving_school()
+                _message("تعذر إلغاء الحصة: " + str(e) if e != OK else "أُرسل طلب إلغاء الحصة.")
+            )
+            _message("مركز تدريب الرماية المدنية: 8 محاولات على أهداف متتابعة. تحتاج إلى 6 إصابات و30 نقطة على الأقل لإصدار تصريح حمل السلاح لمدة سنة.")
+            _button("عرض تصريح السلاح وحالة التدريب", func():
+                var e := ApiClient.fetch_weapon_range_state()
+                if e != OK: _message("تعذر تحميل حالة تصريح السلاح: " + str(e))
+            )
+            _button("التسجيل في دورة الرماية — 500$ من البنك", func():
+                var e := ApiClient.enroll_weapon_range()
+                _message("تعذر التسجيل: " + str(e) if e != OK else "أُرسل طلب التسجيل إلى مركز تدريب الرماية.")
+            , true)
+            _button("بدء / استئناف دورة الرماية", func():
+                var e := ApiClient.start_weapon_range()
+                _message("تعذر بدء الدورة: " + str(e) if e != OK else "تم تجهيز ميدان الأهداف. اتبع رقم الهدف التالي.")
+            , true)
+            _button("إطلاق محاولة تدريبية على الهدف التالي", func():
+                var world := get_tree().get_first_node_in_group("world_expansion")
+                if not is_instance_valid(world) or not world.has_method("fire_weapon_range_training_shot"):
+                    _message("ميدان الرماية غير متاح حالياً.")
+                    return
+                world.call("set_weapon_range_training_active", true)
+                var shot: Dictionary = world.call("fire_weapon_range_training_shot")
+                if not bool(shot.get("ok", false)):
+                    _message(str(shot.get("reason", "تعذر تنفيذ المحاولة.")))
+                    return
+                var ray_origin: Vector3 = shot.get("ray_origin", Vector3.ZERO)
+                var ray_direction: Vector3 = shot.get("ray_direction", Vector3.ZERO)
+                var e := ApiClient.submit_weapon_range_shot(ray_origin, ray_direction)
+                if e != OK: _message("تعذر تسجيل المحاولة: " + str(e))
+            , true)
+            _button("إلغاء دورة الرماية الحالية", func():
+                var e := ApiClient.cancel_weapon_range()
+                _message("تعذر إلغاء الدورة: " + str(e) if e != OK else "أُرسل طلب إلغاء الدورة.")
             )
             var vehicle_id := _field("رقم مركبتك المسجلة في المرآب")
             vehicle_id.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
@@ -1274,7 +1328,12 @@ func _open_phone_app(app: String) -> void:
             _body.add_child(transfer_note)
             var refresh_error := ApiClient.fetch_v22_economy_account()
             if refresh_error != OK: _message("تعذر تحميل الأرصدة: " + str(refresh_error))
-        "jobs": _service_button("تحميل الوظائف المتاحة", func(): ApiClient.fetch_jobs())
+        "jobs":
+            _button("تحميل الوظائف المتاحة", func(): ApiClient.fetch_jobs(), true)
+            _button("استلام الحافلة من المحطة أو الشاحنة من مستودع الميناء — بعد بدء الوردية", func():
+                var e := ApiClient.dispatch_job_fleet_vehicle()
+                _message("تعذر استلام مركبة المهمة: " + str(e) if e != OK else "جارٍ التحقق من ورديتك وتجهيز مركبة النقل.")
+            )
         "factions":
             _button("عرض الرتب والصلاحيات والزي والراتب", func(): ApiClient.fetch_v23_faction_overview(), true)
             _button("عرض كتالوج الفصائل والوحدات", func(): ApiClient.fetch_v23_faction_catalog())
@@ -1291,6 +1350,10 @@ func _open_phone_app(app: String) -> void:
             _button("دورات الحرس: الحراسة والموكب", func(): ApiClient.fetch_v23_training_exam("guard_security"))
             _button("دورات الإسعاف والإنعاش", func(): ApiClient.fetch_v23_training_exam("ems_first_aid"))
             _button("بدء/إنهاء الدوام وتسجيل الحضور", func(): ApiClient.toggle_faction_duty())
+            _button("مستودع عتاد الشرطة/الجيش/الحرس — حسب الرتبة والدوام", func():
+                var armory_error := ApiClient.fetch_v68_faction_armory()
+                if armory_error != OK: _message("تعذر فتح مستودع العتاد: " + str(armory_error))
+            )
             var payroll_note := Label.new()
             payroll_note.text = "الراتب وXP يُصرفان تلقائياً كل 30 دقيقة أثناء الدوام"
             payroll_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -2145,6 +2208,92 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _show_v27_faction_roster(payload)
         "v28_license_questions":
             _show_v28_license_exam(payload)
+        "v103_driving_school_state":
+            var license_data: Dictionary = payload.get("license", {}) if payload.get("license", {}) is Dictionary else {}
+            var session_data: Dictionary = payload.get("session", {}) if payload.get("session", {}) is Dictionary else {}
+            var licence_status := str(license_data.get("status", ""))
+            var licence_expiry := int(license_data.get("expires_at", 0))
+            var licence_label := "لا توجد رخصة"
+            match licence_status:
+                "applied": licence_label = "طلب المدرسة قيد المعالجة"
+                "written_passed": licence_label = "اجتاز النظري — بانتظار التدريب العملي"
+                "active": licence_label = "سارية" if licence_expiry > int(Time.get_unix_time_from_system()) else "منتهية"
+                "rejected": licence_label = "مرفوضة"
+                "expired": licence_label = "منتهية"
+            var licence_line := "رخصة السيارة: " + licence_label
+            if bool(license_data.get("active", false)):
+                licence_line = "رخصة السيارة: سارية حتى %s" % Time.get_datetime_string_from_unix_time(licence_expiry, true)
+            var course_line := "لا توجد حصة عملية نشطة."
+            if str(session_data.get("status", "")) == "active":
+                course_line = "الحصة العملية: %d من %d نقاط • سيارة التدريب #%d" % [
+                    int(session_data.get("completed_stages", 0)),
+                    int(session_data.get("required_stages", 0)),
+                    int(session_data.get("training_vehicle_id", 0))
+                ]
+            _message(licence_line + "\n" + course_line)
+        "v103_driving_school_enroll":
+            _message("تم تسجيلك في مدرسة تعليم السياقة. رقم الطلب: %d • الرسوم: %d$" % [
+                int(payload.get("application_id", 0)), int(payload.get("fee", 0))
+            ])
+        "v103_driving_school_start":
+            _message("بدأت الحصة العملية. اتبع GPS وتوقف عند كل نقطة ثم اضغط تأكيد الوصول.")
+        "v103_driving_school_checkpoint":
+            if bool(payload.get("completed", false)):
+                _message("نجحت في جميع مراحل التدريب العملي. حصلت على رخصة قيادة سيارة سارية لمدة سنة.")
+            else:
+                _message("تم اعتماد نقطة التدريب: %d من %d. تابع إلى النقطة التالية على GPS." % [
+                    int(payload.get("completed_stages", 0)), int(payload.get("required_stages", 0))
+                ])
+        "v103_driving_school_cancel":
+            _message("تم إلغاء الحصة وإرجاع سيارة التدريب إلى المدرسة.")
+        "v103_job_fleet_dispatch":
+            _message("تم تخصيص مركبة نقل حكومية لورديتك الحالية. تبقى ملكاً للخادم ولا تظهر في مرآبك.")
+        "v104_weapon_range_state":
+            var permit: Dictionary = payload.get("permit", {}) if payload.get("permit", {}) is Dictionary else {}
+            var range_session: Dictionary = payload.get("session", {}) if payload.get("session", {}) is Dictionary else {}
+            var permit_text := "لا يوجد تصريح حمل سلاح نشط."
+            if bool(permit.get("active", false)):
+                permit_text = "تصريح حمل السلاح ساري حتى %s." % Time.get_datetime_string_from_unix_time(int(permit.get("expires_at", 0)), true)
+            var range_text := "لا توجد دورة رماية نشطة."
+            if str(range_session.get("status", "")) == "active":
+                range_text = "الدورة: %d/%d • إصابات %d • نقاط %d • الهدف التالي %d" % [
+                    int(range_session.get("shots_fired", 0)), int(range_session.get("shots_required", 8)),
+                    int(range_session.get("hits", 0)), int(range_session.get("score", 0)),
+                    int(range_session.get("next_target_index", 0))
+                ]
+                var active_world := get_tree().get_first_node_in_group("world_expansion")
+                if is_instance_valid(active_world): active_world.call("set_weapon_range_training_active", true)
+            else:
+                var inactive_world := get_tree().get_first_node_in_group("world_expansion")
+                if is_instance_valid(inactive_world): inactive_world.call("set_weapon_range_training_active", false)
+            _message(permit_text + "\n" + range_text)
+        "v104_weapon_range_enroll":
+            _message("تم تسجيلك في دورة مركز الرماية. الرسوم 500$ من البنك.")
+        "v104_weapon_range_start":
+            var start_world := get_tree().get_first_node_in_group("world_expansion")
+            if is_instance_valid(start_world): start_world.call("set_weapon_range_training_active", true)
+            _message("بدأت الدورة: 8 محاولات. وجّه التصويب نحو الهدف رقم %d ثم اضغط إطلاق محاولة تدريبية." % int(payload.get("next_target_index", 0)))
+        "v104_weapon_range_shot":
+            var shot_world := get_tree().get_first_node_in_group("world_expansion")
+            if bool(payload.get("completed", false)):
+                if is_instance_valid(shot_world): shot_world.call("set_weapon_range_training_active", false)
+                if bool(payload.get("passed", false)):
+                    _message("اجتزت دورة الرماية! النتيجة %d نقطة من 8 محاولات. صدر تصريح حمل السلاح لمدة سنة." % int(payload.get("score", 0)))
+                    ApiClient.fetch_my_licenses()
+                else:
+                    _message("لم تبلغ حد النجاح هذه المرة. النتيجة %d نقطة و%d إصابات. يمكنك إعادة الدورة بعد الانتظار." % [
+                        int(payload.get("score", 0)), int(payload.get("hits", 0))
+                    ])
+            else:
+                _message("المحاولة %d/%d • إصابات %d • نقاط %d • الهدف التالي %d" % [
+                    int(payload.get("shots_fired", 0)), int(payload.get("shots_required", 8)),
+                    int(payload.get("hits", 0)), int(payload.get("score", 0)),
+                    int(payload.get("next_target_index", 0))
+                ])
+        "v104_weapon_range_cancel":
+            var cancel_world := get_tree().get_first_node_in_group("world_expansion")
+            if is_instance_valid(cancel_world): cancel_world.call("set_weapon_range_training_active", false)
+            _message("تم إلغاء دورة الرماية.")
         _:
             if _root.visible and _is_entered:
                 _message("نتيجة " + operation + ": " + JSON.stringify(payload))

@@ -8,6 +8,7 @@ signal world_connection_changed(connected: bool)
 signal admin_notification(action: String, reason: String, duration_seconds: int)
 signal custody_notice(source_faction: String, reason: String, duration_seconds: int, facility: String)
 signal admin_teleport_received(position: Vector3)
+signal player_teleported(position: Vector3, reason: String)
 signal world_chat_received(channel: String, account_id: int, message: String, sender_name: String)
 signal world_player_left(account_id: int)
 signal world_protocol_notice(kind: String, payload: Dictionary)
@@ -15,6 +16,14 @@ signal phone_call_invite_received(call_id: int, caller_account_id: int, expires_
 signal phone_call_status_received(call_id: int, status: String, actor_account_id: int)
 signal multiplayer_servers_received(servers: Array)
 signal faction_payroll_received(amount: int, xp_amount: int)
+signal driving_school_waypoint_changed(active: bool, position: Vector3, label: String)
+var driving_school_session_id := 0
+var driving_school_session_token := ""
+var active_driving_school_vehicle_id := 0
+var weapon_range_session_id := 0
+var weapon_range_session_token := ""
+var weapon_range_shots_fired := 0
+var weapon_range_next_target_index := 0
 const CONFIG_PATH := "user://wise_city_connection.cfg"
 var api_base_url := ""
 var access_token := ""
@@ -494,6 +503,47 @@ func fetch_v23_armory() -> Error:
 
 func change_v23_armory(item_id: String, quantity: int, action: String) -> Error:
     return _send("v23_armory_change", "/v23/army/armory", HTTPClient.METHOD_POST, {"item_id":item_id,"quantity":quantity,"action":action}, true)
+
+func fetch_v68_faction_armory() -> Error:
+    return _send("v68_faction_armory", "/factions/armory", HTTPClient.METHOD_GET, {}, true)
+
+func collect_all_v68_faction_armory() -> Error:
+    return _send("v68_faction_armory_collect_all", "/factions/armory/collect-all", HTTPClient.METHOD_POST, {}, true)
+
+func equip_v24_weapon(weapon_id: String) -> Error:
+    if not weapon_id in ["sidearm", "smg", "nonlethal", "m4", "akm"]:
+        return ERR_INVALID_PARAMETER
+    return _send("v24_loadout", "/v24/combat/loadout", HTTPClient.METHOD_PUT, {"weapon_id": weapon_id}, true)
+
+func reload_v24_weapon() -> Error:
+    return _send("v24_reload", "/v24/combat/reload", HTTPClient.METHOD_POST, {}, true)
+
+func fetch_v57_championship() -> Error:
+    return _send("v57_championship_current", "/v57/championship/current", HTTPClient.METHOD_GET, {}, true)
+
+func join_v57_championship(championship_id: int, vehicle_id: int) -> Error:
+    if championship_id <= 0 or vehicle_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v57_championship_join", "/v57/championships/%d/join" % championship_id,
+        HTTPClient.METHOD_POST, {"vehicle_id": vehicle_id}, true)
+
+func submit_v57_championship_checkpoint(championship_id: int, checkpoint_key: String) -> Error:
+    if championship_id <= 0 or checkpoint_key.is_empty():
+        return ERR_INVALID_PARAMETER
+    return _send("v57_championship_checkpoint", "/v57/championships/%d/checkpoint" % championship_id,
+        HTTPClient.METHOD_POST, {"checkpoint_key": checkpoint_key}, true)
+
+func fetch_v57_championship_leaderboard(championship_id: int) -> Error:
+    if championship_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v57_championship_leaderboard", "/v57/championships/%d/leaderboard" % championship_id,
+        HTTPClient.METHOD_GET, {}, true)
+
+func leave_v57_championship(championship_id: int) -> Error:
+    if championship_id <= 0:
+        return ERR_INVALID_PARAMETER
+    return _send("v57_championship_leave", "/v57/championships/%d/leave" % championship_id,
+        HTTPClient.METHOD_POST, {}, true)
 
 func fetch_v23_guard_headquarters() -> Error:
     return _send("v23_guard_hq", "/v23/guard/headquarters", HTTPClient.METHOD_GET, {}, true)
@@ -1002,6 +1052,11 @@ func _process(_delta: float) -> void:
             custody_notice.emit(str(parsed.get("source_faction", "")), str(parsed.get("reason", "")), int(parsed.get("duration_seconds", 0)), str(parsed.get("facility", "")))
         elif kind == "admin_teleport":
             admin_teleport_received.emit(Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0))))
+        elif kind == "player_teleported":
+            player_teleported.emit(
+                Vector3(float(parsed.get("x",0)),float(parsed.get("y",0)),float(parsed.get("z",0))),
+                str(parsed.get("reason",""))
+            )
 
 func submit_admin_action(target_account_id: int, action: String, reason: String, duration_seconds: int = 0) -> Error:
     return _send("admin_action", "/admin/actions", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"action":action,"reason":reason,"duration_seconds":duration_seconds}, true)
@@ -1150,6 +1205,57 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         active_gang_hq_session_token = str(payload.get("session_token", ""))
     if success and _pending_operation == "v85_gang_hq_exit":
         active_gang_hq_session_token = ""
+    if success and _pending_operation in ["v103_driving_school_state", "v103_driving_school_start", "v103_driving_school_checkpoint"]:
+        var school_session: Dictionary = payload.get("session", payload) if payload.get("session", payload) is Dictionary else {}
+        var school_status := str(school_session.get("status", ""))
+        var state_has_session := payload.get("session", null) is Dictionary and not school_session.is_empty()
+        if _pending_operation == "v103_driving_school_state" and not state_has_session:
+            driving_school_session_id = 0
+            driving_school_session_token = ""
+            active_driving_school_vehicle_id = 0
+        else:
+            driving_school_session_id = int(school_session.get("session_id", 0))
+            driving_school_session_token = str(school_session.get("session_token", ""))
+            active_driving_school_vehicle_id = int(school_session.get("training_vehicle_id", 0))
+        if bool(payload.get("completed", false)) or school_status in ["completed", "cancelled", "expired"]:
+            driving_school_session_id = 0
+            driving_school_session_token = ""
+            active_driving_school_vehicle_id = 0
+        var next_checkpoint: Dictionary = payload.get("next_checkpoint", school_session.get("next_checkpoint", {}))
+        if next_checkpoint is Dictionary and not next_checkpoint.is_empty():
+            driving_school_waypoint_changed.emit(true,
+                Vector3(float(next_checkpoint.get("x", 0.0)), 0.0, float(next_checkpoint.get("z", 0.0))),
+                str(next_checkpoint.get("name", "نقطة مدرسة القيادة")))
+        elif _pending_operation != "v103_driving_school_state" or school_status != "active":
+            driving_school_waypoint_changed.emit(false, Vector3.ZERO, "")
+    if success and _pending_operation == "v103_driving_school_cancel":
+        driving_school_session_id = 0
+        driving_school_session_token = ""
+        active_driving_school_vehicle_id = 0
+        driving_school_waypoint_changed.emit(false, Vector3.ZERO, "")
+    if success and _pending_operation in ["v104_weapon_range_state", "v104_weapon_range_start", "v104_weapon_range_shot"]:
+        var range_session: Dictionary = payload.get("session", payload) if payload.get("session", payload) is Dictionary else {}
+        var has_range_session := payload.get("session", null) is Dictionary and not range_session.is_empty()
+        if _pending_operation == "v104_weapon_range_state" and not has_range_session:
+            weapon_range_session_id = 0
+            weapon_range_session_token = ""
+            weapon_range_shots_fired = 0
+            weapon_range_next_target_index = 0
+        elif not range_session.is_empty():
+            weapon_range_session_id = int(range_session.get("session_id", weapon_range_session_id))
+            weapon_range_session_token = str(range_session.get("session_token", weapon_range_session_token))
+            weapon_range_shots_fired = int(range_session.get("shots_fired", weapon_range_shots_fired))
+            weapon_range_next_target_index = int(range_session.get("next_target_index", weapon_range_next_target_index))
+        if bool(payload.get("completed", false)) or str(range_session.get("status", "")) in ["passed", "failed", "cancelled", "expired"]:
+            weapon_range_session_id = 0
+            weapon_range_session_token = ""
+            weapon_range_shots_fired = 0
+            weapon_range_next_target_index = 0
+    if success and _pending_operation == "v104_weapon_range_cancel":
+        weapon_range_session_id = 0
+        weapon_range_session_token = ""
+        weapon_range_shots_fired = 0
+        weapon_range_next_target_index = 0
     if not success and _pending_operation == "v85_gang_hq_heartbeat":
         active_gang_hq_session_token = ""
     if success and _pending_operation == "multiplayer_servers":
@@ -1224,6 +1330,11 @@ func _save_config() -> void:
     cfg.save(CONFIG_PATH)
 func fetch_medical_status() -> Error:
     return _send("medical_status", "/medical/status", HTTPClient.METHOD_GET, {}, true)
+
+func report_medical_damage(amount: int) -> Error:
+    if amount < 1 or amount > 50: return ERR_INVALID_PARAMETER
+    if not has_authenticated_session(): return ERR_UNAUTHORIZED
+    return _send("medical_damage", "/medical/damage?amount=%d" % amount, HTTPClient.METHOD_POST, {}, true)
 
 func request_hospital_treatment() -> Error:
     return _send("hospital_treatment", "/medical/hospital", HTTPClient.METHOD_POST, {}, true)
@@ -1412,6 +1523,15 @@ func buy_v22_commercial_site(site_key: String, idempotency_key: String) -> Error
 
 
 # V28.4: authoritative emergency calls and EMS field-care workflow.
+func call_ems_from_down_state() -> Error:
+    return _send("medical_call_ems", "/medical/call-ems", HTTPClient.METHOD_POST, {}, true)
+
+func choose_medical_death() -> Error:
+    return _send("medical_choose_death", "/medical/choose-death", HTTPClient.METHOD_POST, {}, true)
+
+func respawn_medical_player() -> Error:
+    return _send("medical_respawn", "/medical/respawn", HTTPClient.METHOD_POST, {}, true)
+
 func create_rp_emergency_incident(service: String, category: String, description: String) -> Error:
     if not ["police", "ems", "mechanic", "security"].has(service): return ERR_INVALID_PARAMETER
     if description.strip_edges().length() < 5: return ERR_INVALID_PARAMETER
@@ -1463,6 +1583,60 @@ func fetch_v28_road_check(vehicle_id: int) -> Error:
 
 func fetch_v28_license_questions() -> Error:
     return _send("v28_license_questions", "/rp/civic/licenses/exam/questions", HTTPClient.METHOD_GET, {}, true)
+
+# V103: practical driving-school course; motorcycles remain exempt from a car licence.
+func fetch_driving_school_state() -> Error:
+    return _send("v103_driving_school_state", "/rp/driving-school/state", HTTPClient.METHOD_GET, {}, true)
+
+func enroll_driving_school() -> Error:
+    return _send("v103_driving_school_enroll", "/rp/driving-school/enroll", HTTPClient.METHOD_POST, {}, true)
+
+func start_driving_school() -> Error:
+    return _send("v103_driving_school_start", "/rp/driving-school/start", HTTPClient.METHOD_POST, {}, true)
+
+func complete_driving_school_checkpoint() -> Error:
+    if driving_school_session_id <= 0 or driving_school_session_token.length() < 32:
+        return ERR_INVALID_PARAMETER
+    return _send("v103_driving_school_checkpoint", "/rp/driving-school/checkpoint", HTTPClient.METHOD_POST,
+        {"session_id":driving_school_session_id,"session_token":driving_school_session_token}, true)
+
+func cancel_driving_school() -> Error:
+    if driving_school_session_id <= 0 or driving_school_session_token.length() < 32:
+        return ERR_INVALID_PARAMETER
+    return _send("v103_driving_school_cancel", "/rp/driving-school/cancel", HTTPClient.METHOD_POST,
+        {"session_id":driving_school_session_id,"session_token":driving_school_session_token}, true)
+
+# V104: public non-lethal target course and server-issued one-year permit.
+func fetch_weapon_range_state() -> Error:
+    return _send("v104_weapon_range_state", "/rp/weapon-range/state", HTTPClient.METHOD_GET, {}, true)
+
+func enroll_weapon_range() -> Error:
+    return _send("v104_weapon_range_enroll", "/rp/weapon-range/enroll", HTTPClient.METHOD_POST, {}, true)
+
+func start_weapon_range() -> Error:
+    return _send("v104_weapon_range_start", "/rp/weapon-range/start", HTTPClient.METHOD_POST, {}, true)
+
+func submit_weapon_range_shot(ray_origin: Vector3, ray_direction: Vector3) -> Error:
+    if weapon_range_session_id <= 0 or weapon_range_session_token.length() < 32:
+        return ERR_INVALID_PARAMETER
+    if ray_direction.length_squared() < 0.25:
+        return ERR_INVALID_PARAMETER
+    return _send("v104_weapon_range_shot", "/rp/weapon-range/shot", HTTPClient.METHOD_POST, {
+        "session_id":weapon_range_session_id,
+        "session_token":weapon_range_session_token,
+        "shot_index":weapon_range_shots_fired,
+        "ray_origin":[ray_origin.x, ray_origin.y, ray_origin.z],
+        "ray_direction":[ray_direction.x, ray_direction.y, ray_direction.z]
+    }, true)
+
+func cancel_weapon_range() -> Error:
+    if weapon_range_session_id <= 0 or weapon_range_session_token.length() < 32:
+        return ERR_INVALID_PARAMETER
+    return _send("v104_weapon_range_cancel", "/rp/weapon-range/cancel", HTTPClient.METHOD_POST,
+        {"session_id":weapon_range_session_id,"session_token":weapon_range_session_token}, true)
+
+func dispatch_job_fleet_vehicle() -> Error:
+    return _send("v103_job_fleet_dispatch", "/rp/job-fleet/dispatch", HTTPClient.METHOD_POST, {}, true)
 
 # V39 mechanic and taxi service APIs.
 func v39_mechanic_create_order(x: float, z: float, vehicle_id: int = 0, kind: String = "repair", repair_type: String = "body") -> Error:

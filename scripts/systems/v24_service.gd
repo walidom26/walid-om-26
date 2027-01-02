@@ -18,8 +18,8 @@ func crime(activity_key: String, risk := 2) -> Error:
     return ApiClient._send("v24_crime", "/v24/crime/activities", HTTPClient.METHOD_POST, {"activity_key":activity_key,"risk":risk}, true)
 func wanted() -> Error:
     return ApiClient._send("v24_wanted", "/v24/crime/wanted", HTTPClient.METHOD_GET, {}, true)
-func combat_loadout(weapon_id: String, ammo := 12, reserve_ammo := 48) -> Error:
-    return ApiClient._send("v24_loadout", "/v24/combat/loadout", HTTPClient.METHOD_PUT, {"weapon_id":weapon_id,"ammo":ammo,"reserve_ammo":reserve_ammo}, true)
+func combat_loadout(weapon_id: String) -> Error:
+    return ApiClient._send("v24_loadout", "/v24/combat/loadout", HTTPClient.METHOD_PUT, {"weapon_id":weapon_id}, true)
 func combat_fire(target_id: int, weapon_id := "sidearm", amount := 20) -> Error:
     return ApiClient._send("v24_fire", "/v24/combat/fire", HTTPClient.METHOD_POST, {"target_id":target_id,"weapon_id":weapon_id,"amount":amount}, true)
 func combat_reload() -> Error:

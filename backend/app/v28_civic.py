@@ -4,14 +4,54 @@ Additive SQL tables only; all financial and authority checks are server-side.
 import time
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import inspect, text
+
+
+def _upgrade_license_server_scope(engine):
+    """Safely add and backfill the per-server licence owner key on legacy databases."""
+    license_columns = {column["name"] for column in inspect(engine).get_columns("v28_license_applications")}
+    if "server_id" not in license_columns:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "ALTER TABLE v28_license_applications "
+                "ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"
+            ))
+    server_column = next(
+        column for column in inspect(engine).get_columns("v28_license_applications")
+        if column["name"] == "server_id"
+    )
+    with engine.begin() as conn:
+        # V28.5 introduced this column as VARCHAR(32) on some upgrade paths.
+        conn.execute(text("""
+            UPDATE v28_license_applications
+            SET server_id = COALESCE(
+                (SELECT accounts.server_id FROM accounts
+                 WHERE accounts.id = v28_license_applications.account_id),
+                server_id
+            )
+            WHERE server_id = 'main'
+              AND EXISTS (
+                  SELECT 1 FROM accounts
+                  WHERE accounts.id = v28_license_applications.account_id
+                    AND accounts.server_id <> 'main'
+              )
+        """))
+        if engine.dialect.name == "postgresql" and getattr(server_column["type"], "length", None) != 40:
+            conn.execute(text(
+                "ALTER TABLE v28_license_applications "
+                "ALTER COLUMN server_id TYPE VARCHAR(40)"
+            ))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS ix_v28_license_server_owner
+            ON v28_license_applications(account_id, server_id, license_type, id)
+        """))
 
 
 def register_v28(app, engine, current_account, db_dep, Profile, WalletTransaction, FactionMembership, OwnedVehicle):
     serial = "SERIAL" if engine.dialect.name == "postgresql" else "INTEGER"
     ddl = [
         f"""CREATE TABLE IF NOT EXISTS v28_license_applications (
-            id {serial} PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id), license_type VARCHAR(20) NOT NULL,
+            id {serial} PRIMARY KEY, account_id INTEGER NOT NULL REFERENCES accounts(id), server_id VARCHAR(40) NOT NULL DEFAULT 'main', license_type VARCHAR(20) NOT NULL,
             status VARCHAR(24) NOT NULL, exam_attempts INTEGER NOT NULL DEFAULT 0, exam_score INTEGER NOT NULL DEFAULT 0,
             examiner_id INTEGER REFERENCES accounts(id), decision_reason VARCHAR(300) NOT NULL DEFAULT '',
             applied_at INTEGER NOT NULL, decided_at INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL DEFAULT 0)""",
@@ -26,6 +66,7 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
     with engine.begin() as conn:
         for stmt in ddl:
             conn.execute(text(stmt))
+    _upgrade_license_server_scope(engine)
 
     class LicenseApplyIn(BaseModel):
         license_type: str = Field(pattern="^(car|commercial)$")
@@ -64,7 +105,7 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
     def civic_identity(account=Depends(current_account), db=Depends(db_dep)):
         p = db.get(Profile, account.id)
         if not p: raise HTTPException(404, "Citizen profile not found")
-        licenses = db.execute(text("SELECT * FROM v28_license_applications WHERE account_id=:a ORDER BY id DESC"), {"a": account.id}).mappings().all()
+        licenses = db.execute(text("SELECT * FROM v28_license_applications WHERE account_id=:a AND server_id=:s ORDER BY id DESC"), {"a": account.id, "s": account.server_id}).mappings().all()
         regs = db.execute(text("SELECT * FROM v28_vehicle_registrations WHERE owner_id=:a ORDER BY id DESC"), {"a": account.id}).mappings().all()
         return {"citizen_id": f"WC-{account.id:08d}", "display_name": p.display_name, "level": p.level,
                 "licenses": [payload(x) for x in licenses],
@@ -74,7 +115,7 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
     def civic_license_apply(data: LicenseApplyIn, account=Depends(current_account), db=Depends(db_dep)):
         p = db.get(Profile, account.id)
         if not p: raise HTTPException(404, "Citizen profile not found")
-        latest = db.execute(text("SELECT * FROM v28_license_applications WHERE account_id=:a AND license_type=:t ORDER BY id DESC LIMIT 1"), {"a": account.id, "t": data.license_type}).mappings().first()
+        latest = db.execute(text("SELECT * FROM v28_license_applications WHERE account_id=:a AND server_id=:s AND license_type=:t ORDER BY id DESC LIMIT 1"), {"a": account.id, "s": account.server_id, "t": data.license_type}).mappings().first()
         now = int(time.time())
         if latest and latest["status"] in ("applied", "written_passed", "active") and (not latest["expires_at"] or latest["expires_at"] > now):
             raise HTTPException(409, "An active or pending application already exists")
@@ -82,7 +123,7 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
         if p.bank < fee: raise HTTPException(400, "Insufficient bank balance for application fee")
         p.bank -= fee
         db.add(WalletTransaction(account_id=account.id, amount=-fee, kind="license_fee", reason=f"driver_license:{data.license_type}"))
-        res = db.execute(text("INSERT INTO v28_license_applications(account_id,license_type,status,applied_at) VALUES(:a,:t,'applied',:n) RETURNING id"), {"a": account.id, "t": data.license_type, "n": now}).first()
+        res = db.execute(text("INSERT INTO v28_license_applications(account_id,server_id,license_type,status,applied_at) VALUES(:a,:s,:t,'applied',:n) RETURNING id"), {"a": account.id, "s": account.server_id, "t": data.license_type, "n": now}).first()
         audit(db, account.id, account.id, "license_applied", data.license_type)
         db.commit()
         return {"success": True, "application_id": res[0], "fee": fee, "bank": p.bank, "status": "applied"}
@@ -93,14 +134,14 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
 
     @app.post("/rp/civic/licenses/{application_id}/written-exam")
     def civic_license_exam(application_id: int, data: LicenseExamIn, account=Depends(current_account), db=Depends(db_dep)):
-        row = db.execute(text("SELECT * FROM v28_license_applications WHERE id=:i AND account_id=:a"), {"i": application_id, "a": account.id}).mappings().first()
+        row = db.execute(text("SELECT * FROM v28_license_applications WHERE id=:i AND account_id=:a AND server_id=:s"), {"i": application_id, "a": account.id, "s": account.server_id}).mappings().first()
         if not row: raise HTTPException(404, "License application not found")
         if row["status"] not in ("applied", "written_failed") or row["exam_attempts"] >= 3:
             raise HTTPException(409, "Written exam is not available")
         if any(a not in (0, 1, 2, 3) for a in data.answers): raise HTTPException(422, "Invalid answer selection")
         score = sum(1 for a, c in zip(data.answers, exam_correct) if a == c)
         status = "written_passed" if score >= 4 else "written_failed"
-        db.execute(text("UPDATE v28_license_applications SET exam_attempts=exam_attempts+1, exam_score=:s, status=:st WHERE id=:i"), {"s": score, "st": status, "i": application_id})
+        db.execute(text("UPDATE v28_license_applications SET exam_attempts=exam_attempts+1, exam_score=:s, status=:st WHERE id=:i AND server_id=:server"), {"s": score, "st": status, "i": application_id, "server": account.server_id})
         audit(db, account.id, account.id, "license_written_exam", f"application={application_id};score={score}/5")
         db.commit()
         return {"success": True, "score": score, "total": 5, "passed": score >= 4, "status": status,
@@ -109,14 +150,25 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
     @app.post("/rp/civic/licenses/{application_id}/decision")
     def civic_license_decision(application_id: int, data: LicenseDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
         gov_officer(db, account)
-        row = db.execute(text("SELECT * FROM v28_license_applications WHERE id=:i"), {"i": application_id}).mappings().first()
+        row = db.execute(text("SELECT * FROM v28_license_applications WHERE id=:i AND server_id=:server"), {"i": application_id, "server": account.server_id}).mappings().first()
         if not row: raise HTTPException(404, "License application not found")
         if row["status"] != "written_passed": raise HTTPException(409, "Applicant must pass the written exam first")
+        if row["license_type"] == "car":
+            practical = db.execute(text("""
+                SELECT id FROM v103_driving_school_sessions
+                WHERE application_id=:application AND account_id=:account
+                  AND server_id=:server AND status='completed'
+                ORDER BY id DESC LIMIT 1
+            """), {"application": application_id, "account": row["account_id"],
+                    "server": account.server_id}).first()
+            if not practical:
+                raise HTTPException(409, "يجب اجتياز التدريب العملي في مدرسة تعليم السياقة قبل إصدار رخصة السيارة")
         now = int(time.time())
         status = "active" if data.decision == "approve" else "rejected"
-        expires = now + 30 * 86400 if status == "active" else 0
-        db.execute(text("UPDATE v28_license_applications SET status=:s, examiner_id=:e, decision_reason=:r, decided_at=:n, expires_at=:x WHERE id=:i"),
-                   {"s": status, "e": account.id, "r": data.reason.strip(), "n": now, "x": expires, "i": application_id})
+        licence_days = 365 if row["license_type"] == "car" else 30
+        expires = now + licence_days * 86400 if status == "active" else 0
+        db.execute(text("UPDATE v28_license_applications SET status=:s, examiner_id=:e, decision_reason=:r, decided_at=:n, expires_at=:x WHERE id=:i AND server_id=:server"),
+                   {"s": status, "e": account.id, "r": data.reason.strip(), "n": now, "x": expires, "i": application_id, "server": account.server_id})
         audit(db, account.id, row["account_id"], "license_decision", f"application={application_id};{status};{data.reason.strip()}")
         db.commit()
         return {"success": True, "application_id": application_id, "status": status, "expires_at": expires, "decision_reason": data.reason.strip()}
@@ -125,6 +177,10 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
     def civic_vehicle_register(vehicle_id: int, account=Depends(current_account), db=Depends(db_dep)):
         vehicle = db.get(OwnedVehicle, vehicle_id)
         if not vehicle or vehicle.owner_account_id != account.id: raise HTTPException(404, "Owned vehicle not found")
+        if (vehicle.model_id in {"city_bus", "cargo_truck"}
+                or '"driving_school"' in (vehicle.extras_json or "")
+                or '"job_fleet"' in (vehicle.extras_json or "")):
+            raise HTTPException(403, "مركبات التدريب والنقل الحكومي لا تسجل باسم المواطن")
         now = int(time.time())
         old = db.execute(text("SELECT * FROM v28_vehicle_registrations WHERE vehicle_id=:v"), {"v": vehicle_id}).mappings().first()
         if old and old["expires_at"] > now: raise HTTPException(409, "Vehicle registration is still active")
@@ -154,7 +210,7 @@ def register_v28(app, engine, current_account, db_dep, Profile, WalletTransactio
         if not vehicle: raise HTTPException(404, "Vehicle not found")
         reg = db.execute(text("SELECT * FROM v28_vehicle_registrations WHERE vehicle_id=:v"), {"v": vehicle_id}).mappings().first()
         owner = db.get(Profile, vehicle.owner_account_id)
-        lic = db.execute(text("SELECT * FROM v28_license_applications WHERE account_id=:a AND license_type='car' ORDER BY id DESC LIMIT 1"), {"a": vehicle.owner_account_id}).mappings().first()
+        lic = db.execute(text("SELECT * FROM v28_license_applications WHERE account_id=:a AND server_id=:s AND license_type='car' ORDER BY id DESC LIMIT 1"), {"a": vehicle.owner_account_id, "s": account.server_id}).mappings().first()
         now = int(time.time())
         result = {"vehicle_id": vehicle_id, "plate": vehicle.plate, "owner": owner.display_name if owner else "Unknown",
                   "registration": "unregistered" if not reg else ("active" if reg["expires_at"] > now else "expired"),

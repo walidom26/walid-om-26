@@ -6,6 +6,7 @@ const VEHICLE_SCRIPT = preload("res://scripts/vehicle.gd")
 const VEHICLE_VISUAL_FACTORY = preload("res://scripts/vehicle_visual_factory.gd")
 const CHARACTER_VISUAL_SCRIPT = preload("res://scripts/character_visual.gd")
 const PLAYER_EXPERIENCE_UI = preload("res://scripts/systems/player_experience_ui.gd")
+const MEDICAL_DOWN_OVERLAY = preload("res://scripts/systems/medical_down_overlay.gd")
 const ADMIN_DASHBOARD = preload("res://scripts/systems/admin_dashboard.gd")
 const V26_SOCIAL_DASHBOARD = preload("res://scripts/systems/v26_social_dashboard.gd")
 const BUSINESS_DASHBOARD = preload("res://scripts/systems/business_dashboard.gd")
@@ -225,6 +226,7 @@ var property_furniture_touch_studio: CanvasLayer
 var active_property_id := ""
 
 func _ready() -> void:
+    call_deferred("_install_v57_championship_button")
     world_audio = WORLD_AUDIO_SCRIPT.new()
     world_audio.name = "WorldAudio"
     add_child(world_audio)
@@ -235,6 +237,9 @@ func _ready() -> void:
     _build_city()
     _build_player()
     player.add_to_group("local_player")
+    var medical_overlay := MEDICAL_DOWN_OVERLAY.new()
+    medical_overlay.name = "MedicalDownOverlay"
+    add_child(medical_overlay)
     _setup_interaction_zones()
     weather_visuals = WEATHER_VISUALS.new()
     weather_visuals.name = "WorldWeatherVisuals"
@@ -332,9 +337,12 @@ func _ready() -> void:
     if not RPChatService.chat_request_rejected.is_connected(_on_rp_chat_request_rejected):
         RPChatService.chat_request_rejected.connect(_on_rp_chat_request_rejected)
     ApiClient.live_player_update.connect(_on_live_player_update)
+    ApiClient.player_teleported.connect(_on_player_teleported)
     ApiClient.live_player_avatar.connect(_on_live_player_avatar)
     ApiClient.world_player_left.connect(_on_world_player_left)
     ApiClient.world_connection_changed.connect(_on_world_connection_changed)
+    if not ApiClient.driving_school_waypoint_changed.is_connected(_on_driving_school_waypoint_changed):
+        ApiClient.driving_school_waypoint_changed.connect(_on_driving_school_waypoint_changed)
     ApiClient.world_protocol_notice.connect(_on_world_protocol_notice)
     if not ApiClient.world_chat_received.is_connected(_on_world_chat_bubble_received):
         ApiClient.world_chat_received.connect(_on_world_chat_bubble_received)
@@ -456,13 +464,17 @@ func _create_city_entry_markers() -> void:
             color = Color("#42C7FF")
         elif role in ["Police", "Mountain Military", "Republican Guard", "Hospital", "EMS"]:
             color = Color("#54D6A0")
-        if category == "beauty_clinic":
+        if category == "driving_school":
+            color = Color("#20C7B5")
+        elif category == "weapon_training_range":
+            color = Color("#D4AF37")
+        elif category == "beauty_clinic":
             color = Color("#B89CFF")
         elif category == "barber_shop":
             color = Color("#E4B59B")
         var venue_action := "wardrobe_store" if category == "clothing_shop" else ("appearance_clinic" if category == "beauty_clinic" else ("barber_shop" if category == "barber_shop" else "landmark_entry"))
-        var marker_prefix := "تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • "))
-        var marker_icon := "W" if category == "clothing_shop" else ("C" if category == "beauty_clinic" else ("B" if category == "barber_shop" else "E"))
+        var marker_prefix := "تدريب • " if category == "weapon_training_range" else ("تعليم • " if category == "driving_school" else ("تسوق • " if category == "clothing_shop" else ("تجميل • " if category == "beauty_clinic" else ("حلاقة • " if category == "barber_shop" else "دخول • "))))
+        var marker_icon := "S" if category == "weapon_training_range" else ("D" if category == "driving_school" else ("W" if category == "clothing_shop" else ("C" if category == "beauty_clinic" else ("B" if category == "barber_shop" else "E"))))
         var marker := _create_city_marker("CityEntry_" + venue_id, marker_prefix + title,
             venue_action, entry, {"name":title,"role":role,"position":entry,"venue_id":venue_id,"category":category},
             color, marker_icon, false, 4.8)
@@ -1130,6 +1142,7 @@ func _build_vehicle() -> void:
     collider.position.y = 0.55
     vehicle.add_child(collider)
     VEHICLE_VISUAL_FACTORY.apply_model(vehicle, "compact_sedan")
+    vehicle.set_meta("vehicle_model_id", "compact_sedan")
     vehicle.set("drive_enabled", false)
 
 func _vehicle_box(parent: Node3D, label: String, pos: Vector3, size: Vector3, color: Color) -> void:
@@ -2101,8 +2114,7 @@ func _build_vehicle_panel(root: Control) -> void:
         ["تنفيذية فاخرة • 92,000","luxury_sedan"],["دفع رباعي • 52,000","family_suv"],
         ["طرق وعرة • 46,000","offroad_4x4"],["بيك أب • 36,000","pickup"],
         ["كهربائية • 61,000","electric_sedan"],["دراجة رياضية • 9,000","sport_motorcycle"],
-        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"],
-        ["حافلة • 90,000","city_bus"],["شاحنة نقل • 110,000","cargo_truck"]
+        ["تاكسي • 22,000","taxi_sedan"],["فان توصيل • 29,000","delivery_van"]
     ]
     for item in models:
         vehicle_model_select.add_item(str(item[0]))
@@ -2116,6 +2128,7 @@ func _build_vehicle_panel(root: Control) -> void:
             return
         var preview_id := str(vehicle_model_select.get_item_metadata(vehicle_model_select.selected))
         if VEHICLE_VISUAL_FACTORY.apply_model(vehicle, preview_id):
+            vehicle.set_meta("vehicle_model_id", preview_id)
             vehicle.call("configure_vehicle", VEHICLE_VISUAL_FACTORY.get_model_config(preview_id), {})
             vehicle.global_position = player.global_position + Vector3(3.0, 0.55, 0.0)
             vehicle.global_rotation.y = player.global_rotation.y
@@ -2261,6 +2274,7 @@ func _build_vehicle_panel(root: Control) -> void:
             return
         var preview_id := str(faction_model_select.get_item_metadata(faction_model_select.selected))
         if VEHICLE_VISUAL_FACTORY.apply_model(vehicle, preview_id):
+            vehicle.set_meta("vehicle_model_id", preview_id)
             vehicle.call("configure_vehicle", VEHICLE_VISUAL_FACTORY.get_model_config(preview_id), {})
             vehicle.global_position = player.global_position + Vector3(3.0, 0.55, 0.0)
             vehicle.global_rotation.y = player.global_rotation.y
@@ -2987,10 +3001,16 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             _online_feedback("تم اعتماد المرحلة: " + str(payload.get("stage_name", "")) + " (" + str(payload.get("completed_stages", 0)) + "/" + str(payload.get("required_stages", 0)) + ").")
             ApiClient.fetch_v22_job_state()
         "v22_job_complete":
+            var completed_fleet_ids: Array = payload.get("fleet_vehicles_returned", []) if payload.get("fleet_vehicles_returned", []) is Array else []
+            if completed_fleet_ids.has(active_server_vehicle_id):
+                _store_local_vehicle_after_server_return(active_server_vehicle_id)
             _online_feedback("اكتملت الوردية! استلمت " + str(payload.get("reward", 0)) + " نقداً و " + str(payload.get("xp", 0)) + " خبرة.")
             ApiClient.fetch_v22_job_state()
         "v22_job_abandon":
-            _online_feedback("تم إلغاء الوردية دون مكافأة.")
+            var abandoned_fleet_ids: Array = payload.get("fleet_vehicles_returned", []) if payload.get("fleet_vehicles_returned", []) is Array else []
+            if abandoned_fleet_ids.has(active_server_vehicle_id):
+                _store_local_vehicle_after_server_return(active_server_vehicle_id)
+            _online_feedback("تم إلغاء الوردية دون مكافأة، وأُعيدت مركبة النقل إلى مستودعها.")
             ApiClient.fetch_v22_job_state()
         "faction_apply": _online_feedback("تم إرسال طلب الانضمام للفصيل للإدارة.")
         "v27_faction_duty_start":
@@ -3125,6 +3145,27 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "v23_armory_change":
             _online_feedback("تم تحديث مخزون الجيش والعهدة على الخادم.")
             ApiClient.fetch_v23_armory()
+        "v57_championship_current": _show_v57_championship(payload)
+        "v57_championship_join":
+            _online_feedback("تم تسجيلك في البطولة. رسوم الاشتراك محفوظة في سجل البطولة.")
+            ApiClient.fetch_v57_championship()
+        "v57_championship_leave":
+            _online_feedback("تم الانسحاب من البطولة واسترداد الرسوم وفق سجل الخادم.")
+            ApiClient.fetch_v57_championship()
+        "v57_championship_checkpoint":
+            _online_feedback("تم اعتماد نقطة المسار من خادم المدينة.")
+            ApiClient.fetch_v57_championship()
+        "v57_championship_leaderboard": _show_v57_championship_leaderboard(payload)
+        "v68_faction_armory": _show_v68_faction_armory(payload)
+        "v68_faction_armory_collect_all":
+            var weapons_collected: Array = payload.get("granted_weapons", []) if payload.get("granted_weapons", []) is Array else []
+            var supplies_collected: Array = payload.get("granted_supplies", []) if payload.get("granted_supplies", []) is Array else []
+            _online_feedback("تم تحديث عهدتك: %d سلاحًا و%d نوعًا من الإمدادات. راجع المخزون والمهل لكل نوع." % [weapons_collected.size(), supplies_collected.size()])
+            _show_v68_faction_armory(payload.get("inventory", {}) if payload.get("inventory", {}) is Dictionary else {})
+        "v24_loadout":
+            _online_feedback("تم تجهيز %s | الذخيرة: %s | الاحتياطي: %s" % [str(payload.get("weapon_id", "")), str(payload.get("ammo", 0)), str(payload.get("reserve_ammo", 0))])
+        "v24_reload":
+            _online_feedback("تم التلقيم | المخزن: %s | الاحتياطي: %s" % [str(payload.get("ammo", 0)), str(payload.get("reserve_ammo", 0))])
         "v23_faction_records": _show_army_records(payload)
         "v41_faction_service_points_ledger": _show_army_service_points(payload)
         "v23_police_equipment_catalog": _show_police_equipment(payload)
@@ -3203,8 +3244,43 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             var owned_list: Array = payload.get("items", [])
             if not owned_list.is_empty():
                 var first_vehicle: Dictionary = owned_list[0]
-                if is_instance_valid(vehicle_id_input) and vehicle_id_input.text.is_empty(): vehicle_id_input.text = str(first_vehicle.get("id", ""))
-            _online_feedback("مرآبي: " + str(owned_list))
+                if is_instance_valid(vehicle_id_input) and vehicle_id_input.text.is_empty():
+                    vehicle_id_input.text = str(first_vehicle.get("id", ""))
+            var vehicle_choices: Array[String] = []
+            for owned_vehicle in owned_list:
+                if owned_vehicle is Dictionary:
+                    var vehicle_state := "خارج المرآب" if not bool(owned_vehicle.get("stored", true)) else "في المرآب"
+                    vehicle_choices.append("#%s %s — %s" % [
+                        str(owned_vehicle.get("id", "?")),
+                        str(owned_vehicle.get("model_id", owned_vehicle.get("display_name", "مركبة"))),
+                        vehicle_state
+                    ])
+            _online_feedback("سياراتك: " + (" | ".join(vehicle_choices) if not vehicle_choices.is_empty() else "لا توجد سيارات شخصية مسجلة."))
+        "v103_driving_school_start":
+            if not bool(payload.get("vehicle_is_out", false)):
+                var school_vehicle_id := int(payload.get("training_vehicle_id", 0))
+                if school_vehicle_id > 0:
+                    _set_status("بدأت حصة مدرسة القيادة. تم تجهيز سيارة التدريب؛ جارٍ إخراجها إلى مسار المدرسة.")
+                    var school_spawn_error := ApiClient.spawn_owned_vehicle(school_vehicle_id)
+                    if school_spawn_error != OK: _set_status("تعذر إخراج سيارة التدريب: " + str(school_spawn_error))
+        "v103_job_fleet_dispatch":
+            var fleet_vehicle_id := int(payload.get("vehicle_id", 0))
+            if fleet_vehicle_id > 0:
+                if bool(payload.get("vehicle_is_out", false)):
+                    _set_status("مركبة الوردية الحكومية مستلمة بالفعل وما زالت خارج المستودع.")
+                else:
+                    _set_status("تم تخصيص مركبة الوردية الحكومية. جارٍ إخراجها من المستودع.")
+                    var fleet_spawn_error := ApiClient.spawn_owned_vehicle(fleet_vehicle_id)
+                    if fleet_spawn_error != OK:
+                        _set_status("تعذر إخراج مركبة المهمة: " + str(fleet_spawn_error))
+        "v103_driving_school_checkpoint":
+            if bool(payload.get("completed", false)):
+                _store_local_vehicle_after_server_return()
+                _set_status("مبروك! اجتزت التدريب العملي وحصلت على رخصة قيادة سيارة لمدة سنة.")
+                ApiClient.fetch_v28_civic_identity()
+        "v103_driving_school_cancel":
+            _store_local_vehicle_after_server_return(int(payload.get("vehicle_id", 0)))
+            _set_status("أُلغيت الحصة وأُعيدت سيارة التدريب إلى المدرسة.")
         "vehicle_spawn":
             var saved_vehicle: Dictionary = payload.get("vehicle", {})
             var spawn_position: Dictionary = saved_vehicle.get("position", {})
@@ -3219,6 +3295,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             vehicle.rotation.y = float(spawn_position.get("heading", 0.0))
             vehicle.call("configure_vehicle", payload.get("model", {}), saved_vehicle)
             var model_id := str(saved_vehicle.get("model_id", "compact_sedan"))
+            vehicle.set_meta("vehicle_model_id", model_id)
             VEHICLE_VISUAL_FACTORY.apply_model(vehicle, model_id, str(saved_vehicle.get("color", "")))
             VitalsVehicleSystem.set_vehicle_snapshot(str(active_server_vehicle_id), {
                 "fuel": float(saved_vehicle.get("fuel", 100.0)),
@@ -4015,6 +4092,11 @@ func _toggle_vehicle() -> void:
     if not in_vehicle and not ApiClient.access_token.is_empty() and active_server_vehicle_id <= 0 and active_faction_lease_token.is_empty():
         _set_status("القيادة المتصلة تتطلب مركبة مملوكة أو مركبة فصيل مستلمة من المرآب.")
         return
+    if not in_vehicle:
+        var candidate_model_id := str(vehicle.get_meta("vehicle_model_id", ""))
+        if candidate_model_id in ["city_bus", "cargo_truck"] and ApiClient.active_v22_job_run_id <= 0:
+            _set_status("الحافلات وشاحنات النقل مخصصة لورديات العمل فقط. ابدأ مهمة السائق واستلم مركبة المهمة من المستودع أولاً.")
+            return
     if not in_vehicle and vehicle and player.global_position.distance_to(vehicle.global_position) >= 5.0:
         if _try_enter_landmark():
             return
@@ -4091,6 +4173,18 @@ func _request_enter_landmark(display_name: String, role: String, target_position
     if not active_local_job_id.is_empty() and player.global_position.distance_to(active_local_job_target) <= 16.0:
         if _complete_local_job_if_ready(role):
             return true
+    if role == "Driving School":
+        if not ApiClient.access_token.is_empty():
+            ApiClient.fetch_driving_school_state()
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_driving_school_terminal")
+        _set_status("مدرسة وايز لتعليم السياقة • التسجيل والتدريب العملي والرخص من هذه الواجهة.")
+        return true
+    if role == "Weapon Training Range":
+        if is_instance_valid(player_experience_ui):
+            player_experience_ui.call("open_weapon_training_terminal")
+        _set_status("مركز وايز لتدريب الرماية • دورة أهداف غير قتالية وإصدار تصريح حمل السلاح بعد النجاح.")
+        return true
     if delivery_active and role == "Trading Center":
         var elapsed := Time.get_unix_time_from_system() - delivery_started_at
         var reward := 450 + mini(int(elapsed), 300)
@@ -4223,6 +4317,7 @@ func _interior_offset_for_role(role: String) -> Vector3:
         "Sports Dealership": offset_y = -1650.0
         "Legendary Dealership": offset_y = -1800.0
         "Commercial Dealership": offset_y = -3150.0
+        "Driving School": offset_y = -3300.0
         "Theatre": offset_y = -1950.0
         "Mosque": offset_y = -2100.0
         "Government": offset_y = -2250.0
@@ -4941,7 +5036,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
     # Every civilian model appears in exactly one dealership and faction fleets stay private.
     match role:
         "Standard Dealership":
-            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan","delivery_van","city_bus","cargo_truck"]
+            return ["compact_sedan","economy_hatch","family_sedan","family_suv","pickup","offroad_4x4","electric_sedan","taxi_sedan"]
         "Luxury Dealership":
             return ["luxury_sedan","luxury_limousine"]
         "Motorcycle Dealership":
@@ -4951,7 +5046,7 @@ func _showroom_models_for_role(role: String) -> Array[String]:
         "Legendary Dealership":
             return ["hypercar","spectral_gt_rs"]
         "Commercial Dealership":
-            return ["delivery_van","city_bus","cargo_truck"]
+            return ["delivery_van"]
     return []
 
 
@@ -5729,6 +5824,21 @@ func _show_police_task_board(payload: Dictionary) -> void:
         header.text = "احجز مهمة مفتوحة، ثم أرسل تقرير RP لإتمام المهمة المسندة. التحقق والنقاط على الخادم."
     header.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     column.add_child(header)
+    var fleet_button := Button.new()
+    fleet_button.text = "مركبات الفصيل • المرآب الرسمي"
+    fleet_button.custom_minimum_size.y = 42
+    fleet_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    fleet_button.pressed.connect(func():
+        if ApiClient.access_token.is_empty():
+            _set_status("أسطول الفصيل يتطلب تسجيل الدخول.")
+            return
+        var fleet_error: Error = ApiClient.fetch_v27_faction_fleet()
+        if fleet_error != OK:
+            _set_status("تعذر تحميل مركبات الفصيل: " + str(fleet_error))
+        else:
+            window.queue_free()
+    )
+    column.add_child(fleet_button)
     var scroll := ScrollContainer.new()
     scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
     column.add_child(scroll)
@@ -6076,6 +6186,42 @@ func _on_gps_guidance_changed(active: bool, next_position: Vector3, destination:
     _update_gps_waypoint_hud()
 
 
+func _on_driving_school_waypoint_changed(active: bool, position: Vector3, label: String) -> void:
+    if not is_instance_valid(world_map_overlay):
+        return
+    if not active:
+        world_map_overlay.call("clear_gps_destination")
+        return
+    world_map_overlay.call("set_gps_destination_world", position)
+    _set_status("مدرسة القيادة • GPS إلى: " + label)
+
+
+func _store_local_vehicle_after_server_return(expected_vehicle_id: int = 0) -> void:
+    if not is_instance_valid(vehicle) or active_server_vehicle_id <= 0:
+        return
+    if expected_vehicle_id > 0 and active_server_vehicle_id != expected_vehicle_id:
+        return
+    vehicle.set("drive_enabled", false)
+    vehicle.set_physics_process(false)
+    vehicle.visible = false
+    vehicle.collision_layer = 0
+    vehicle.collision_mask = 0
+    in_vehicle = false
+    vehicle.remove_from_group("local_player_vehicle")
+    if is_instance_valid(player):
+        player.collision_layer = _player_collision_layer_before_vehicle
+        player.collision_mask = _player_collision_mask_before_vehicle
+        player.global_position = vehicle.global_position + vehicle.global_basis.x * 2.5
+        player.set_physics_process(true)
+        player.visible = true
+    if is_instance_valid(camera_pivot) and is_instance_valid(player):
+        camera_pivot.reparent(player)
+        camera_pivot.position = Vector3(0, 1.45, 0)
+        camera_spring_arm.position = Vector3(0, 1.25, 0)
+    active_server_vehicle_id = 0
+    active_vehicle_lease_token = ""
+
+
 func _update_gps_waypoint_hud() -> void:
     if not is_instance_valid(gps_waypoint_label):
         return
@@ -6208,6 +6354,17 @@ func _on_world_chat_bubble_received(channel: String, account_id: int, message: S
     if is_instance_valid(speaker):
         var decoded := RPChatService.decode_message(message)
         RPChatService.show_overhead(speaker, str(decoded.get("kind", "chat")), str(decoded.get("text", message)))
+
+func _on_player_teleported(position: Vector3, reason: String = "") -> void:
+    if not is_instance_valid(player):
+        return
+    player.global_position = position
+    if player is CharacterBody3D:
+        var body := player as CharacterBody3D
+        body.velocity = Vector3.ZERO
+    if reason == "ems_hospital_handoff":
+        _set_status("تم تسليمك إلى المستشفى بواسطة الإسعاف. صحتك 75٪ ويمكنك طلب العلاج الكامل من الاستقبال.")
+
 
 func _on_live_player_update(account_id: int, position: Vector3, heading: float, animation_state: String = "") -> void:
     if account_id <= 0: return
@@ -7475,6 +7632,235 @@ func _show_army_armory_window() -> void:
     var err: Error = ApiClient.fetch_v23_armory()
     if err != OK: _set_status("تعذر تحميل المستودع: " + str(err))
     ui.window.popup_centered()
+
+func _v57_local_datetime(unix_time: int) -> String:
+    var date := Time.get_datetime_dict_from_unix_time(unix_time + 3600)
+    return "%02d/%02d/%04d — %02d:%02d" % [
+        int(date.get("day", 0)), int(date.get("month", 0)),
+        int(date.get("year", 0)), int(date.get("hour", 0)),
+        int(date.get("minute", 0))
+    ]
+
+
+func _install_v57_championship_button() -> void:
+    if get_node_or_null("V57ChampionshipQuickAccess") != null:
+        return
+    var canvas := CanvasLayer.new()
+    canvas.name = "V57ChampionshipQuickAccess"
+    canvas.layer = 5
+    add_child(canvas)
+    var button := Button.new()
+    button.name = "V57ChampionshipButton"
+    button.text = "🏁 بطولة المدينة"
+    button.tooltip_text = "بطولة الثلاثاء والجمعة — 20:00"
+    button.custom_minimum_size = Vector2(188, 44)
+    button.anchor_left = 1.0
+    button.anchor_right = 1.0
+    button.anchor_top = 0.0
+    button.anchor_bottom = 0.0
+    button.offset_left = -204.0
+    button.offset_right = -16.0
+    button.offset_top = 124.0
+    button.offset_bottom = 168.0
+    button.pressed.connect(func():
+        var event_error: Error = ApiClient.fetch_v57_championship()
+        if event_error != OK:
+            _set_status("تعذر فتح بطولة المدينة: " + str(event_error))
+    )
+    canvas.add_child(button)
+
+
+func _show_v57_championship(payload: Dictionary) -> void:
+    var ui := _army_window("بطولة WISE CITY الأسبوعية", Vector2i(680, 700))
+    var column: VBoxContainer = ui.column
+    var championship_id := int(payload.get("id", 0))
+    var status_text := {
+        "registration": "التسجيل",
+        "running": "جارية — الجولة الحالية",
+        "intermission": "استراحة بين الجولات",
+        "awaiting_verification": "انتهى النهائي — بانتظار اعتماد الإدارة",
+        "completed": "اكتملت وتم صرف الجوائز",
+        "cancelled": "أُلغيت وأُعيدت رسوم الاشتراك",
+    }
+    _army_label(column, "موعد الانطلاق: %s بتوقيت اللعبة" % _v57_local_datetime(int(payload.get("scheduled_start_at", 0))))
+    _army_label(column, "الحالة: %s" % str(status_text.get(str(payload.get("status", "")), "غير معروف")))
+    _army_label(column, "المشاركون: %d / %d | رسوم الدخول: $%s" % [
+        int(payload.get("registered_players", 0)), int(payload.get("capacity", 100)),
+        str(payload.get("entry_fee", 30000))
+    ])
+    _army_label(column, "التسجيل يفتح قبل الانطلاق بـ15 دقيقة. يتطلب رخصة سيارة سارية ومركبة مدنية مملوكة ومخرجة من المرآب.")
+    var my_entry: Dictionary = payload.get("my_entry", {}) if payload.get("my_entry", {}) is Dictionary else {}
+    if my_entry.is_empty() and bool(payload.get("registration_open", false)):
+        var garage_button := Button.new()
+        garage_button.text = "عرض سياراتي وأرقامها"
+        garage_button.pressed.connect(func():
+            var garage_error: Error = ApiClient.fetch_my_vehicles()
+            if garage_error != OK: _set_status("تعذر تحميل سياراتك: " + str(garage_error))
+        )
+        column.add_child(garage_button)
+        var vehicle_input := LineEdit.new()
+        vehicle_input.placeholder_text = "رقم مركبتك المدنية من المرآب"
+        vehicle_input.custom_minimum_size = Vector2(0, 42)
+        column.add_child(vehicle_input)
+        var join_button := Button.new()
+        join_button.text = "دخول البطولة — 30,000$"
+        var selected_championship := championship_id
+        join_button.pressed.connect(func():
+            var selected_vehicle_id := int(vehicle_input.text)
+            var join_error: Error = ApiClient.join_v57_championship(selected_championship, selected_vehicle_id)
+            if join_error != OK: _set_status("تعذر إرسال طلب التسجيل: " + str(join_error))
+        )
+        column.add_child(join_button)
+    elif not my_entry.is_empty():
+        _army_label(column, "حالة تسجيلك: %s | مركبتك: #%s" % [
+            str(my_entry.get("status", "—")), str(my_entry.get("vehicle_id", "—"))
+        ])
+        if str(my_entry.get("status", "")) == "registered" and bool(payload.get("registration_open", false)):
+            var leave_button := Button.new()
+            leave_button.text = "الانسحاب واسترداد 30,000$"
+            var leave_championship_id := championship_id
+            leave_button.pressed.connect(func():
+                var leave_error: Error = ApiClient.leave_v57_championship(leave_championship_id)
+                if leave_error != OK: _set_status("تعذر الانسحاب من البطولة: " + str(leave_error))
+            )
+            column.add_child(leave_button)
+    if str(payload.get("status", "")) == "running":
+        _army_label(column, "الجولة %d: %s | أنهى %d من أصل %d المطلوب %d للتأهل." % [
+            int(payload.get("current_round", 0)), str(payload.get("round_name", "")),
+            int(payload.get("finished_players", 0)), int(payload.get("round_entrants", 0)),
+            int(payload.get("qualified_required", 0))
+        ])
+        var my_round: Dictionary = payload.get("my_round_entry", {}) if payload.get("my_round_entry", {}) is Dictionary else {}
+        if str(my_round.get("status", "")) == "racing":
+            var checkpoint_keys := ["start", "north_bend", "east_turn", "south_curve", "finish"]
+            var checkpoint_index := int(my_round.get("next_checkpoint", 0))
+            if checkpoint_index < checkpoint_keys.size():
+                _army_label(column, "النقطة التالية: %s — اقترب منها بسيارتك ثم سجّل الوصول." % checkpoint_keys[checkpoint_index])
+                var checkpoint_button := Button.new()
+                checkpoint_button.text = "تسجيل الوصول إلى النقطة التالية"
+                var event_id := championship_id
+                var next_key: String = str(checkpoint_keys[checkpoint_index])
+                checkpoint_button.pressed.connect(func():
+                    var checkpoint_error: Error = ApiClient.submit_v57_championship_checkpoint(event_id, next_key)
+                    if checkpoint_error != OK: _set_status("لم يُرسل تسجيل النقطة: " + str(checkpoint_error))
+                )
+                column.add_child(checkpoint_button)
+            else:
+                _army_label(column, "أكملت نقاط هذه الجولة. انتظر إعلان المتأهلين.")
+        elif str(my_round.get("status", "")) == "qualified":
+            _army_label(column, "تأهلت إلى الجولة التالية. استعد بعد استراحة 3 دقائق.")
+        elif str(my_round.get("status", "")) == "eliminated":
+            _army_label(column, "انتهت مشاركتك في هذه البطولة. راجع لوحة الترتيب.")
+    var leaderboard_button := Button.new()
+    leaderboard_button.text = "عرض لوحة الترتيب"
+    leaderboard_button.pressed.connect(func():
+        var leaderboard_error: Error = ApiClient.fetch_v57_championship_leaderboard(championship_id)
+        if leaderboard_error != OK: _set_status("تعذر تحميل الترتيب: " + str(leaderboard_error))
+    )
+    column.add_child(leaderboard_button)
+    var refresh_button := Button.new()
+    refresh_button.text = "تحديث حالة البطولة"
+    refresh_button.pressed.connect(func():
+        var refresh_error: Error = ApiClient.fetch_v57_championship()
+        if refresh_error != OK: _set_status("تعذر تحديث البطولة: " + str(refresh_error))
+    )
+    column.add_child(refresh_button)
+    var rounds: Array = payload.get("round_rules", []) if payload.get("round_rules", []) is Array else []
+    _army_label(column, "مراحل التصفية")
+    for rule in rounds:
+        if rule is Dictionary:
+            _army_label(column, "%s — %s متسابقًا، يتأهل %s" % [
+                str(rule.get("name", "")), str(rule.get("entrants", "")), str(rule.get("advance", ""))
+            ])
+    ui.window.popup_centered()
+
+
+func _show_v57_championship_leaderboard(payload: Dictionary) -> void:
+    var ui := _army_window("ترتيب بطولة WISE CITY", Vector2i(620, 560))
+    var column: VBoxContainer = ui.column
+    _army_label(column, "الحالة: %s | الجولة: %s | المنتهون: %s / %s" % [
+        str(payload.get("status", "")), str(payload.get("current_round", "")),
+        str(payload.get("finished_players", "")), str(payload.get("qualified_required", ""))
+    ])
+    var rows: Array = payload.get("leaderboard", []) if payload.get("leaderboard", []) is Array else []
+    for row in rows:
+        if row is Dictionary:
+            _army_label(column, "المركز %s — اللاعب #%s — الزمن %s ms" % [
+                str(row.get("place", "")), str(row.get("account_id", "")), str(row.get("elapsed_ms", ""))
+            ])
+    ui.window.popup_centered()
+
+
+func _show_v68_faction_armory(payload: Dictionary) -> void:
+    var ui := _army_window("مستودع عتاد الفصيل الموحد", Vector2i(640, 620))
+    var column: VBoxContainer = ui.column
+    var faction_name := str(payload.get("faction", "—"))
+    var rank := int(payload.get("rank", 0))
+    _army_label(column, "الفصيل: %s | الرتبة: %d | الأسلحة والذخيرة مرتبطة بالدوام والرتبة." % [faction_name, rank])
+    var refresh := Button.new()
+    refresh.text = "تحديث المخزون"
+    refresh.pressed.connect(func():
+        var err: Error = ApiClient.fetch_v68_faction_armory()
+        if err != OK: _set_status("تعذر تحديث مستودع الفصيل: " + str(err))
+    )
+    column.add_child(refresh)
+    var collect := Button.new()
+    collect.text = "جمع كل الأسلحة والذخيرة والعتاد المتاح"
+    collect.pressed.connect(func():
+        var err: Error = ApiClient.collect_all_v68_faction_armory()
+        if err != OK: _set_status("تعذر جمع العتاد: " + str(err))
+    )
+    column.add_child(collect)
+    _army_label(column, "الأسلحة المفتوحة حسب الرتبة")
+    var unlocks: Array = payload.get("weapon_unlocks", []) if payload.get("weapon_unlocks", []) is Array else []
+    var weapon_map := {
+        "taser": "nonlethal",
+        "pistol_standard": "sidearm",
+        "smg_advanced": "smg",
+        "m4": "m4",
+        "akm": "akm",
+    }
+    for item in unlocks:
+        if item is Dictionary:
+            var armory_weapon_id := str(item.get("item_id", ""))
+            var status := "مفتوح ومستلم" if bool(item.get("owned", false)) else ("مفتوح — اضغط جمع الكل" if bool(item.get("unlocked", false)) else "مقفل حتى الرتبة المطلوبة")
+            _army_label(column, "%s — %s" % [armory_weapon_id, status])
+            var client_weapon_id := str(weapon_map.get(armory_weapon_id, ""))
+            if bool(item.get("unlocked", false)) and bool(item.get("owned", false)) and not client_weapon_id.is_empty():
+                var equip_button := Button.new()
+                equip_button.text = "تجهيز " + armory_weapon_id
+                var selected_weapon_id := client_weapon_id
+                equip_button.pressed.connect(func():
+                    var equip_error: Error = ApiClient.equip_v24_weapon(selected_weapon_id)
+                    if equip_error != OK: _set_status("تعذر تجهيز السلاح: " + str(equip_error))
+                )
+                column.add_child(equip_button)
+    var reload_button := Button.new()
+    reload_button.text = "إعادة تلقيم السلاح الحالي من الاحتياطي/مخزون الفصيل"
+    reload_button.pressed.connect(func():
+        var reload_error: Error = ApiClient.reload_v24_weapon()
+        if reload_error != OK: _set_status("تعذر إعادة التلقيم: " + str(reload_error))
+    )
+    column.add_child(reload_button)
+    _army_label(column, "المخزون الفعلي")
+    var assets: Array = payload.get("assets", []) if payload.get("assets", []) is Array else []
+    for asset in assets:
+        if asset is Dictionary:
+            _army_label(column, "%s | %s | الكمية: %d" % [
+                str(asset.get("item_id", "—")), str(asset.get("kind", "—")), int(asset.get("quantity", 0))
+            ])
+    _army_label(column, "مواعيد تجدد الإمدادات")
+    var supplies: Array = payload.get("supplies", []) if payload.get("supplies", []) is Array else []
+    for supply in supplies:
+        if supply is Dictionary:
+            var ready_text := "جاهز" if bool(supply.get("ready", false)) else "متبقي %d ثانية" % int(supply.get("cooldown_remaining", 0))
+            _army_label(column, "%s | %s | %s" % [
+                str(supply.get("item_id", "—")),
+                "متاح" if bool(supply.get("unlocked", false)) else "مقفل بالرتبة",
+                ready_text
+            ])
+    ui.window.popup_centered()
+
 
 func _show_army_records_window() -> void:
     var ui := _army_window("سجل الخدمة والمخالفات والعقوبات", Vector2i(650, 620))

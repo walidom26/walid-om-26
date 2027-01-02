@@ -72,7 +72,7 @@ func _build_ui() -> void:
     body.add_child(heading)
 
     var subtitle := Label.new()
-    subtitle.text = "100 متسابق كحد أقصى | الجوائز: الأول 1,000,000$ + 15 ذهب، الثاني 700,000$ + 10، الثالث 400,000$ + 5، الرابع 200,000$، الخامس 100,000$، السادس 50,000$، السابع 28,000$، الثامن 14,000$، التاسع 7,000$، العاشر 5,000$"
+    subtitle.text = "الثلاثاء والجمعة 20:00 | رسم الدخول 30,000$ | حتى 100 متسابق | الأول 800,000$ + 30 ذهب، الثاني 500,000$ + 20، الثالث 300,000$ + 10، المراكز 4–10: 180,000$، 120,000$، 90,000$، 65,000$، 45,000$، 30,000$، 20,000$"
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     body.add_child(subtitle)
@@ -165,7 +165,12 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _vehicle_select.clear()
             var rows: Array = payload.get("items", [])
             for item in rows:
-                if item is Dictionary and not bool(item.get("stored", true)) and int(item.get("health", 0)) > 0:
+                if not item is Dictionary:
+                    continue
+                var extras: Variant = item.get("extras", [])
+                var training_lease := extras is Array and extras.has("driving_school")
+                var is_civilian_vehicle := not bool(item.get("job_vehicle", false)) and not training_lease
+                if is_civilian_vehicle and not bool(item.get("stored", true)) and int(item.get("health", 0)) > 0:
                     _vehicle_ids.append(int(item.get("id", 0)))
                     _vehicle_select.add_item("%s | %s | %s" % [str(item.get("display_name", item.get("model_id", "سيارة"))), str(item.get("plate", "")), str(item.get("id", ""))])
             if _vehicle_ids.is_empty():
@@ -193,14 +198,15 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
                     _last_hourly_notice = -1
                 var seconds_left := int(schedule.get("seconds_until_start", 0))
                 var race_status := str(schedule.get("race_status", ""))
+                var weekday_label := "الثلاثاء" if str(schedule.get("weekday", "")) == "Tuesday" else "الجمعة"
                 if race_status == "running" and seconds_left == 0:
-                    _set_status("انطلق سباق الجمعة الأسبوعي! التسجيل مغلق والسباق بدأ تلقائياً.")
+                    _set_status("انطلق سباق %s الأسبوعي! التسجيل مغلق والسباق بدأ تلقائياً." % weekday_label)
                     ApiClient.fetch_v52_races()
                 elif seconds_left > 0 and seconds_left <= 86400:
                     var hours_left := int(ceil(float(seconds_left) / 3600.0))
                     if hours_left != _last_hourly_notice:
                         _last_hourly_notice = hours_left
-                        _set_status("تذكير سباق الجمعة الأسبوعي: الانطلاق بعد %d ساعة تقريباً." % hours_left)
+                        _set_status("تذكير سباق %s الأسبوعي: الانطلاق بعد %d ساعة تقريباً. رسم الدخول 30,000$." % [weekday_label, hours_left])
     elif operation == "v52_gold_balance":
         if success:
             var gold_data: Variant = payload.get("data", payload)
@@ -211,11 +217,17 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             ApiClient.fetch_my_vehicles()
     elif operation == "v52_race_join":
         if success:
-            _set_status("تم تسجيلك في السباق. انتظر إشارة الانطلاق وتوجه إلى نقاط المسار.")
+            var join_result: Variant = payload.get("data", payload)
+            if join_result is Dictionary and bool(join_result.get("already_joined", false)):
+                _set_status("أنت مسجل بالفعل في هذا السباق؛ لم يُخصم أي رسم إضافي.")
+            else:
+                var paid_fee := int(join_result.get("entry_fee_paid", 30000)) if join_result is Dictionary else 30000
+                _set_status("تم تسجيلك ودفع رسم المشاركة %s$. انتظر إشارة الانطلاق وتوجه إلى نقاط المسار." % paid_fee)
             ApiClient.fetch_v52_races()
         else:
             _active_race_id = 0
-            _set_status("رفض السيرفر الانضمام: تحقق من رخصة القيادة والسيارة.")
+            var rejection := str(payload.get("detail", "لم يستوفِ طلبك شروط السباق أو رصيد المشاركة."))
+            _set_status("رفض السيرفر الانضمام: " + rejection)
     elif operation == "v52_race_checkpoint":
         _checkpoint_pending = false
         _checkpoint_retry_at = float(Time.get_ticks_msec()) / 1000.0 + 2.2
@@ -280,7 +292,7 @@ func _render_races() -> void:
         title.text = "%s  •  %s" % [str(race.get("title", "سباق")), race_status]
         column.add_child(title)
         var info := Label.new()
-        info.text = "المتسابقون: %s/%s   |   نقاط المسار: %s" % [str(race.get("registered_players", 0)), str(race.get("max_players", 100)), str(race.get("checkpoint_count", 0))]
+        info.text = "المتسابقون: %s/%s   |   نقاط المسار: %s   |   رسم الدخول: %s$" % [str(race.get("registered_players", 0)), str(race.get("max_players", 100)), str(race.get("checkpoint_count", 0)), str(race.get("entry_fee", 30000))]
         column.add_child(info)
         var actions := HBoxContainer.new()
         var race_id := int(race.get("id", 0))
