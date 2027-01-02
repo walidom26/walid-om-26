@@ -85,6 +85,7 @@ jobs:
             tests/test_road_network_gps.py
       - name: Run server-side car licence, motorcycle exemption and job fleet integration
         env:
+          APP_ENV: test
           PYTHONPATH: backend
         run: |
           python backend/tests/v19_test.py
