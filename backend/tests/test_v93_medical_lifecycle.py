@@ -257,3 +257,26 @@ def test_ems_dashboard_displays_server_confirmed_hospital_handoff_health():
     resolved = status_handler.split('"resolved":', 1)[1].split('_finalize_mission_completion()', 1)[0]
     assert 'payload.get("patient_health",75)' in resolved
     assert 'patient_condition = "تم تسليم المصاب إلى المستشفى واستعاد وعيه"' in resolved
+
+
+
+def test_ems_lifecycle_emits_server_verified_faction_task_evidence():
+    status = source_for("rp_update_emergency_status")
+    care = source_for("rp_treat_emergency_patient")
+    on_scene = status.split('if row.service == "ems" and data.status == "on_scene":', 1)[1].split(
+        'row.status = data.status', 1
+    )[0]
+    handoff = status.split('event="hospital_handoff"', 1)[1].split("patient_to_handoff = row.caller_id", 1)[0]
+    assert 'action_key="ems.patient_intake"' in on_scene
+    assert 'action_key="ems.transport"' in handoff
+    assert 'evidence_action = "ems.revive" if data.treatment == "revive" else "ems.treat"' in care
+    assert "FactionActionLog(" in care
+    assert "details=f\"incident={row.id};treatment={data.treatment}" in care
+
+
+def test_ems_task_evidence_is_written_inside_the_verified_medical_transaction():
+    status = source_for("rp_update_emergency_status")
+    care = source_for("rp_treat_emergency_patient")
+    assert status.index('action_key="ems.patient_intake"') < status.index("db.commit()")
+    assert status.index('action_key="ems.transport"') < status.index("db.commit()")
+    assert care.index("evidence_action =") < care.index("db.commit()")

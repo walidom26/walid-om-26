@@ -7606,11 +7606,27 @@ async def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn
                     details="Patient admitted, rescue timer closed and health restored to 75%",
                     created_at=now,
                 ))
+                db.add(FactionActionLog(
+                    account_id=account.id,
+                    faction_id="ems",
+                    action_key="ems.transport",
+                    target_account_id=row.caller_id,
+                    details=f"incident={row.id};destination=hospital;health={int(patient.health)}",
+                ))
                 patient_to_handoff = row.caller_id
                 patient_heading = float(patient_heading)
 
             elif _rp_incident_distance(db, row, account.id) > 45.0:
                 raise HTTPException(409, "Responder must be at the incident location")
+
+    if row.service == "ems" and data.status == "on_scene":
+        db.add(FactionActionLog(
+            account_id=account.id,
+            faction_id="ems",
+            action_key="ems.patient_intake",
+            target_account_id=row.caller_id,
+            details=f"incident={row.id};stage=on_scene;triage=initial_assessment",
+        ))
 
     row.status = data.status
     if data.status == "resolved":
@@ -7761,6 +7777,14 @@ def rp_treat_emergency_patient(incident_id: int, data: RpMedicalCareIn, account:
     db.add(RpMedicalCareLog(
         incident_id=row.id, patient_id=row.caller_id, medic_id=account.id,
         treatment=data.treatment, health_before=before, health_after=int(patient.health), created_at=now
+    ))
+    evidence_action = "ems.revive" if data.treatment == "revive" else "ems.treat"
+    db.add(FactionActionLog(
+        account_id=account.id,
+        faction_id="ems",
+        action_key=evidence_action,
+        target_account_id=row.caller_id,
+        details=f"incident={row.id};treatment={data.treatment};health_before={before};health_after={int(patient.health)}",
     ))
     db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event="medical_treatment", details=data.treatment, created_at=now))
     db.commit()
