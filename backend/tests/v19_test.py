@@ -259,6 +259,23 @@ assert licensed_car_spawn.status_code == 200, licensed_car_spawn.text
 car_lease = licensed_car_spawn.json()["lease_token"]
 car_position = licensed_car_spawn.json()["vehicle"]["position"]
 with SessionLocal() as db:
+    # Simulate one elapsed server second; client claims zero speed while moving 30 m.
+    leased = db.get(OwnedVehicle, unlicensed_car_id)
+    leased.last_state_at = int(time.time()) - 1
+    db.commit()
+measured_state = client.post(
+    f'/vehicles/{unlicensed_car_id}/state',
+    headers=unlicensed_headers,
+    json={"lease_token": car_lease, "x": car_position["x"] + 30.0,
+          "y": car_position["y"], "z": car_position["z"],
+          "heading": 0.0, "speed": 0.0},
+)
+assert measured_state.status_code == 200, measured_state.text
+with SessionLocal() as db:
+    measured = db.get(OwnedVehicle, unlicensed_car_id)
+    assert measured.last_reported_speed >= 10.0, measured.last_reported_speed
+car_position = measured_state.json()["position"]
+with SessionLocal() as db:
     db.execute(text("""UPDATE v28_license_applications
         SET expires_at=:expired WHERE account_id=:account AND license_type='car'"""),
         {"account": unlicensed_id, "expired": int(time.time()) - 1})
