@@ -7433,11 +7433,15 @@ def rp_claim_emergency_incident(incident_id: int, account: Account = Depends(cur
     return {"success": True, "incident": _rp_incident_payload(row)}
 
 @app.patch("/rp/emergency/incidents/{incident_id}/status")
-def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, account: Account = Depends(current_account), db: Session = Depends(db_dep)):
-    row = db.get(RpEmergencyIncident, incident_id)
+async def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, account: Account = Depends(current_account), db: Session = Depends(serialized_write_db_dep)):
+    row = db.scalar(select(RpEmergencyIncident).where(RpEmergencyIncident.id == incident_id).with_for_update())
     if not row:
         raise HTTPException(404, "Emergency incident not found")
     _rp_require_incident_server(row, account, db)
+    now = int(time.time())
+    patient_to_handoff = None
+    patient_heading = 0.0
+
     if data.status == "cancelled":
         if row.caller_id != account.id or row.status != "open":
             raise HTTPException(403, "Only the caller can cancel an unassigned open incident")
@@ -7448,12 +7452,40 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
         allowed = {"accepted": "enroute", "enroute": "on_scene", "on_scene": "transporting", "transporting": "resolved"}
         if allowed.get(row.status) != data.status:
             raise HTTPException(409, "Invalid incident status transition")
+
         if data.status == "on_scene":
             if _rp_incident_distance(db, row, account.id) > 35.0:
                 raise HTTPException(409, "Responder must be at the incident location")
+
         elif data.status == "transporting":
             if row.status != "on_scene" or _rp_incident_distance(db, row, account.id) > 45.0:
                 raise HTTPException(409, "Responder must be at the incident before transport")
+            if row.service == "ems":
+                care_exists = db.scalar(select(RpMedicalCareLog.id).where(
+                    RpMedicalCareLog.incident_id == row.id,
+                    RpMedicalCareLog.patient_id == row.caller_id,
+                ).limit(1))
+                if not care_exists:
+                    raise HTTPException(409, "يجب إجراء الإسعاف الأولي أو تثبيت المصاب وتسجيل العلاج قبل نقله")
+                db.scalar(select(Account.id).where(Account.id == row.caller_id).with_for_update())
+                patient = db.scalar(select(MedicalState).where(
+                    MedicalState.account_id == row.caller_id
+                ).with_for_update())
+                timer = db.scalar(select(MedicalDownTimer).where(
+                    MedicalDownTimer.account_id == row.caller_id
+                ).with_for_update())
+                if patient and patient.is_down:
+                    if timer and (timer.state == "dead" or (timer.state == "waiting" and now >= timer.death_at)):
+                        raise HTTPException(409, "انتهت مهلة إنقاذ المصاب قبل بدء النقل")
+                    previous_care = db.scalars(select(RpMedicalCareLog.treatment).where(
+                        RpMedicalCareLog.incident_id == row.id,
+                        RpMedicalCareLog.patient_id == row.caller_id,
+                    )).all()
+                    if not any(treatment in ("stabilize", "revive") for treatment in previous_care):
+                        raise HTTPException(409, "المصاب فاقد الوعي؛ يجب تثبيته أو إنعاشه قبل النقل")
+                    if timer and timer.state == "waiting":
+                        timer.death_at = max(int(timer.death_at), now + 180)
+
         elif data.status == "resolved":
             if row.service == "ems":
                 x, y, z = _rp_player_position(db, account.id)
@@ -7462,9 +7494,86 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
                 inside_hospital_interior = abs(x) <= 18.0 and -160.0 <= y <= -140.0 and -15.0 <= z <= 15.0
                 if row.status != "transporting" or (hospital_distance > 30.0 and not inside_hospital_interior):
                     raise HTTPException(409, "EMS responder must complete patient handoff at the hospital")
+
+                care_exists = db.scalar(select(RpMedicalCareLog.id).where(
+                    RpMedicalCareLog.incident_id == row.id,
+                    RpMedicalCareLog.patient_id == row.caller_id,
+                ).limit(1))
+                if not care_exists:
+                    raise HTTPException(409, "لا يمكن إغلاق بلاغ الإسعاف دون سجل علاج ميداني")
+
+                patient_account = db.scalar(select(Account).where(
+                    Account.id == row.caller_id
+                ).with_for_update())
+                if not patient_account or patient_account.server_id != account.server_id:
+                    raise HTTPException(404, "Emergency patient is not on this server")
+                patient = db.scalar(select(MedicalState).where(
+                    MedicalState.account_id == row.caller_id
+                ).with_for_update())
+                if not patient:
+                    raise HTTPException(409, "ملف الحالة الطبية للمصاب غير متاح")
+                timer = db.scalar(select(MedicalDownTimer).where(
+                    MedicalDownTimer.account_id == row.caller_id
+                ).with_for_update())
+                if timer and (timer.state == "dead" or (timer.state == "waiting" and now >= timer.death_at)):
+                    raise HTTPException(409, "انتهت مهلة إنقاذ المصاب؛ لا يمكن اعتماد تسليم طبي متأخر")
+
+                health_before_handoff = int(patient.health)
+                patient.health = 75
+                patient.is_down = False
+                patient.updated_at = datetime.now(timezone.utc)
+                if timer:
+                    timer.state = "hospitalized"
+                    timer.ems_called_at = None
+
+                hospital_position = {"x": 14.0, "y": 0.15, "z": -14.0}
+                patient_state = db.scalar(select(PlayerState).where(
+                    PlayerState.account_id == row.caller_id
+                ).with_for_update())
+                if patient_state:
+                    patient_heading = float(patient_state.heading or 0.0)
+                    patient_state.x = hospital_position["x"]
+                    patient_state.y = hospital_position["y"]
+                    patient_state.z = hospital_position["z"]
+                    patient_state.updated_at = datetime.now(timezone.utc)
+                else:
+                    db.add(PlayerState(
+                        account_id=row.caller_id,
+                        x=hospital_position["x"],
+                        y=hospital_position["y"],
+                        z=hospital_position["z"],
+                        heading=patient_heading,
+                    ))
+                patient_profile = db.scalar(select(Profile).where(
+                    Profile.account_id == row.caller_id
+                ).with_for_update())
+                if patient_profile:
+                    patient_profile.last_x = hospital_position["x"]
+                    patient_profile.last_y = hospital_position["y"]
+                    patient_profile.last_z = hospital_position["z"]
+
+                db.add(RpMedicalCareLog(
+                    incident_id=row.id,
+                    patient_id=row.caller_id,
+                    medic_id=account.id,
+                    treatment="hospital_handoff",
+                    health_before=health_before_handoff,
+                    health_after=75,
+                    created_at=now,
+                ))
+                db.add(RpEmergencyEvent(
+                    incident_id=row.id,
+                    actor_id=account.id,
+                    event="hospital_handoff",
+                    details="Patient admitted, rescue timer closed and health restored to 75%",
+                    created_at=now,
+                ))
+                patient_to_handoff = row.caller_id
+                patient_heading = float(patient_heading)
+
             elif _rp_incident_distance(db, row, account.id) > 45.0:
                 raise HTTPException(409, "Responder must be at the incident location")
-    now = int(time.time())
+
     row.status = data.status
     if data.status == "resolved":
         row.resolved_at = now
@@ -7473,7 +7582,42 @@ def rp_update_emergency_status(incident_id: int, data: RpEmergencyStatusIn, acco
         row.outcome = data.outcome.strip()
     db.add(RpEmergencyEvent(incident_id=row.id, actor_id=account.id, event=data.status, details=data.outcome.strip()[:300], created_at=now))
     db.commit()
-    return {"success": True, "incident": _rp_incident_payload(row)}
+
+    # The patient's durable pose and medical state are committed together above.
+    # Keep an online character session and nearby players synchronized with the
+    # hospital handoff; disconnected players resume at the hospital on next login.
+    if patient_to_handoff is not None:
+        session = live_world.by_account.get(patient_to_handoff)
+        if session:
+            room, patient_ws = session
+            current = live_world.rooms.get(room, {}).get(patient_to_handoff)
+            if current and current.get("ws") is patient_ws:
+                pose = {"x": 14.0, "y": 0.15, "z": -14.0, "heading": patient_heading}
+                current["state"] = pose
+                live_world._index_pose(room, patient_to_handoff, current, pose)
+                now_mono = time.monotonic()
+                seq = int(current.get("last_seq", -1))
+                current["last_pose_at"] = now_mono
+                live_world.last_pose[patient_to_handoff] = (pose["x"], pose["y"], pose["z"], now_mono, seq)
+                live_world.last_persist_at[patient_to_handoff] = now_mono
+                await live_world.send(patient_ws, {
+                    "type": "player_teleported",
+                    **pose,
+                    "reason": "ems_hospital_handoff",
+                    "server_time_ms": int(time.time() * 1000),
+                })
+                await live_world.broadcast_pose(room, patient_to_handoff, {
+                    "type": "player_position",
+                    "account_id": patient_to_handoff,
+                    **pose,
+                    "seq": seq,
+                    "server_time_ms": int(time.time() * 1000),
+                })
+
+    return {"success": True, "incident": _rp_incident_payload(row),
+            "patient_handoff": patient_to_handoff is not None,
+            "patient_health": 75 if patient_to_handoff is not None else None}
+
 
 @app.post("/medical/supplies/issue")
 def issue_ems_medical_supply(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
