@@ -180,6 +180,23 @@ def register_v103_job_fleet(app, context):
             )
         return vehicle
 
+    def reconcile_expired_sessions(db, account, now: int):
+        """Return all this account's expired government assets on its current server."""
+        expired_runs = db.execute(
+            select(fleet_sessions.c.job_run_id)
+            .where(
+                fleet_sessions.c.account_id == int(account.id),
+                fleet_sessions.c.server_id == str(account.server_id),
+                fleet_sessions.c.status == "active",
+                fleet_sessions.c.expires_at <= int(now),
+            )
+            .distinct()
+        ).scalars().all()
+        returned = []
+        for job_run_id in expired_runs:
+            returned.extend(close_for_run(db, int(job_run_id), "expired", int(now)))
+        return sorted(set(returned))
+
     def close_for_run(db, job_run_id: int, final_status: str, now: int):
         if final_status not in {"completed", "cancelled", "expired"}:
             raise ValueError("Unsupported fleet close status")
@@ -375,5 +392,6 @@ def register_v103_job_fleet(app, context):
         "authorize_vehicle": authorize_vehicle,
         "require_active_vehicle_for_progress": require_active_vehicle_for_progress,
         "close_for_run": close_for_run,
+        "reconcile_expired_sessions": reconcile_expired_sessions,
         "is_job_fleet_vehicle_model": is_job_fleet_vehicle_model,
     }
