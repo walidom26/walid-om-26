@@ -6,7 +6,7 @@ os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'factions.db')
 os.environ['JWT_SECRET']='test-only-faction-secret-000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining
+from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining, FactionPayrollProgress
 
 client=TestClient(app)
 r=client.post('/auth/register',json={'email':'faction@test.invalid','password':'FactionPass!123','display_name':'FactionTest'})
@@ -64,9 +64,21 @@ with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=12
     db.commit()
 assert client.patch('/v27/factions/members/rank',headers=h,json={'account_id':target_account_id,'rank':2}).status_code==410
-assert client.post('/v42/factions/members/promote',headers=h,json={
-    'target_account_id':target_account_id,'reason':'Promotion after documented review'
-}).status_code==200
+# Promotion requires actual rank-stage XP and unique V103 task evidence.
+with SessionLocal() as db:
+    db.add(FactionPayrollProgress(account_id=target_account_id, faction_id="police", xp=6000, updated_at=1))
+    ledger = Account.metadata.tables["v41_faction_service_point_ledger"]
+    for offset, source in enumerate(("V103:دورية ميدانية", "V103:استجابة بلاغ", "V103:خدمة مجتمعية")):
+        db.execute(ledger.insert().values(
+            task_id=91000 + offset, account_id=target_account_id, faction_id="police",
+            points=20, source=source, created_at=1, rank_number=0
+        ))
+    db.commit()
+promotion = client.post('/v42/factions/members/promote',headers=h,json={
+    'target_account_id':target_account_id,'reason':'Promotion after verified rank-stage evidence'
+})
+assert promotion.status_code==200, promotion.text
+assert promotion.json()["rank_number"] == 1 and promotion.json()["unique_tasks"] == 3
 # Regression: a deputy cannot use the legacy endpoint to push rank 10 to 11.
 with SessionLocal() as db:
     db.get(FactionMembership,account.id).rank=13
