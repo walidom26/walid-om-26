@@ -277,18 +277,20 @@
     },
     {
       "id": "city_bus",
-      "label_ar": "حافلة مدينة",
+      "label_ar": "حافلة مدينة — عهدة مهمة فقط",
       "class": "bus",
-      "price": 90000,
+      "price": 0,
+      "access": "job_only",
       "seats": 28,
       "max_speed_mps": 28,
       "faction": null
     },
     {
       "id": "cargo_truck",
-      "label_ar": "شاحنة بضائع",
+      "label_ar": "شاحنة بضائع — عهدة مهمة فقط",
       "class": "truck",
-      "price": 110000,
+      "price": 0,
+      "access": "job_only",
       "seats": 3,
       "max_speed_mps": 32,
       "faction": null

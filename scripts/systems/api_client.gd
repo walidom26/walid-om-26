@@ -41,6 +41,7 @@ var connected_server_id := ""
 var active_job_run_id := 0
 var _last_progression_distance_km := -1
 var active_v22_job_run_id := 0
+var active_v22_job_id := ""
 var active_v22_job_stage := 0
 var active_v22_job_waypoint: Dictionary = {}
 var active_v27_faction_lease_token := ""
@@ -116,6 +117,7 @@ func configure_server(url: String) -> bool:
         global_access_token = ""
         active_job_run_id = 0
         active_v22_job_run_id = 0
+        active_v22_job_id = ""
         active_v22_job_stage = 0
         active_v27_faction_lease_token = ""
         active_gang_hq_session_token = ""
@@ -1130,11 +1132,13 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         active_job_run_id = 0
     if success and completed_operation == "v22_start_job":
         active_v22_job_run_id = int(payload.get("run_id", 0))
+        active_v22_job_id = str(payload.get("job_id", active_v22_job_id))
         active_v22_job_stage = 0
         active_v22_job_waypoint = payload.get("first_waypoint", {}) if payload.get("first_waypoint", {}) is Dictionary else {}
     if success and completed_operation == "v22_job_state":
         var saved_run_id: Variant = payload.get("active_run", null)
         active_v22_job_run_id = int(saved_run_id) if saved_run_id != null else 0
+        active_v22_job_id = str(payload.get("job_id", ""))
         active_v22_job_stage = int(payload.get("active_stages", 0))
         active_v22_job_waypoint = payload.get("next_waypoint", {}) if payload.get("next_waypoint", {}) is Dictionary else {}
     if success and completed_operation == "v22_job_progress":
@@ -1142,10 +1146,12 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
         active_v22_job_waypoint = payload.get("next_waypoint", {}) if payload.get("next_waypoint", {}) is Dictionary else {}
     if success and completed_operation == "v22_job_complete":
         active_v22_job_run_id = 0
+        active_v22_job_id = ""
         active_v22_job_stage = 0
         active_v22_job_waypoint = {}
     if success and completed_operation == "v22_job_abandon":
         active_v22_job_run_id = 0
+        active_v22_job_id = ""
         active_v22_job_stage = 0
         active_v22_job_waypoint = {}
     if success and completed_operation == "challenge_start":
@@ -1394,6 +1400,10 @@ func complete_v22_job(run_id: int) -> Error:
 func abandon_v22_job(run_id: int) -> Error:
     if run_id <= 0 or run_id != active_v22_job_run_id: return ERR_DOES_NOT_EXIST
     return _send("v22_job_abandon", "/v22/jobs/abandon/%d" % run_id, HTTPClient.METHOD_POST, {}, true)
+func dispatch_job_fleet_vehicle() -> Error:
+    if active_v22_job_run_id <= 0 or active_v22_job_id not in ["bus_driver", "trucker"]:
+        return ERR_UNAUTHORIZED
+    return _send("v103_job_fleet_dispatch", "/rp/job-fleet/dispatch", HTTPClient.METHOD_POST, {}, true)
 func fetch_v22_businesses() -> Error:
     return _send("v22_businesses", "/v22/businesses/me", HTTPClient.METHOD_GET, {}, true)
 func fetch_v22_invoices() -> Error:

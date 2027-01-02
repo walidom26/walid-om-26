@@ -1631,6 +1631,7 @@ def reply_ticket(ticket_id: int, data: TicketReplyIn, account: Account = Depends
 @app.get("/vehicles/mine")
 def my_vehicles(account: Account = Depends(current_account), db: Session = Depends(db_dep)):
     rows = db.scalars(select(OwnedVehicle).where(OwnedVehicle.owner_account_id == account.id)).all()
+    rows = [v for v in rows if not _v103_job_fleet["is_job_fleet_vehicle_model"](v)]
     result = [vehicle_payload(v) for v in rows]
     owned_ids = {int(v.id) for v in rows}
     now = int(time.time())
@@ -2549,8 +2550,8 @@ VEHICLE_CATALOG = {
     "spectral_gt_rs":{"name":"Spectral GT RS","price":780000,"category":"legendary","seats":2,"max_speed":88,"acceleration":20.0,"fuel_rate":1.85},
     "taxi_sedan":{"name":"City Taxi","price":22000,"category":"taxi","seats":5,"max_speed":40,"acceleration":8.5,"fuel_rate":0.75},
     "delivery_van":{"name":"Delivery Van","price":29000,"category":"delivery","seats":3,"max_speed":34,"acceleration":7.0,"fuel_rate":0.95},
-    "city_bus":{"name":"City Bus","price":90000,"category":"bus","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55},
-    "cargo_truck":{"name":"Cargo Truck","price":110000,"category":"truck","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75},
+    "city_bus":{"name":"City Bus","price":0,"category":"bus","access":"job_only","seats":28,"max_speed":28,"acceleration":5.5,"fuel_rate":1.55},
+    "cargo_truck":{"name":"Cargo Truck","price":0,"category":"truck","access":"job_only","seats":3,"max_speed":32,"acceleration":5.0,"fuel_rate":1.75},
     "police_sedan":{"name":"Police Patrol","price":0,"category":"police","faction":"police","seats":5,"max_speed":48,"acceleration":11.0,"fuel_rate":0.9},
     "police_suv":{"name":"Police SUV","price":0,"category":"police","faction":"police","seats":5,"max_speed":46,"acceleration":10.0,"fuel_rate":1.0},
     "swat_van":{"name":"SWAT Tactical Van","price":0,"category":"swat","faction":"police","seats":8,"max_speed":39,"acceleration":8.0,"fuel_rate":1.2},
@@ -2756,6 +2757,8 @@ def buy_vehicle(data: PurchaseIn, account: Account = Depends(current_account), d
     if data.item_id not in VEHICLE_CATALOG: raise HTTPException(404, "Vehicle not found")
     item = VEHICLE_CATALOG[data.item_id]
     name, price = item["name"], item["price"]
+    if item.get("access") == "job_only":
+        raise HTTPException(403, "هذه المركبة الحكومية تُسلّم بعهدة مهمة نقل فقط")
     if price <= 0: raise HTTPException(403, "Faction vehicle is not sold to civilians")
     profile = db.scalar(select(Profile).where(Profile.account_id == account.id).with_for_update())
     if profile.bank < price: raise HTTPException(400, "Insufficient bank balance")
@@ -4501,7 +4504,9 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
         if not row.stored:
             raise HTTPException(409,"Vehicle is already outside its garage")
     training_vehicle = _v100_civic["is_training_vehicle"](db, account.id, vehicle_id)
-    if not training_vehicle:
+    job_fleet_vehicle = _v103_job_fleet["authorize_vehicle"](db, row, account, now)
+    motorcycle_vehicle = str(VEHICLE_CATALOG.get(row.model_id, {}).get("category", "")).lower() == "motorcycle"
+    if not training_vehicle and not job_fleet_vehicle and not motorcycle_vehicle:
         _v100_civic["require_license"](db, account.id, "driving")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before driving")
@@ -4545,7 +4550,9 @@ def save_owned_vehicle_state(vehicle_id:int,data:VehicleStateIn,account:Account=
     now=int(time.time())
     if not row: raise HTTPException(404,"Owned vehicle not found")
     training_vehicle = _v100_civic["is_training_vehicle"](db, account.id, vehicle_id)
-    if not training_vehicle:
+    job_fleet_vehicle = _v103_job_fleet["authorize_vehicle"](db, row, account, now)
+    motorcycle_vehicle = str(VEHICLE_CATALOG.get(row.model_id, {}).get("category", "")).lower() == "motorcycle"
+    if not training_vehicle and not job_fleet_vehicle and not motorcycle_vehicle:
         _v100_civic["require_license"](db, account.id, "driving")
     vehicle_actor = authorize_vehicle_lease(db,row,account.id,data.lease_token,now,account.server_id)
     if not vehicle_actor:
@@ -6278,6 +6285,8 @@ def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_de
     # Retire legacy fishing jobs without leaving players locked in an active run.
     legacy_runs=db.scalars(select(JobRun).where(JobRun.account_id==account.id,JobRun.job_id=="fisher",JobRun.status=="active")).all()
     changed=bool(legacy_runs)
+    fleet_vehicles_returned = _v103_job_fleet["reconcile_expired_sessions"](db, account, int(time.time()))
+    changed = changed or bool(fleet_vehicles_returned)
     for legacy_run in legacy_runs:
         legacy_run.status="cancelled"
         legacy_run.completed_at=int(time.time())
@@ -6312,6 +6321,7 @@ def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_de
         "career_progress":total_completed % 10,
         "career_next_rank_at":10 - (total_completed % 10),
         "next_waypoint": _v22_waypoint_payload(run.job_id, active_stages) if run else None,
+        "fleet_vehicles_returned": fleet_vehicles_returned,
     }
 @app.post("/v22/jobs/accept")
 def v22_accept_job(data:V22JobStartIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -6352,6 +6362,8 @@ def v22_job_progress(data:V22JobProgressIn,account:Account=Depends(current_accou
     current_position = _v22_current_world_position(account.id)
     if current_position is None:
         raise HTTPException(409, detail={"message": "يجب الاتصال بالعالم وإرسال موقع حديث قبل اعتماد نقطة العمل", "reason": "fresh_world_pose_required"})
+    if run.job_id in ("bus_driver", "trucker"):
+        _v103_job_fleet["require_active_vehicle_for_progress"](db, account, run, current_position, int(time.time()))
     waypoint = route[idx]
     distance = math.hypot(current_position["x"] - float(waypoint["x"]), current_position["z"] - float(waypoint["z"]))
     if distance > JOB_STAGE_WAYPOINT_RADIUS_V22:
@@ -6398,7 +6410,8 @@ def v22_complete_job(run_id:int,account:Account=Depends(current_account),db:Sess
     _v22_money(db,p,"cash",reward,"job_salary",f"{run.job_id} run:{run.id}",account.id)
     p.xp+=max(5,reward//10); run.status="completed"; run.completed_at=int(time.time()); run.reward=reward
     db.add(WalletTransaction(account_id=account.id,amount=reward,kind="job_reward",reason=f"v22:{run.job_id}:{run.id}"))
-    db.commit(); return {"success":True,"reward":reward,"cash":p.cash,"xp":p.xp,"rank":rank+1}
+    fleet_vehicles_returned = _v103_job_fleet["close_for_run"](db, run.id, "completed", int(time.time()))
+    db.commit(); return {"success":True,"reward":reward,"cash":p.cash,"xp":p.xp,"rank":rank+1,"fleet_vehicles_returned":fleet_vehicles_returned}
 @app.post("/v22/jobs/abandon/{run_id}")
 def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Session=Depends(serialized_write_db_dep)):
     run=db.scalar(select(JobRun).where(JobRun.id==run_id).with_for_update())
@@ -6408,8 +6421,9 @@ def v22_abandon_job(run_id:int,account:Account=Depends(current_account),db:Sessi
         raise HTTPException(409,"Only an active shift can be abandoned")
     run.status="cancelled"
     run.completed_at=int(time.time())
+    fleet_vehicles_returned = _v103_job_fleet["close_for_run"](db, run.id, "cancelled", int(time.time()))
     db.commit()
-    return {"success":True,"run_id":run.id,"status":"cancelled","message":"تم إلغاء الوردية دون مكافأة"}
+    return {"success":True,"run_id":run.id,"status":"cancelled","message":"تم إلغاء الوردية دون مكافأة","fleet_vehicles_returned":fleet_vehicles_returned}
 
 @app.post("/v22/properties/{property_id}/rent")
 def v22_offer_rent(property_id:int,data:V22RentIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
@@ -7223,4 +7237,20 @@ register_v96_live_events(
     WalletTransaction, FactionMembership, live_world, serialized_write_db_dep,
     _v100_civic["award_xp"],
 )
+
+# V103: mission-only bus/truck custody bound to the existing V22 shift system.
+from app.v103_job_fleet import register_v103_job_fleet
+_v103_job_fleet = register_v103_job_fleet(app, {
+    "Base": Base,
+    "engine": engine,
+    "Account": Account,
+    "Profile": Profile,
+    "JobRun": JobRun,
+    "OwnedVehicle": OwnedVehicle,
+    "PlayerState": PlayerState,
+    "current_account": current_account,
+    "serialized_write_db_dep": serialized_write_db_dep,
+    "current_world_position": _v22_current_world_position,
+    "vehicle_catalog": VEHICLE_CATALOG,
+})
 

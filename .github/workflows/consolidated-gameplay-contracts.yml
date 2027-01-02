@@ -5,6 +5,12 @@ on:
   pull_request:
     paths:
       - "backend/app/main.py"
+      - "backend/app/v103_job_fleet.py"
+      - "backend/tests/v103_job_fleet_test.py"
+      - "backend/tests/test_v100_civic_progression.py"
+      - "data/vehicles_catalog.json"
+      - "scripts/systems/api_client.gd"
+      - "scripts/main.gd"
       - "backend/app/v84_gang_facilities.py"
       - "backend/app/v85_gang_hq_sessions.py"
       - "backend/app/v73_gang_headquarters.py"
@@ -39,6 +45,7 @@ jobs:
       - name: Run backend purchase, facilities and transaction contracts
         working-directory: backend
         run: |
-          python -m pytest -q tests/test_v84_gang_facilities.py tests/test_v85_gang_hq_sessions.py tests/test_v92_shop_purchases.py tests/test_v89_needs_decay.py tests/test_v96_gameplay_transactions.py tests/test_v98_wardrobe_security.py
+          python -m pytest -q tests/test_v84_gang_facilities.py tests/test_v85_gang_hq_sessions.py tests/test_v92_shop_purchases.py tests/test_v89_needs_decay.py tests/test_v96_gameplay_transactions.py tests/test_v98_wardrobe_security.py tests/test_v100_civic_progression.py
+          python tests/v103_job_fleet_test.py
       - name: Run inventory dashboard wiring contract
         run: python -m pytest -q tests/test_inventory_dashboard.py
