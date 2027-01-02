@@ -506,27 +506,71 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
         if success:
             var items: Array = payload.get("incidents",[])
             for item in items:
-                if typeof(item) != TYPE_DICTIONARY: continue
-                var position: Dictionary = item.get("position",{})
-                if int(item.get("id",0)) <= 0 or position.is_empty():
+                if typeof(item) != TYPE_DICTIONARY:
                     continue
+                var incident_id := int(item.get("id",0))
+                var position: Dictionary = item.get("position",{})
+                if incident_id <= 0 or position.is_empty():
+                    continue
+                var server_call: Dictionary = {
+                    "id": incident_id,
+                    "type": "إصابة طارئة",
+                    "caller": str(item.get("caller_id","مواطن")),
+                    "details": str(item.get("description","بلاغ طبي")),
+                    "position": [float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0))],
+                    "status": str(item.get("status","open")),
+                    "unit": str(item.get("assigned_to","")),
+                    "assigned_to": int(item.get("assigned_to",0)),
+                    "created": str(item.get("created_at","")),
+                    "online": true,
+                    "online_kind": "rp"
+                }
                 var found := false
                 for existing in calls:
-                    if int(existing.get("id",-1)) == int(item.get("id",-2)):
-                        existing["status"] = str(item.get("status","open"))
-                        existing["unit"] = str(item.get("assigned_to",""))
+                    if int(existing.get("id",-1)) == incident_id:
+                        existing.merge(server_call,true)
                         found = true
                         break
                 if not found:
-                    calls.push_front({"id":int(item.get("id",0)),"type":"إصابة طارئة","caller":str(item.get("caller_id","مواطن")),"details":str(item.get("description","بلاغ طبي")),"position":[float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0))],"status":str(item.get("status","open")),"unit":str(item.get("assigned_to","")),"online":true,"online_kind":"rp"})
-            if active_call.is_empty() or str(active_call.get("status")) in ["closed","resolved"]:
-                for call in calls:
-                    if str(call.get("status")) == "open": active_call = call; break
-            if not active_call.is_empty() and str(active_call.get("status")) == "open":
-                var p: Array = active_call.get("position",[0,0,0])
-                mission_patient = Vector3(float(p[0]),float(p[1]),float(p[2]))
+                    calls.push_front(server_call)
+
+            # Restore an incident already assigned to this EMS character after reconnect.
+            var my_active_call: Dictionary = {}
+            for call in calls:
+                var call_status := str(call.get("status",""))
+                if int(call.get("assigned_to",0)) == ApiClient.current_account_id and call_status in ["accepted","enroute","on_scene","transporting"]:
+                    my_active_call = call
+                    break
+            if not my_active_call.is_empty():
+                active_call = my_active_call
+                online_dispatch_id = int(active_call.get("id",0))
+                var my_position: Array = active_call.get("position",[0,0,0])
+                mission_patient = Vector3(float(my_position[0]),float(my_position[1]),float(my_position[2]))
+                ambulance_out = true
+                match str(active_call.get("status","")):
+                    "accepted":
+                        # Claim succeeded but the enroute transition may not have completed yet.
+                        mission_stage = ""
+                    "enroute":
+                        mission_stage = "enroute"
+                    "on_scene":
+                        mission_stage = "scene"
+                    "transporting":
+                        mission_stage = "transport"
                 _set_call_marker(mission_patient)
-            _save_data(); _refresh()
+            elif active_call.is_empty() or str(active_call.get("status","")) in ["closed","resolved","cancelled"]:
+                active_call = {}
+                ambulance_out = false
+                mission_stage = ""
+                for call in calls:
+                    if str(call.get("status","")) == "open" and int(call.get("assigned_to",0)) == 0:
+                        active_call = call
+                        var open_position: Array = active_call.get("position",[0,0,0])
+                        mission_patient = Vector3(float(open_position[0]),float(open_position[1]),float(open_position[2]))
+                        _set_call_marker(mission_patient)
+                        break
+            _save_data()
+            _refresh()
     elif operation == "rp_emergency_claim":
         incident_claim_pending = false
         if success:

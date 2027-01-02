@@ -189,3 +189,16 @@ def test_hospital_respawn_updates_the_live_world_pose_and_broadcasts_to_nearby_p
     assert 'live_world.last_pose[account.id] = (pose["x"], pose["y"], pose["z"], now_mono, seq)' in source
     assert "await live_world.broadcast_pose(room, account.id" in source
     assert '"type": "player_position"' in source
+
+
+
+def test_ems_reconnect_restores_only_the_call_assigned_to_the_current_character():
+    ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
+    listing = ems.split('elif operation == "rp_emergency_list":', 1)[1].split('elif operation == "rp_emergency_claim":', 1)[0]
+    assert 'int(call.get("assigned_to",0)) == ApiClient.current_account_id' in listing
+    assert 'call_status in ["accepted","enroute","on_scene","transporting"]' in listing
+    assert 'mission_stage = "enroute"' in listing
+    assert 'mission_stage = "scene"' in listing
+    assert 'mission_stage = "transport"' in listing
+    assert 'int(call.get("assigned_to",0)) == 0' in listing
+    assert 'existing.merge(server_call,true)' in listing
