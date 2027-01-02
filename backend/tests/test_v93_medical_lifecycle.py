@@ -164,3 +164,17 @@ def test_ems_claim_and_field_care_wait_for_server_confirmation():
     assert "GameCore.use_inventory_item" not in kit
     assert "ApiClient.update_rp_emergency_incident" in transport
     assert 'mission_stage = "transport"' not in transport
+
+
+
+def test_hospital_treatment_button_updates_real_player_health_through_backend():
+    ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
+    treatment = ems.split("func _treat_hospital() -> void:", 1)[1].split("func _set_call_marker", 1)[0]
+    callback = ems.split('elif operation == "hospital_treatment":', 1)[1].split('elif operation == "rp_emergency_create":', 1)[0]
+    assert "ApiClient.request_hospital_treatment()" in treatment
+    assert "patient_hp = 100" not in treatment
+    assert "patient_condition = \"متعافٍ\"" not in treatment
+    assert "ApiClient.fetch_medical_status()" in callback
+    assert 'payload.get("health",100)' in callback
+    assert 'payload.get("cost",0)' in callback
+    assert 'payload.get("cash",0)' in callback

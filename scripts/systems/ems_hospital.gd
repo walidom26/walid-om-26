@@ -90,7 +90,7 @@ func _build_ui() -> void:
     _button(box, "تحميل المصاب ونقله للمستشفى", _load_patient)
     _button(box, "إنهاء المهمة وتسليم الحالة", _complete_mission)
     _button(box, "فحص سريري بالمستشفى", _examine)
-    _button(box, "علاج / عملية جراحية", _treat_hospital)
+    _button(box, "علاج الشخصية داخل المستشفى", _treat_hospital)
     _button(box, "قائمة أعضاء الإسعاف والرتب والصلاحيات", _open_server_roster)
     _button(box, "تحديث سجل الخدمة والتقدم", _show_records)
     var server_leave_reason := LineEdit.new()
@@ -366,11 +366,17 @@ func _examine() -> void:
     _notice("غرفة الفحص: تم تسجيل العلامات الحيوية وخطة العلاج.")
 
 func _treat_hospital() -> void:
-    if not _at_hospital(): _notice("غرفة العمليات والعلاج داخل المستشفى فقط."); return
-    if current_rank not in ["طبيب","طبيب مختص","رئيس قسم","مدير طبي"]: _notice("هذه الخدمة تتطلب طبيباً مرخصاً أو أعلى."); return
-    patient_hp = 100; patient_condition = "متعافٍ"
-    _record("علاج بالمستشفى / تدخل جراحي — الحالة مستقرة")
-    _notice("اكتمل العلاج. استقرت الحالة وغادر المريض بعد المراقبة.")
+    if not _at_hospital():
+        _notice("العلاج الطبي متاح من داخل المستشفى أو عند مدخله فقط.")
+        return
+    if ApiClient.access_token.is_empty():
+        _notice("العلاج الطبي يحتاج إلى حساب متصل حتى تُحدّث الصحة والمحفظة خادمياً.")
+        return
+    var treatment_error: Error = ApiClient.request_hospital_treatment()
+    if treatment_error != OK:
+        _notice("تعذر إرسال طلب العلاج: %s" % error_string(treatment_error))
+        return
+    _notice("أُرسل طلب العلاج إلى المستشفى. سيُحدّث الخادم الصحة والرصيد بعد التحقق من الموقع والتكلفة.")
 
 
 func _set_call_marker(world_position: Vector3) -> void:
@@ -451,6 +457,15 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
     elif operation == "faction_apply":
         if success: _notice("تم تسجيل طلب الالتحاق رقم %s وبانتظار مراجعة الإدارة." % payload.get("application_id",""))
         else: _notice("تعذر تقديم طلب الالتحاق: %s" % payload.get("detail",""))
+    elif operation == "hospital_treatment":
+        if success:
+            var cost := int(payload.get("cost",0))
+            var health := int(payload.get("health",100))
+            var cash := int(payload.get("cash",0))
+            ApiClient.fetch_medical_status()
+            _notice("أكد الخادم العلاج الطبي. الصحة: %d%% | التكلفة: $%d | الرصيد: $%d." % [health,cost,cash])
+        else:
+            _notice("رفض الخادم العلاج الطبي: %s" % payload.get("detail","تحقق من موقع المستشفى ورصيدك."))
     elif operation == "rp_emergency_create":
         incident_create_pending = false
         if success:
