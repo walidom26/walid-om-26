@@ -247,4 +247,4 @@ def test_ems_hospital_handoff_teleport_is_applied_to_the_local_character():
     assert "ApiClient.player_teleported.connect(_on_player_teleported)" in main
     assert "func _on_player_teleported(position: Vector3, reason: String = \"\") -> void:" in main
     assert "player.global_position = position" in main
-    assert "CharacterBody3D).velocity = Vector3.ZERO" in main
+    assert "body.velocity = Vector3.ZERO" in main
