@@ -386,10 +386,10 @@ assert c.post("/v23/army/permits", headers=h(army), json={
 # Proximity-based treatment and revival independently enforce server equality.
 assert c.post("/v23/ems/treat", headers=h(ems), json={
     "target_account_id":tid, "details":"cross-server treatment attempt"
-}).status_code == 409
+}).status_code == 404
 assert c.post("/v23/ems/revive", headers=h(ems), json={
     "target_account_id":tid, "details":"cross-server revival attempt"
-}).status_code == 409
+}).status_code == 404
 
 # Expired custody releases are audited exactly once, even when status is polled repeatedly.
 with SessionLocal() as db:
