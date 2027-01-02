@@ -2279,7 +2279,7 @@ func fire_weapon_range_training_shot() -> Dictionary:
 	var local_player := get_tree().get_first_node_in_group("local_player")
 	if not is_instance_valid(local_player) or not bool(local_player.get_meta("weapon_range_training_active", false)):
 		return {"ok": false, "reason": "ابدأ جلسة مركز تدريب الرماية أولاً."}
-	if local_player.global_position.distance_to(Vector3(920.0, 0.0, -1370.0)) > 105.0:
+	if local_player.global_position.distance_to(Vector3(920.0, 0.0, -1370.0)) > 38.0:
 		return {"ok": false, "reason": "ابق داخل حدود ميدان التدريب."}
 	var now_ms := Time.get_ticks_msec()
 	if now_ms - _weapon_range_last_shot_ms < 900:
