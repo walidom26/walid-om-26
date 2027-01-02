@@ -3084,6 +3084,7 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 var career_text := "وظيفتك الحالية: %s | ورديات اليوم: %d/%d | المتبقي: %d | دخل اليوم: %d WC$ | رتبة المهنة: %d" % [selected_job, int(payload.get("daily_completed", 0)), int(payload.get("daily_limit", 8)), int(payload.get("daily_remaining", 8)), int(payload.get("daily_earnings", 0)), int(payload.get("career_rank", 1))]
                 if is_instance_valid(online_job_status_label): online_job_status_label.text = career_text
                 _online_feedback("تم تحديث مسارك المهني: " + career_text)
+            _ensure_job_fleet_dispatch_button()
         "v22_accept_job":
             _online_feedback("تم تسجيل الوظيفة الجديدة على الخادم.")
             ApiClient.fetch_v22_job_state()
@@ -3612,11 +3613,16 @@ func _on_v22_job_selected(job_id: String) -> void:
 func _ensure_job_fleet_dispatch_button() -> void:
     if not is_instance_valid(online_jobs_container):
         return
-    if ApiClient.active_v22_job_run_id <= 0 or ApiClient.active_v22_job_id not in ["bus_driver", "trucker"]:
-        return
+    var is_transport_shift := ApiClient.active_v22_job_run_id > 0 and ApiClient.active_v22_job_id in ["bus_driver", "trucker"]
     for child in online_jobs_container.get_children():
         if child is Button and child.name == "JobFleetDispatchButton":
+            if not is_transport_shift:
+                child.queue_free()
+                return
+            child.text = "استلام الحافلة من المحطة" if ApiClient.active_v22_job_id == "bus_driver" else "استلام شاحنة البضائع من الميناء"
             return
+    if not is_transport_shift:
+        return
     var dispatch_button := Button.new()
     dispatch_button.name = "JobFleetDispatchButton"
     dispatch_button.text = "استلام الحافلة من المحطة" if ApiClient.active_v22_job_id == "bus_driver" else "استلام شاحنة البضائع من الميناء"
