@@ -803,6 +803,12 @@ def current_user_account(authorization: Optional[str] = Header(default=None), db
         if int(payload["exp"]) < int(time.time()) or payload.get("kind") != "user": raise ValueError()
         user = db.get(UserAccount, int(payload["sub"]))
         if not user: raise ValueError()
+        # Release the read transaction before the endpoint opens its serialized
+        # SQLite writer transaction. Keeping this dependency's SELECT alive while
+        # create_character commits can otherwise hold the reader lock and stall
+        # the first-character flow on SQLite-backed runtime/test deployments.
+        db.expunge(user)
+        db.rollback()
         return user
     except HTTPException:
         raise
