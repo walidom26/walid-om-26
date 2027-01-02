@@ -3807,6 +3807,12 @@ def settle_expired_auctions(actor:Account=Depends(admin_account),db:Session=Depe
                 continue
             if row.item_type=="vehicle":
                 obj=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==int(row.item_ref)).with_for_update())
+                if obj and is_mission_only_vehicle(obj.model_id):
+                    buyer.bank += row.highest_bid
+                    db.add(WalletTransaction(account_id=row.highest_bidder_id,amount=row.highest_bid,kind="auction_refund",reason=f"Mission-only vehicle auction #{row.id}"))
+                    row.status="cancelled"
+                    settled.append({"listing_id":row.id,"status":row.status})
+                    continue
                 valid=obj and obj.owner_account_id==row.seller_id and not obj.stored and not obj.lease_token and obj.lease_until<=now
                 if valid:
                     obj.owner_account_id=row.highest_bidder_id
@@ -4477,6 +4483,8 @@ def service_vehicle(vehicle_id:int,data:VehicleServiceIn,account:Account=Depends
     # Serialize service requests and lock both owned vehicle and wallet before calculating charges.
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if is_mission_only_vehicle(row.model_id):
+        raise HTTPException(403, "مركبات الوظائف لا تخضع لخدمات المرآب الشخصية.")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before service")
     if row.stored: raise HTTPException(400,"Take the vehicle out of the garage first")
@@ -4657,6 +4665,8 @@ def store_owned_vehicle(vehicle_id:int,data:LeaseTokenIn,account:Account=Depends
 def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row: raise HTTPException(404,"Owned vehicle not found")
+    if is_mission_only_vehicle(row.model_id):
+        raise HTTPException(403, "مركبة المهمة لا تُقفل أو تُفتح من المرآب الشخصي.")
     if int(row.owner_account_id) != int(account.id):
         if not data.lease_token or not authorize_vehicle_lease(db,row,account.id,data.lease_token,int(time.time()),account.server_id):
             raise HTTPException(403,"Only the legal owner or current delegated driver can change the vehicle lock")
@@ -4666,6 +4676,8 @@ def set_owned_vehicle_lock(vehicle_id:int,data:VehicleLockIn,account:Account=Dep
 def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if is_mission_only_vehicle(row.model_id):
+        raise HTTPException(403, "مركبات الوظائف لا تقبل التعديلات الشخصية.")
     if not row.stored: raise HTTPException(409,"Store the vehicle before customization")
     if not any([data.color,data.wheel_style,data.plate,data.extras is not None]): raise HTTPException(400,"No customization selected")
     extras_allowed={"spoiler","roof_rack","bullbar","lightbar","siren","taxi_sign","tow_hook"}
@@ -4688,6 +4700,8 @@ def customize_owned_vehicle(vehicle_id:int,data:VehicleCustomizeIn,account:Accou
 def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if is_mission_only_vehicle(row.model_id):
+        raise HTTPException(403, "ترقيات الأداء متاحة للمركبات المملوكة فقط.")
     if not row.stored: raise HTTPException(409,"Store the vehicle before upgrading")
     fields={"engine":"engine_level","brakes":"brakes_level","suspension":"suspension_level","performance":"performance_level"}
     field=fields[data.upgrade]; level=int(getattr(row,field))
@@ -4703,6 +4717,8 @@ def upgrade_owned_vehicle(vehicle_id:int,data:VehicleUpgradeIn,account:Account=D
 def vehicle_insurance(vehicle_id:int,data:VehicleInsuranceIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
     row=db.scalar(select(OwnedVehicle).where(OwnedVehicle.id==vehicle_id).with_for_update())
     if not row or row.owner_account_id!=account.id: raise HTTPException(404,"Owned vehicle not found")
+    if is_mission_only_vehicle(row.model_id):
+        raise HTTPException(403, "مركبات الوظائف لا تخضع لخدمات المرآب الشخصية.")
     active_auction=db.scalar(select(AuctionListing).where(AuctionListing.item_type=="vehicle",AuctionListing.item_ref==str(row.id),AuctionListing.status=="open"))
     if active_auction: raise HTTPException(409,"Cancel or settle the active vehicle auction before insurance service")
     profile=db.scalar(select(Profile).where(Profile.account_id==account.id).with_for_update()); now=int(time.time())
@@ -5672,6 +5688,8 @@ def release_impounded_vehicle(impound_id: int, account: Account = Depends(curren
     vehicle = db.scalar(select(OwnedVehicle).where(OwnedVehicle.id == row.vehicle_id).with_for_update())
     if not vehicle or vehicle.owner_account_id != account.id:
         raise HTTPException(404, "Impounded vehicle not found")
+    if is_mission_only_vehicle(vehicle.model_id):
+        raise HTTPException(403, "لا تُفرج مركبات المهام من حجز المركبات الشخصية.")
     profile.cash -= row.fee
     row.released = True
     # A released impound returns to the garage; it never restores a stale driving lease.
