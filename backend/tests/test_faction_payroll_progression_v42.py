@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import tempfile
 import time
+import itertools
 from pathlib import Path
 
 _test_db = tempfile.TemporaryDirectory(prefix="wise-faction-payroll-")
@@ -23,6 +24,7 @@ from app.main import (
 )
 
 client = TestClient(app)
+_registration_ip = itertools.count(1)
 HEADERS = lambda token: {"Authorization": "Bearer " + token}
 
 PAYROLL = {
@@ -35,7 +37,10 @@ RANK_XP = [85, 100, 120, 145, 175, 210, 250, 295, 345, 400, 460, 525, 595, 670]
 
 
 def register_member(faction_id: str, rank_index: int, on_duty: bool = True):
-    response = client.post("/auth/register", json={
+    registration_number = next(_registration_ip)
+    registration_ip = f"198.51.{(registration_number // 250) % 250}.{registration_number % 250 + 1}"
+    registration_client = TestClient(app, client=(registration_ip, 12345))
+    response = registration_client.post("/auth/register", json={
         "email": f"{faction_id}-{rank_index}-{time.time_ns()}@payroll.test",
         "password": "PayrollTest!123",
         "display_name": f"Pay{faction_id[:3]}{rank_index}",
