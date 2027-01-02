@@ -217,3 +217,34 @@ def test_emergency_proximity_uses_current_authenticated_world_pose_before_durabl
     assert "if live_position is not None:" in resolver
     assert "live_position = _rp_live_world_position(account.id)" in hospital
     assert "if live_position is None and not durable_position:" in hospital
+
+
+
+def test_ems_handoff_requires_field_care_before_transport_and_completes_patient_recovery():
+    source = source_for("rp_update_emergency_status")
+    transport = source.split('elif data.status == "transporting":', 1)[1].split('elif data.status == "resolved":', 1)[0]
+    handoff = source.split('elif data.status == "resolved":', 1)[1].split('row.status = data.status', 1)[0]
+    assert "care_exists = db.scalar(select(RpMedicalCareLog.id)" in transport
+    assert "if not care_exists:" in transport
+    assert "timer.death_at = max(int(timer.death_at), now + 180)" in transport
+    assert "care_exists = db.scalar(select(RpMedicalCareLog.id)" in handoff
+    assert 'patient.health = max(75, min(100, health_before_handoff))' in handoff
+    assert "patient.is_down = False" in handoff
+    assert 'timer.state = "hospitalized"' in handoff
+    assert 'treatment="hospital_handoff"' in handoff
+    assert 'patient_state.x = hospital_position["x"]' in handoff
+    assert 'patient_profile.last_x = hospital_position["x"]' in handoff
+    assert "session = live_world.by_account.get(patient_to_handoff)" in source
+    assert '"type": "player_teleported"' in source
+    assert "await live_world.broadcast_pose(room, patient_to_handoff" in source
+
+
+def test_ems_hospital_handoff_teleport_is_applied_to_the_local_character():
+    api = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
+    main = (ROOT / "scripts" / "main.gd").read_text(encoding="utf-8")
+    assert "signal player_teleported(position: Vector3, reason: String)" in api
+    assert 'elif kind == "player_teleported":' in api
+    assert "ApiClient.player_teleported.connect(_on_player_teleported)" in main
+    assert "func _on_player_teleported(position: Vector3, reason: String = \"\") -> void:" in main
+    assert "player.global_position = position" in main
+    assert "CharacterBody3D).velocity = Vector3.ZERO" in main
