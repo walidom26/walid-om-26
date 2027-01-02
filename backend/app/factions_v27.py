@@ -296,6 +296,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
         FactionVehicleLease.active==True,
       ).with_for_update()).all()
       returned_vehicle_models=[]
+      fleet_returns=metadata.tables.get("v57_fleet_returns")
       for lease in active_vehicle_leases:
         lease.active=False
         returned_vehicle_models.append(lease.model_id)
@@ -304,6 +305,21 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           checkouts.c.model_id==lease.model_id,
           checkouts.c.returned_at.is_(None),
         ).values(returned_at=now))
+        # A duty-end is an authoritative vehicle return too. Persist it in the
+        # V57 return ledger so fleet history and inspection/audit screens agree.
+        if fleet_returns is not None:
+          prior_return=db.execute(select(fleet_returns.c.id).where(
+            fleet_returns.c.lease_id==lease.id
+          )).first()
+          if not prior_return:
+            # V57 inspection is the checkout baseline, not a return inspection.
+            # Never present old checkout condition/fuel as a fresh return reading.
+            db.execute(insert(fleet_returns).values(
+              lease_id=lease.id, account_id=account.id, faction_id=lease.faction_id,
+              model_id=lease.model_id, fuel_percent=100, condition="good",
+              damage_note="automatic_return_at_duty_end; no return inspection submitted",
+              returned_at=now,
+            ))
       member.on_duty=False
       db.add(V23FactionRecord(faction_id=member.faction_id,actor_account_id=account.id,target_account_id=None,action_key="duty.end",details=f"أنهى الدوام؛ المدة={active.duration_seconds if active else 0};equipment_returned={returned_equipment};vehicles_returned={','.join(returned_vehicle_models)}",status="completed"))
       db.commit()
