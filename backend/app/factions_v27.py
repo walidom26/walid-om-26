@@ -2,7 +2,7 @@
 from __future__ import annotations
 import time, secrets
 from datetime import datetime, timezone
-from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, insert, update, and_, or_, text, func
+from sqlalchemy import Table, Column, Integer, String, ForeignKey, select, insert, update, and_, or_, text, func, inspect
 from pydantic import BaseModel, Field
 from fastapi import Depends, HTTPException
 from app.faction_service_points_v41 import install_service_point_tables, award_task_points
@@ -101,6 +101,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       Column("status",String(16),nullable=False,default="open",index=True),
       Column("assigned_account_id",Integer,ForeignKey("accounts.id"),nullable=True,index=True),
       Column("created_at",Integer,nullable=False), Column("claimed_at",Integer,nullable=True),
+      Column("claimed_action_log_id",Integer,nullable=False,default=0),
       Column("completed_at",Integer,nullable=True), Column("created_by",Integer,ForeignKey("accounts.id"),nullable=True), extend_existing=True)
     checkouts=Table("v27_faction_vehicle_checkouts",metadata,
       Column("id",Integer,primary_key=True), Column("account_id",Integer,ForeignKey("accounts.id"),nullable=False),
@@ -108,6 +109,23 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       Column("unit_id",String(40),nullable=False), Column("checked_out_at",Integer,nullable=False),
       Column("returned_at",Integer,nullable=True), extend_existing=True)
     metadata.create_all(engine,tables=[checkouts,faction_tasks])
+    # Existing V27 task tables predate the action-log cursor. Add it in-place
+    # so evidence verification uses a monotonic database ID rather than clocks.
+    task_columns = {column["name"] for column in inspect(engine).get_columns("v27_faction_tasks")}
+    if "claimed_action_log_id" not in task_columns:
+      with engine.begin() as connection:
+        connection.execute(text(
+          "ALTER TABLE v27_faction_tasks ADD COLUMN claimed_action_log_id INTEGER NOT NULL DEFAULT 0"
+        ))
+        connection.execute(text("""
+          UPDATE v27_faction_tasks
+          SET claimed_action_log_id = COALESCE((
+            SELECT MAX(log.id) FROM faction_action_logs AS log
+            WHERE log.account_id = v27_faction_tasks.assigned_account_id
+              AND log.faction_id = v27_faction_tasks.faction_id
+          ), 0)
+          WHERE status IN ('claimed','pending_review')
+        """))
     service_point_balances, service_point_ledger = install_service_point_tables(metadata, engine)
     class CheckoutRequest(BaseModel): model_id:str=Field(min_length=3,max_length=48)
     class LeaseReturnRequest(BaseModel): lease_token:str=Field(min_length=32,max_length=64)
@@ -209,19 +227,17 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       ("ems","تجهيز طبي"): ("medical_supply_issue",False),
     }
 
-    def task_evidence(db, account_id, faction_id, title, claimed_at):
+    def task_evidence(db, account_id, faction_id, title, claimed_action_log_id):
       rule=TASK_EVIDENCE_RULES.get((faction_id,title))
       if not rule:
         return {"required":False,"verified":True,"label":"لا يتطلب هذا النوع حدثاً إضافياً"}
       action_keys,label=rule
-      claimed_value=int(claimed_at or 0)
-      claimed_seconds=claimed_value/1000.0 if claimed_value>10_000_000_000 else float(claimed_value)
-      claimed_time=datetime.fromtimestamp(claimed_seconds,timezone.utc)
+      cursor=max(0,int(claimed_action_log_id or 0))
       evidence=db.scalar(select(FactionActionLog.id).where(
         FactionActionLog.account_id==account_id,
         FactionActionLog.faction_id==faction_id,
         FactionActionLog.action_key.in_(action_keys),
-        FactionActionLog.created_at>=claimed_time,
+        FactionActionLog.id>cursor,
       ).order_by(FactionActionLog.id.desc()).limit(1))
       return {"required":True,"verified":evidence is not None,"label":label,"record_id":int(evidence) if evidence else None}
 
@@ -482,7 +498,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
           if review_record:
             review_submitted_by=review_record.actor_account_id
             review_report=review_record.details.split(";report=",1)[1] if ";report=" in review_record.details else ""
-        evidence=task_evidence(db,account.id,actor["faction_id"],r["title"],r["claimed_at"]) if r["status"] in ("claimed","pending_review") and assigned else TASK_EVIDENCE_RULES.get((actor["faction_id"],r["title"]))
+        evidence=task_evidence(db,account.id,actor["faction_id"],r["title"],r["claimed_action_log_id"]) if r["status"] in ("claimed","pending_review") and assigned else TASK_EVIDENCE_RULES.get((actor["faction_id"],r["title"]))
         evidence_label=evidence["label"] if isinstance(evidence,dict) else evidence[1] if evidence else "لا يتطلب حدثاً إضافياً"
         tasks.append({**dict(r),"review_available":bool(r["status"]=="pending_review" and actor["rank"]>=review_rank and actor["on_duty"]),
           "evidence_required":bool(evidence["required"] if isinstance(evidence,dict) else evidence is not None),
@@ -516,7 +532,14 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       active_task=db.execute(select(faction_tasks.c.id).where(faction_tasks.c.faction_id==actor["faction_id"],faction_tasks.c.status.in_(["claimed","pending_review"]),faction_tasks.c.assigned_account_id==account.id).limit(1)).first()
       if active_task: raise HTTPException(409,"أكمل مهمتك الحالية أولاً قبل استلام مهمة أخرى")
       if actor["rank"]<row["min_rank"] or not unit_ok: raise HTTPException(403,"رتبتك أو وحدتك لا تسمح بهذه المهمة")
-      result=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="open").values(status="claimed",assigned_account_id=account.id,claimed_at=int(time.time()*1000)))
+      action_cursor=db.scalar(select(func.max(FactionActionLog.id)).where(
+        FactionActionLog.account_id==account.id,
+        FactionActionLog.faction_id==actor["faction_id"],
+      )) or 0
+      result=db.execute(update(faction_tasks).where(faction_tasks.c.id==data.task_id,faction_tasks.c.status=="open").values(
+        status="claimed",assigned_account_id=account.id,claimed_at=int(time.time()*1000),
+        claimed_action_log_id=int(action_cursor),
+      ))
       if result.rowcount!=1: raise HTTPException(409,"المهمة استلمها لاعب آخر أو لم تعد متاحة")
       db.add(V23FactionRecord(faction_id=actor["faction_id"],actor_account_id=account.id,target_account_id=None,action_key="task.claim",details=f"task={data.task_id}",status="active"))
       db.commit(); return {"success":True,"task_id":data.task_id,"status":"claimed"}
@@ -531,7 +554,7 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
       sequence=task_sequence_state(db,account.id,actor["faction_id"],actor["rank"])
       if sequence["sequence_length"]>0 and row["title"]!=sequence["required_next"]:
         raise HTTPException(409,detail={"code":"faction_task_out_of_order","message":"ترتيب المهام تغيّر؛ أنجز المهمة المطلوبة أولاً","required_next":sequence["required_next"]})
-      evidence=task_evidence(db,account.id,actor["faction_id"],row["title"],row["claimed_at"])
+      evidence=task_evidence(db,account.id,actor["faction_id"],row["title"],row["claimed_action_log_id"])
       if evidence["required"] and not evidence["verified"]:
         raise HTTPException(409,detail={"code":"faction_task_evidence_missing","message":"لا يمكن إرسال المهمة دون تنفيذ حدثها الفعلي داخل نظام الفصيل","required_action":evidence["label"]})
       now=int(time.time())

@@ -33,6 +33,7 @@ assert second.status_code==409,second.text
 claimed_board=client.get('/v27/factions/tasks',headers=h)
 claimed_patrol=next(t for t in claimed_board.json()['tasks'] if t['id']==patrol['id'])
 assert claimed_patrol['evidence_required'] is True and claimed_patrol['evidence_verified'] is False
+assert claimed_patrol.get('claimed_action_log_id', 0) >= 1
 missing_evidence=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patrol['id'],'report':'تقرير بلا أي حدث موثق.'})
 assert missing_evidence.status_code==409 and missing_evidence.json()['detail']['code']=='faction_task_evidence_missing',missing_evidence.text
 patrol_action=client.post('/v23/police/actions',headers=h,json={'action':'report','details':'تقرير دورية ميدانية موثق بعد استلام المهمة.'})
@@ -113,6 +114,15 @@ traffic_action=client.post('/v23/police/actions',headers=h,json={
     'action':'traffic_control','target_account_id':target_id,
     'details':'إيقاف مروري بعد حجز المهمة وبالتحقق من قرب اللاعب.'})
 assert traffic_action.status_code==200,traffic_action.text
+with SessionLocal() as db:
+    latest_traffic = db.scalar(select(FactionActionLog.id).where(
+        FactionActionLog.account_id==member.id,
+        FactionActionLog.faction_id=='police',
+        FactionActionLog.action_key=='police.traffic_control',
+    ).order_by(FactionActionLog.id.desc()))
+    current_task = db.execute(text("SELECT claimed_action_log_id FROM v27_faction_tasks WHERE id=:task"),
+        {"task":traffic["id"]}).scalar_one()
+    assert latest_traffic is not None and latest_traffic > current_task
 traffic_done=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':traffic['id'],'report':'تم تنظيم المرور وتوثيق المخالفة عبر النظام.'})
 assert traffic_done.status_code==200 and traffic_done.json()['status']=='pending_review',traffic_done.text
 rejected=client.post('/v27/factions/tasks/review',headers=rh,json={'task_id':traffic['id'],'decision':'reject','reason':'التقرير لا يحتوي على تفاصيل كافية.'})
