@@ -70,7 +70,7 @@ def test_two_gangs_receive_distinct_rooms_and_isolated_treasuries_and_inventory(
 
     with SessionLocal() as db:
         slots = db.execute(text("""
-            SELECT gang_id,hq_no,room_no FROM v73_gang_hq_slots
+            SELECT gang_id,server_id,hq_no,room_no FROM v73_gang_hq_slots_v2
             WHERE gang_id IN (:a,:b) ORDER BY gang_id
         """), {"a": gang_a, "b": gang_b}).mappings().all()
         economies = db.execute(text("""
@@ -101,3 +101,59 @@ def test_two_gangs_receive_distinct_rooms_and_isolated_treasuries_and_inventory(
         """), {"a": account_a, "b": account_b}).mappings().all()
     assert len(personal) == 2
     assert all(int(row["cash"]) >= 0 for row in personal)
+
+
+def test_hq_rooms_and_security_patrols_are_independent_between_servers():
+    local_id, local_headers = create_account_and_gang("server-local", server_id="test-local")
+    remote_id, remote_headers = create_account_and_gang("server-remote", server_id="test-remote")
+
+    local_enter = client.post("/v73/gangs/hq/enter", headers=local_headers)
+    remote_enter = client.post("/v73/gangs/hq/enter", headers=remote_headers)
+    assert local_enter.status_code == 200, local_enter.text
+    assert remote_enter.status_code == 200, remote_enter.text
+    local_room = local_enter.json()["destination"]
+    remote_room = remote_enter.json()["destination"]
+    assert (local_room["hq_no"], local_room["room_no"]) == (1, 1)
+    assert (remote_room["hq_no"], remote_room["room_no"]) == (1, 1)
+
+    changed = client.patch("/v76/gangs/security/guards/gate/patrol",
+        headers=local_headers, json={"route_key": "garage", "status": "paused"})
+    assert changed.status_code == 200, changed.text
+    local_security = client.get("/v76/gangs/security", headers=local_headers)
+    remote_security = client.get("/v76/gangs/security", headers=remote_headers)
+    assert local_security.status_code == 200 and remote_security.status_code == 200
+    local_guard = next(x for x in local_security.json()["guards"] if x["guard_key"] == "gate")
+    remote_guard = next(x for x in remote_security.json()["guards"] if x["guard_key"] == "gate")
+    assert local_guard["route_key"] == "garage" and local_guard["status"] == "paused"
+    assert remote_guard["route_key"] == "entrance" and remote_guard["status"] == "active"
+
+    with SessionLocal() as db:
+        slots = db.execute(text("""SELECT gang_id,server_id,hq_no,room_no
+            FROM v73_gang_hq_slots_v2 WHERE gang_id IN (
+                SELECT gang_id FROM v24_gang_members WHERE account_id IN (:local,:remote)
+            ) ORDER BY server_id"""), {"local": local_id, "remote": remote_id}).mappings().all()
+        assert len(slots) == 2
+        assert {row["server_id"] for row in slots} == {"test-local", "test-remote"}
+        assert {(int(row["hq_no"]), int(row["room_no"])) for row in slots} == {(1, 1)}
+
+
+def create_account_and_gang(suffix: str, server_id: str = "main"):
+    response = client.post("/auth/register", json={
+        "email": f"v73-isolation-{suffix}@test.invalid",
+        "password": "StrongPass!123",
+        "display_name": f"Isolation {suffix}",
+    })
+    assert response.status_code == 200, response.text
+    account_id = int(response.json()["account_id"])
+    headers = {"Authorization": "Bearer " + response.json()["access_token"]}
+    if server_id != "main":
+        with SessionLocal() as db:
+            from app.main import Account
+            db.get(Account, account_id).server_id = server_id
+            db.commit()
+    created = client.post("/v24/gangs", headers=headers, json={
+        "name": f"Isolation {suffix} {account_id}",
+        "tag": f"I{account_id:07d}"[:8],
+    })
+    assert created.status_code == 200, created.text
+    return account_id, headers

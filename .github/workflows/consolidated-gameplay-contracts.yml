@@ -1,3 +1,4 @@
+# Leadership dashboard V103 contract is verified with the finance UI suite.
 name: Consolidated Gameplay Contracts
 # Re-run after the V92/V96 source-contract fixes in the consolidated repair batch.
 
@@ -5,6 +6,36 @@ on:
   pull_request:
     paths:
       - "backend/app/main.py"
+      - "backend/app/faction_armory_v68.py"
+      - "backend/app/medical_stockroom_v1.py"
+      - "backend/app/faction_command_v42.py"
+      - "backend/app/faction_progression_v41.py"
+      - "backend/app/factions_v23.py"
+      - "backend/app/v24_systems.py"
+      - "backend/app/faction_armory_v68.py"
+      - "scripts/systems/v24_service.gd"
+      - "scripts/systems/inventory_dashboard.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/main.gd"
+      - "data/weapons_catalog.json"
+      - "data/city_venues_catalog.json"
+      - "docs/WEAPON_STORE_AND_COMBAT_AR.md"
+      - "tests/test_weapon_shops_ui.py"
+      - "backend/tests/test_v24_faction_combat_contract.py"
+      - "backend/tests/test_weapon_catalog_v1.py"
+      - "scripts/republican_guard_facilities.gd"
+      - "docs/EMS_STOCKROOM_AND_MEDICAL_SALES_AR.md"
+      - "backend/tests/test_faction_command_v42_api.py"
+      - "backend/tests/test_faction_command_v40.py"
+      - "backend/tests/test_faction_progression_v41.py"
+      - "tests/test_faction_rank_dashboard_v108.py"
+      - "docs/FACTION_PROMOTION_REQUIREMENTS_V114_AR.md"
+      - "scripts/ui/faction_armory_panel.gd"
+      - "scripts/ui/medical_stockroom_panel.gd"
+      - "scripts/systems/ems_hospital.gd"
+      - "tests/test_faction_armory_ui.py"
+      - "tests/test_medical_stockroom_ui.py"
+      - "tests/test_ems_medical_sales_v115.py"
       - "backend/app/v84_gang_facilities.py"
       - "backend/app/v85_gang_hq_sessions.py"
       - "backend/app/v73_gang_headquarters.py"
@@ -14,9 +45,33 @@ on:
       - "backend/tests/test_v92_shop_purchases.py"
       - "backend/tests/test_v89_needs_decay.py"
       - "backend/tests/test_v96_gameplay_transactions.py"
+      - "backend/tests/test_runtime_bootstrap_contracts.py"
+      - "backend/app/v26_world.py"
+      - "backend/app/v50_challenge_runs.py"
       - "backend/tests/test_v98_wardrobe_security.py"
       - "scripts/systems/inventory_dashboard.gd"
       - "tests/test_inventory_dashboard.py"
+      - "backend/app/v99_faction_finance.py"
+      - "backend/app/v100_faction_fleet_telemetry.py"
+      - "backend/app/v57_faction_fleet.py"
+      - "backend/app/factions_v27.py"
+      - "backend/tests/test_v57_faction_fleet_live.py"
+      - "backend/tests/test_v99_faction_finance.py"
+      - "backend/tests/test_v100_faction_fleet_telemetry.py"
+      - "scripts/ui/faction_finance_panel.gd"
+      - "scripts/ui/wise_city_ui_theme.gd"
+      - "scripts/ui/document_wallet_dashboard.gd"
+      - "scripts/ui/faction_recruitment_panel.gd"
+      - "scripts/ui/faction_roster_panel.gd"
+      - "scripts/ui/faction_test_panel.gd"
+      - "scripts/ui/gameplay_systems_panel.gd"
+      - "scripts/ui/luxury_real_estate_dashboard.gd"
+      - "scripts/ui/property_furniture_touch_studio.gd"
+      - "tests/test_wise_city_ui_theme.py"
+      - "scripts/systems/api_client.gd"
+      - "scripts/main.gd"
+      - "scripts/vehicle.gd"
+      - "tests/test_v99_faction_finance_ui.py"
       - ".github/workflows/consolidated-gameplay-contracts.yml"
 
 jobs:
@@ -24,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       APP_ENV: test
-      PYTHONPATH: .
+      PYTHONPATH: backend:.
       JWT_SECRET: test-only-consolidated-gameplay-contract-secret-000000000000
     steps:
       - uses: actions/checkout@v4
@@ -39,6 +94,14 @@ jobs:
       - name: Run backend purchase, facilities and transaction contracts
         working-directory: backend
         run: |
-          python -m pytest -q tests/test_v84_gang_facilities.py tests/test_v85_gang_hq_sessions.py tests/test_v92_shop_purchases.py tests/test_v89_needs_decay.py tests/test_v96_gameplay_transactions.py tests/test_v98_wardrobe_security.py
+          python -m pytest -q tests/test_v84_gang_facilities.py tests/test_v85_gang_hq_sessions.py tests/test_v92_shop_purchases.py tests/test_v89_needs_decay.py tests/test_v96_gameplay_transactions.py tests/test_v98_wardrobe_security.py tests/test_runtime_bootstrap_contracts.py
       - name: Run inventory dashboard wiring contract
         run: python -m pytest -q tests/test_inventory_dashboard.py
+      - name: Run WISE CITY luxury UI identity contracts
+        run: python -m pytest -q tests/test_wise_city_ui_theme.py
+      - name: Run V99 faction finance backend and Godot wiring contracts
+        run: |
+          python -m py_compile backend/app/main.py backend/app/v26_world.py backend/app/v50_challenge_runs.py backend/app/faction_command_v40.py backend/app/faction_armory_v68.py backend/app/medical_stockroom_v1.py backend/app/faction_command_v42.py backend/app/faction_progression_v41.py backend/app/faction_service_points_v41.py backend/app/factions_v23.py backend/app/v24_systems.py backend/app/v57_economy_and_race_prizes.py backend/app/v99_faction_finance.py backend/app/v100_faction_fleet_telemetry.py backend/app/v57_faction_fleet.py backend/app/factions_v27.py
+          python -m pytest -q backend/tests/test_v99_faction_finance.py backend/tests/test_v100_faction_fleet_telemetry.py backend/tests/test_v57_faction_fleet_live.py tests/test_v99_faction_finance_ui.py
+          python -m pytest -q tests/test_faction_armory_ui.py tests/test_medical_stockroom_ui.py tests/test_ems_medical_sales_v115.py tests/test_weapon_shops_ui.py backend/tests/test_v24_faction_combat_contract.py backend/tests/test_weapon_catalog_v1.py
+          python -m pytest -q backend/tests/test_faction_command_v40.py backend/tests/test_faction_command_v42_api.py backend/tests/test_faction_progression_v41.py tests/test_faction_rank_dashboard_v108.py

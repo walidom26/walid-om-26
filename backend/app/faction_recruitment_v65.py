@@ -130,6 +130,17 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     def _membership(db, account_id: int):
         return db.get(FactionMembership, account_id)
 
+    def _recruitment_on_server(db, recruitment_id: int, server_id: str, lock: bool = False):
+        query = select(FactionRecruitment).join(
+            Account, Account.id == FactionRecruitment.account_id
+        ).where(
+            FactionRecruitment.id == recruitment_id,
+            Account.server_id == server_id,
+        )
+        if lock:
+            query = query.with_for_update()
+        return db.scalar(query)
+
     def _world_position(account_id: int) -> Optional[dict]:
         session = live_world.by_account.get(account_id)
         if not session:
@@ -268,9 +279,12 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
         membership = _membership(db, account.id)
         if not membership or membership.faction_id not in FACTIONS or not _can_interview(db, membership, membership.faction_id):
             raise HTTPException(403, "لوحة المتقدمين مخصصة لمسؤولي الفصيل من الرتب 10 إلى 13.")
-        rows = db.scalars(select(FactionRecruitment).where(
+        rows = db.scalars(select(FactionRecruitment).join(
+            Account, Account.id == FactionRecruitment.account_id
+        ).where(
             FactionRecruitment.faction_id == membership.faction_id,
-            FactionRecruitment.status.in_(["trainee_ready", "waiting_interview"])
+            FactionRecruitment.status.in_(["trainee_ready", "waiting_interview"]),
+            Account.server_id == account.server_id
         ).order_by(FactionRecruitment.created_at.asc(), FactionRecruitment.id.asc()).limit(100)).all()
         result = []
         for row in rows:
@@ -282,30 +296,39 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
     @app.post("/factions/recruitment/interview/start")
     def recruitment_interview_start(data: InterviewStartIn, account=Depends(current_account), db=Depends(write_db_dep)):
         interviewer = _membership(db, account.id)
-        row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.id == data.recruitment_id).with_for_update())
+        row = _recruitment_on_server(db, data.recruitment_id, account.server_id, lock=True)
         if not row:
             raise HTTPException(404, "طلب التوظيف غير موجود.")
         if not _can_interview(db, interviewer, row.faction_id):
             raise HTTPException(403, "المقابلة متاحة لمسؤولي الفصيل فقط.")
         if row.status not in ("trainee_ready", "waiting_interview"):
             raise HTTPException(409, "المتقدم لم يكمل نقاط التدريب بعد.")
-        active_interview = db.scalar(select(FactionRecruitment).where(
+        active_interview = db.scalar(select(FactionRecruitment).join(
+            Account, Account.id == FactionRecruitment.account_id
+        ).where(
             FactionRecruitment.faction_id == row.faction_id,
             FactionRecruitment.status == "interviewing",
-            FactionRecruitment.id != row.id
+            FactionRecruitment.id != row.id,
+            Account.server_id == account.server_id
         ).limit(1))
         if active_interview:
             raise HTTPException(409, "هناك مقابلة أخرى جارية؛ انتظر دورك في قائمة المتدربين.")
-        queue_rows = db.scalars(select(FactionRecruitment).where(
+        queue_rows = db.scalars(select(FactionRecruitment).join(
+            Account, Account.id == FactionRecruitment.account_id
+        ).where(
             FactionRecruitment.faction_id == row.faction_id,
             FactionRecruitment.status.in_(["trainee_ready", "waiting_interview"]),
-            FactionRecruitment.created_at <= row.created_at
+            FactionRecruitment.created_at <= row.created_at,
+            Account.server_id == account.server_id
         ).order_by(FactionRecruitment.created_at.asc(), FactionRecruitment.id.asc()).with_for_update()).all()
         # Re-check after locking the queue so concurrent leaders cannot start two interviews.
-        active_interview = db.scalar(select(FactionRecruitment).where(
+        active_interview = db.scalar(select(FactionRecruitment).join(
+            Account, Account.id == FactionRecruitment.account_id
+        ).where(
             FactionRecruitment.faction_id == row.faction_id,
             FactionRecruitment.status == "interviewing",
-            FactionRecruitment.id != row.id
+            FactionRecruitment.id != row.id,
+            Account.server_id == account.server_id
         ).with_for_update().limit(1))
         if active_interview:
             raise HTTPException(409, "هناك مقابلة أخرى جارية؛ انتظر دورك في قائمة المتدربين.")
@@ -364,10 +387,17 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
 
     @app.post("/factions/recruitment/invite/respond")
     def recruitment_invite_respond(data: InviteResponseIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        invite = db.scalar(select(FactionRecruitmentInvite).where(FactionRecruitmentInvite.id == data.invite_id).with_for_update())
+        invite = db.scalar(select(FactionRecruitmentInvite).join(
+            Account, Account.id == FactionRecruitmentInvite.account_id
+        ).where(FactionRecruitmentInvite.id == data.invite_id,
+                 FactionRecruitmentInvite.account_id == account.id,
+                 Account.server_id == account.server_id).with_for_update())
         if not invite or invite.account_id != account.id or invite.status != "pending":
             raise HTTPException(404, "دعوة الانضمام غير موجودة أو انتهت صلاحيتها.")
-        row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.id == invite.recruitment_id).with_for_update())
+        issuer = db.get(Account, invite.issued_by)
+        if not issuer or issuer.server_id != account.server_id:
+            raise HTTPException(404, "دعوة الانضمام غير موجودة على هذا السيرفر.")
+        row = _recruitment_on_server(db, invite.recruitment_id, account.server_id, lock=True)
         if not row or row.status != "invite_pending":
             raise HTTPException(409, "طلب الانضمام لم يعد صالحاً.")
         now = int(time.time())
@@ -410,7 +440,7 @@ def register_v65(app: FastAPI, ctx: dict) -> None:
 
     @app.post("/factions/recruitment/interview/result")
     def recruitment_interview_result(data: InterviewResultIn, account=Depends(current_account), db=Depends(write_db_dep)):
-        row = db.scalar(select(FactionRecruitment).where(FactionRecruitment.id == data.recruitment_id).with_for_update())
+        row = _recruitment_on_server(db, data.recruitment_id, account.server_id, lock=True)
         if not row or row.status != "interviewing" or row.interviewer_id != account.id:
             raise HTTPException(403, "قرار المقابلة من صلاحية المسؤول الذي يجريها فقط.")
         membership = _membership(db, account.id)

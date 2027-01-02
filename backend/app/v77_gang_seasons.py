@@ -30,7 +30,10 @@ def register_v77_gang_seasons(app, engine, current_account, db_dep):
     def require_gang(db, account_id):
         row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank
             FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
-            WHERE m.account_id=:a AND m.active=1""", a=account_id)
+            JOIN accounts member_account ON member_account.id=m.account_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:a AND m.active=1
+              AND member_account.server_id=gang_owner.server_id""", a=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -70,15 +73,17 @@ def register_v77_gang_seasons(app, engine, current_account, db_dep):
             "timezone": "game_time_UTC+01:00",
         }
 
-    def leaderboard(db, season):
+    def leaderboard(db, season, server_id):
         rows = db.execute(text("""SELECT a.gang_id,g.name AS gang_name,g.tag AS gang_tag,
             COUNT(*) AS completed_activities,
             COALESCE(SUM(a.influence_reward),0) AS influence_earned,
             COALESCE(SUM(a.cash_reward),0) AS cash_earned
             FROM v73_gang_activities a JOIN v24_gangs g ON g.id=a.gang_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE a.status='completed' AND a.completed_at>=:start AND a.completed_at<:end
+              AND gang_owner.server_id=:server
             GROUP BY a.gang_id,g.name,g.tag"""),
-            {"start": season["starts_at"], "end": season["ends_at"]}).mappings().all()
+            {"start": season["starts_at"], "end": season["ends_at"], "server": server_id}).mappings().all()
         board = []
         for row in rows:
             item = dict(row)
@@ -92,12 +97,12 @@ def register_v77_gang_seasons(app, engine, current_account, db_dep):
             item["place"] = index
         return board
 
-    def season_payload(db, gang):
+    def season_payload(db, gang, server_id):
         season = window()
-        board = leaderboard(db, season)
+        board = leaderboard(db, season, server_id)
         own = next((item for item in board if int(item["gang_id"]) == int(gang["gang_id"])), None)
         previous = previous_window(season)
-        previous_board = leaderboard(db, previous)
+        previous_board = leaderboard(db, previous, server_id)
         previous_own = next((item for item in previous_board
             if int(item["gang_id"]) == int(gang["gang_id"])), None)
         claim = one(db, """SELECT place,cash_reward,diamond_reward,influence_reward,claimed_at
@@ -126,7 +131,7 @@ def register_v77_gang_seasons(app, engine, current_account, db_dep):
     @app.get("/v77/gangs/season")
     def v77_gang_season(account=Depends(current_account), db=Depends(db_dep)):
         gang = require_gang(db, account.id)
-        result = season_payload(db, gang)
+        result = season_payload(db, gang, account.server_id)
         return result
 
     @app.post("/v77/gangs/season/claim")
@@ -135,7 +140,7 @@ def register_v77_gang_seasons(app, engine, current_account, db_dep):
         require_command(gang)
         active_season = window()
         season = previous_window(active_season)
-        board = leaderboard(db, season)
+        board = leaderboard(db, season, account.server_id)
         own = next((item for item in board if int(item["gang_id"]) == int(gang["gang_id"])), None)
         if not own or int(own["place"]) not in REWARDS:
             raise HTTPException(409, "Gang did not finish in a prize-winning place last week")

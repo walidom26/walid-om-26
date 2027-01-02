@@ -207,3 +207,114 @@ def test_shared_driver_lease_is_server_scoped_but_owner_can_revoke_after_migrati
         row = db.get(OwnedVehicle, vehicle_id)
         assert row.owner_account_id == owner_id and row.stored is True
         assert row.lease_token is None and row.locked is True
+
+def test_owner_can_revoke_active_driver_after_fleet_withdrawal():
+    _,owner,_,driver,vehicle_id,_=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v81_gang_fleet SET withdrawn_at=:now
+            WHERE vehicle_id=:vehicle AND withdrawn_at IS NULL"""),
+            {"now":int(time.time()),"vehicle":vehicle_id})
+        db.commit()
+    revoked=client.post("/v83/gangs/fleet/driver/revoke",headers=owner,json={
+        "vehicle_id":vehicle_id,"reason":"سحب المركبة من الأسطول مع إنهاء التفويض",
+        "request_id":"e"*32})
+    assert revoked.status_code==200,revoked.text
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        lease=db.execute(text("""SELECT status FROM v83_gang_driver_leases
+            WHERE vehicle_id=:vehicle ORDER BY id DESC LIMIT 1"""),
+            {"vehicle":vehicle_id}).mappings().first()
+        assert vehicle.stored is True and vehicle.locked is True
+        assert vehicle.lease_token is None and vehicle.lease_until==0
+        assert lease["status"]=="revoked"
+
+def test_active_driver_lookup_expires_and_secures_stale_vehicle_lease():
+    _,owner,_,driver,vehicle_id,booking_id=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v83_gang_driver_leases SET expires_at=:expired
+            WHERE booking_id=:booking AND status='active'"""),
+            {"expired":int(time.time())-1,"booking":booking_id})
+        db.execute(text("UPDATE owned_vehicles SET lease_until=:expired WHERE id=:vehicle"),
+            {"expired":int(time.time())-1,"vehicle":vehicle_id})
+        db.commit()
+    expired=client.get(f"/v83/gangs/fleet/driver/active?vehicle_id={vehicle_id}",headers=owner)
+    assert expired.status_code==409,expired.text
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        lease=db.execute(text("""SELECT status FROM v83_gang_driver_leases
+            WHERE booking_id=:booking"""),{"booking":booking_id}).mappings().first()
+        booking=db.execute(text("""SELECT status FROM v82_gang_fleet_bookings
+            WHERE id=:booking"""),{"booking":booking_id}).mappings().first()
+        assert vehicle.stored is True and vehicle.locked is True
+        assert vehicle.lease_token is None and vehicle.lease_until==0
+        assert lease["status"]=="expired"
+        assert booking["status"]=="expired"
+
+def test_expired_lease_clears_stale_token_even_if_vehicle_already_marked_stored():
+    _,owner,_,driver,vehicle_id,booking_id=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    with SessionLocal() as db:
+        db.execute(text("""UPDATE v83_gang_driver_leases SET expires_at=:expired
+            WHERE booking_id=:booking AND status='active'"""),
+            {"expired":int(time.time())-1,"booking":booking_id})
+        db.execute(text("""UPDATE owned_vehicles SET stored=1,lease_until=:expired
+            WHERE id=:vehicle"""),{"expired":int(time.time())-1,"vehicle":vehicle_id})
+        db.commit()
+    expired=client.get(f"/v83/gangs/fleet/driver/active?vehicle_id={vehicle_id}",headers=owner)
+    assert expired.status_code==409,expired.text
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        assert vehicle.stored is True and vehicle.locked is True
+        assert vehicle.lease_token is None and vehicle.lease_until==0
+        assert vehicle.last_state_at==0
+
+def test_driver_revoke_locks_vehicle_before_active_lease_row():
+    source = (Path(__file__).resolve().parents[1] / "app/v83_gang_vehicle_driving.py").read_text(encoding="utf-8")
+    start = source.index("def v83_revoke_driver(")
+    end = source.find("\n    @app.", start + 10)
+    section = source[start:end]
+    vehicle_lock = section.index('lock_suffix = " FOR UPDATE OF v,f"')
+    lease_lock = section.index('lease_lock_suffix = " FOR UPDATE"')
+    lease_query = section.index('SELECT * FROM v83_gang_driver_leases')
+    assert vehicle_lock < lease_lock < lease_query
+    assert '""" + lease_lock_suffix' in section
+
+def test_active_driver_expiry_check_locks_vehicle_and_lease_before_closing():
+    source = (Path(__file__).resolve().parents[1] / "app/v83_gang_vehicle_driving.py").read_text(encoding="utf-8")
+    start = source.index("def v83_active_driver(")
+    end = source.find("\n    @app.", start + 10)
+    section = source[start:end]
+    assert 'lock_suffix = " FOR UPDATE OF l,v"' in section
+    assert '""" + lock_suffix' in section
+    assert section.index("lock_suffix") < section.index("close_shared_vehicle_lease")
+
+
+def test_driver_revoke_request_is_idempotent_and_rejects_payload_mismatch():
+    _,owner,_,driver,vehicle_id,_=setup()
+    spawned=client.post(f"/vehicles/{vehicle_id}/spawn",headers=driver,json={})
+    assert spawned.status_code==200,spawned.text
+    payload={
+        "vehicle_id":vehicle_id,
+        "reason":"إلغاء تفويض السائق فوراً",
+        "request_id":"a"*32,
+    }
+    first=client.post("/v83/gangs/fleet/driver/revoke",headers=owner,json=payload)
+    assert first.status_code==200,first.text
+    retry=client.post("/v83/gangs/fleet/driver/revoke",headers=owner,json=payload)
+    assert retry.status_code==200 and retry.json()["duplicate"] is True,retry.text
+    mismatch=client.post("/v83/gangs/fleet/driver/revoke",headers=owner,
+        json=dict(payload,reason="سبب مختلف لإلغاء التفويض"))
+    assert mismatch.status_code==409,mismatch.text
+    with SessionLocal() as db:
+        vehicle=db.get(OwnedVehicle,vehicle_id)
+        lease=db.execute(text("""SELECT status FROM v83_gang_driver_leases
+            WHERE vehicle_id=:vehicle ORDER BY id DESC LIMIT 1"""),
+            {"vehicle":vehicle_id}).mappings().first()
+        assert vehicle.stored is True and vehicle.locked is True
+        assert vehicle.lease_token is None and vehicle.lease_until==0
+        assert lease["status"]=="revoked"

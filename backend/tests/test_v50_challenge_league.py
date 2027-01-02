@@ -16,7 +16,7 @@ os.environ["JWT_SECRET"] = "test-only-v50-challenge-secret-not-for-production"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from app.main import app, Account, Profile, WalletTransaction, V22EconomyAudit, SessionLocal, live_world
-from app.v50_challenge_league import ChallengeEvent, ChallengeRegistration
+from app.v50_challenge_league import ChallengeEvent, ChallengeRegistration, ChallengeServerState
 from app.v50_challenge_runs import ChallengeRun
 
 client = TestClient(app)
@@ -63,7 +63,7 @@ def test_challenge_registration_lifecycle_and_persistence(monkeypatch):
     open_race_registration(monkeypatch)
     headers = register("league-player@test.invalid", "LeaguePlayer")
     give_race_cash("league-player@test.invalid")
-    catalog = client.get("/v50/challenges")
+    catalog = client.get("/v50/challenges", headers=headers)
     assert catalog.status_code == 200
     events = catalog.json()["events"]
     assert len(events) == 6
@@ -109,10 +109,10 @@ def test_challenge_registration_lifecycle_and_persistence(monkeypatch):
             ChallengeRegistration.account_id == account.id,
             ChallengeRegistration.event_id == "city_sprint"
         )).all()
-        event = db.get(ChallengeEvent, "city_sprint")
+        state = db.get(ChallengeServerState, (account.server_id, "city_sprint"))
         assert len(rows) == 1
         assert rows[0].status == "registered"
-        assert event.registered_count == 1
+        assert state.registered_count == 1
 
     race_started = datetime(2026, 12, 15, 20, 1, tzinfo=GAME_TIMEZONE).timestamp()
     monkeypatch.setattr(league_module, "time", SimpleNamespace(time=lambda: race_started))
@@ -126,8 +126,8 @@ def test_challenge_registration_lifecycle_and_persistence(monkeypatch):
 def test_city_sprint_requires_registration_window_and_sufficient_cash(monkeypatch):
     open_race_registration(monkeypatch)
     with SessionLocal() as db:
-        event_before = db.get(ChallengeEvent, "city_sprint")
-        registered_before = event_before.registered_count
+        state_before = db.get(ChallengeServerState, ("main", "city_sprint"))
+        registered_before = state_before.registered_count if state_before else 0
     headers = register("league-poor@test.invalid", "PoorRunner")
     denied = client.post("/v50/challenges/city_sprint/join", headers=headers)
     assert denied.status_code == 409
@@ -135,9 +135,9 @@ def test_city_sprint_requires_registration_window_and_sufficient_cash(monkeypatc
     with SessionLocal() as db:
         account = db.scalar(select(Account).where(Account.email == "league-poor@test.invalid"))
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
-        event = db.get(ChallengeEvent, "city_sprint")
+        state = db.get(ChallengeServerState, (account.server_id, "city_sprint"))
         assert profile.cash == 2500
-        assert event.registered_count == registered_before
+        assert state.registered_count == registered_before
         assert db.scalar(select(WalletTransaction).where(
             WalletTransaction.account_id == account.id,
             WalletTransaction.kind == "race_entry",
@@ -247,7 +247,7 @@ def test_challenge_run_requires_registration_and_validates_checkpoints(monkeypat
             V22EconomyAudit.kind == "challenge_prize",
         )).all()
         assert len(prize_rows) == 0
-    board = client.get("/v50/challenges/city_sprint/leaderboard")
+    board = client.get("/v50/challenges/city_sprint/leaderboard", headers=headers)
     assert board.status_code == 200
     assert board.json()["results"][0]["player"] == "Runner"
     assert "الجمعة" in board.json()["notice"]
@@ -272,7 +272,7 @@ def test_challenge_run_is_private_and_too_fast_attempt_is_invalid(monkeypatch):
         response = client.post(f"/v50/challenges/runs/{run_id}/checkpoint",
                                json={"checkpoint_index": checkpoint}, headers=player)
     assert response.status_code == 422
-    assert client.get("/v50/challenges/desert_drift/leaderboard").json()["results"] == []
+    assert client.get("/v50/challenges/desert_drift/leaderboard", headers=player).json()["results"] == []
 
 
 def test_abandoned_challenge_run_expires_and_can_restart(monkeypatch):
@@ -356,3 +356,43 @@ def test_challenge_prizes_stop_after_three_paid_runs_per_utc_day(monkeypatch):
             V22EconomyAudit.kind == "challenge_prize",
         )).all()
         assert len(prize_rows) == 3
+
+
+def test_challenge_catalog_capacity_controls_and_leaderboards_are_server_scoped():
+    local = register("league-local-isolation@test.invalid", "LocalLeague")
+    remote = register("league-remote-isolation@test.invalid", "RemoteLeague")
+    with SessionLocal() as db:
+        local_account = db.scalar(select(Account).where(Account.email == "league-local-isolation@test.invalid"))
+        local_account.server_id = "league-isolation-local"
+        remote_account = db.scalar(select(Account).where(Account.email == "league-remote-isolation@test.invalid"))
+        remote_account.server_id = "league-isolation-remote"
+        remote_account.role = "owner"
+        db.commit()
+
+    local_catalog = client.get("/v50/challenges", headers=local)
+    remote_catalog = client.get("/v50/challenges", headers=remote)
+    assert local_catalog.status_code == 200 and remote_catalog.status_code == 200
+    local_event = next(row for row in local_catalog.json()["events"] if row["id"] == "desert_drift")
+    remote_event = next(row for row in remote_catalog.json()["events"] if row["id"] == "desert_drift")
+    assert local_event["registered"] == 0 and remote_event["registered"] == 0
+
+    closed_remote = client.patch(
+        "/v50/admin/challenges/desert_drift/active?active=false", headers=remote
+    )
+    assert closed_remote.status_code == 200, closed_remote.text
+    remote_catalog = client.get("/v50/challenges", headers=remote)
+    local_catalog = client.get("/v50/challenges", headers=local)
+    assert next(x for x in remote_catalog.json()["events"] if x["id"] == "desert_drift")["active"] is False
+    assert next(x for x in local_catalog.json()["events"] if x["id"] == "desert_drift")["active"] is True
+    assert client.post("/v50/challenges/desert_drift/join", headers=remote).status_code == 409
+    assert client.post("/v50/challenges/desert_drift/join", headers=local).status_code == 200
+
+    with SessionLocal() as db:
+        db.add(ChallengeRun(account_id=remote_account.id, event_id="desert_drift",
+                            player_name="RemoteLeague", status="completed",
+                            started_at=100, finished_at=200, elapsed_ms=100000))
+        db.commit()
+    local_board = client.get("/v50/challenges/desert_drift/leaderboard", headers=local)
+    remote_board = client.get("/v50/challenges/desert_drift/leaderboard", headers=remote)
+    assert local_board.status_code == 200 and local_board.json()["results"] == []
+    assert remote_board.status_code == 200 and remote_board.json()["results"][0]["player"] == "RemoteLeague"

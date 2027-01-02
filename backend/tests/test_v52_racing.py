@@ -78,13 +78,21 @@ class V52RacingContractTests(unittest.TestCase):
         self.assertEqual(next_weekly_race_start(at_start).astimezone(local), datetime(2026, 12, 11, 20, 0, tzinfo=local))
         self.assertEqual(next_weekly_race_start(after_start).astimezone(local), datetime(2026, 12, 18, 20, 0, tzinfo=local))
 
+    def test_races_and_weekly_schedules_are_isolated_by_server(self):
+        self.assertIn('server_id: Mapped[str] = mapped_column(String(40), default="main", index=True)', RACING)
+        self.assertIn('week_key = server_id + "|" +', RACING)
+        self.assertIn('V52Race.server_id == account.server_id', RACING)
+        self.assertIn('Account.server_id == server_id', RACING)
+        self.assertIn('def _settle_race(db: Session, race_id: int, server_id: str):', RACING)
+        self.assertIn('server_id=server_id', RACING)
+
     def test_weekly_race_is_server_scheduled_for_friday_at_20(self):
         self.assertIn('WEEKLY_RACE_TIMEZONE = ZoneInfo("Africa/Algiers")', RACING)
         self.assertIn('WEEKLY_RACE_HOUR = 20', RACING)
         self.assertIn('@app.get("/v52/races/schedule")', RACING)
         self.assertIn('schedule.status = "running"', RACING)
         self.assertIn('max_players=100', RACING)
-        self.assertIn('def _settle_race(db: Session, race_id: int):', RACING)
+        self.assertIn('def _settle_race(db: Session, race_id: int, server_id: str):', RACING)
         self.assertIn('انتهى التسجيل؛ يبدأ السباق الأسبوعي تلقائياً', RACING)
 
 

@@ -7,7 +7,7 @@ import time
 from datetime import datetime, timezone
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import text, or_
+from sqlalchemy import text, or_, inspect
 
 
 FACTIONS = {"police", "army", "republican_guard"}
@@ -29,6 +29,9 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             created_at INTEGER NOT NULL,
             decided_at INTEGER NOT NULL DEFAULT 0
         )"""))
+        request_columns = {column["name"] for column in inspect(conn).get_columns("v29_document_requests")}
+        if "document_snapshot" not in request_columns:
+            conn.execute(text("ALTER TABLE v29_document_requests ADD COLUMN document_snapshot TEXT NULL"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v29_doc_target_status ON v29_document_requests(target_id,status,created_at)"))
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v29_document_audit (
             id {serial} PRIMARY KEY,
@@ -391,16 +394,19 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
 
     @app.get("/v29/documents/outgoing")
     def v29_outgoing_requests(account=Depends(current_account), db=Depends(db_dep)):
-        rows = db.execute(text("""SELECT id,requester_id,target_id,document_type,vehicle_id,status,created_at,decided_at
+        rows = db.execute(text("""SELECT id,requester_id,target_id,document_type,vehicle_id,status,created_at,decided_at,document_snapshot
             FROM v29_document_requests WHERE requester_id=:a
             ORDER BY created_at DESC LIMIT 30"""), {"a": account.id}).mappings().all()
         result = []
         for row in rows:
             item = dict(row)
-            if row["status"] == "approved":
-                item["document"] = _requested_document(
-                    db, int(row["target_id"]), row["document_type"], row["vehicle_id"]
-                )
+            snapshot_json = item.pop("document_snapshot", None)
+            if row["status"] == "approved" and snapshot_json:
+                try:
+                    item["document"] = json.loads(snapshot_json)
+                except (ValueError, TypeError):
+                    item["document"] = None
+                    item["document_snapshot_error"] = True
             result.append(item)
         return {"success": True, "requests": result}
 
@@ -413,16 +419,22 @@ def register_v29(app, engine, current_account, db_dep, Profile, FactionMembershi
             raise HTTPException(409, "Document request already decided")
         status = "approved" if data.decision == "approve" else "rejected"
         now = int(time.time())
-        changed = db.execute(text("UPDATE v29_document_requests SET status=:s,decided_at=:n WHERE id=:i AND status='pending'"),
-                             {"s": status, "n": now, "i": request_id})
+        approved_snapshot = None
+        if status == "approved":
+            approved_snapshot = json.dumps(
+                _requested_document(db, account.id, row["document_type"], row["vehicle_id"]),
+                ensure_ascii=False, separators=(",", ":")
+            )
+        changed = db.execute(text("""UPDATE v29_document_requests
+            SET status=:s,decided_at=:n,document_snapshot=:snapshot
+            WHERE id=:i AND status='pending'"""),
+            {"s": status, "n": now, "snapshot": approved_snapshot, "i": request_id})
         if changed.rowcount != 1:
             raise HTTPException(409, "Document request was already decided")
         db.execute(text("INSERT INTO v29_document_audit(actor_id,target_id,action,document_type,created_at) VALUES(:a,:t,:o,:d,:n)"),
                    {"a": account.id, "t": account.id, "o": status, "d": row["document_type"], "n": now})
         result = {"success": True, "status": status, "request_id": request_id}
         if status == "approved":
-            result["document"] = _requested_document(
-                db, account.id, row["document_type"], row["vehicle_id"]
-            )
+            result["document"] = json.loads(approved_snapshot)
         db.commit()
         return result

@@ -53,7 +53,7 @@ def test_medical_sales_are_two_party_and_settle_inventory_and_cash():
 
 def test_guard_permanent_exclusion_and_medical_items_remain_authoritative():
     assert 'db.get(GuardPermanentExclusion, account.id)' in BACKEND
-    assert 'medical_effects={"medkit":40,"bandage":15,"medicine":25,"pills":10}' in MAIN
+    assert 'medical_effects={"medkit":40,"medical_kit":40,"bandage":15,"medicine":25,"pills":10,"painkiller":10}' in MAIN
     assert 'if medical.is_down:' in MAIN
     assert 'raise HTTPException(409,"EMS revival is required before using medicine")' in MAIN
     assert 'medical.health=min(100,medical.health+medical_effects[data.item_id])' in MAIN

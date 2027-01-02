@@ -88,3 +88,31 @@ def test_v56_government_media_and_gang_facilities_are_real_faction_scoped():
         assert allowed.status_code == 200, allowed.text
         denied = client.post(f"/v56/facilities/{facility}/rooms/{restricted_room}/enter", headers=headers)
         assert denied.status_code == 403
+
+
+def test_v56_training_reviews_are_isolated_by_server():
+    leader_headers = register("v56-isolation-chief@test.invalid", "Local Chief")
+    remote_headers = register("v56-isolation-trainee@test.invalid", "Remote Trainee")
+    leader_id = aid("v56-isolation-chief@test.invalid")
+    remote_id = aid("v56-isolation-trainee@test.invalid")
+    with SessionLocal() as db:
+        db.get(Account, remote_id).server_id = "elite"
+        db.commit()
+    set_member(leader_id, "police", 12, True)
+    set_member(remote_id, "police", 2, True)
+    enrolled = client.post("/v56/training/enroll", headers=remote_headers,
+                           json={"course_key":"field_first_aid"})
+    assert enrolled.status_code == 200, enrolled.text
+    enrollment_id = enrolled.json()["enrollment_id"]
+
+    pending = client.get("/v56/training/pending", headers=leader_headers)
+    assert pending.status_code == 200
+    assert all(row["id"] != enrollment_id for row in pending.json()["requests"])
+    review = client.post(f"/v56/training/{enrollment_id}/review", headers=leader_headers,
+                         json={"decision":"approve","note":"cross-server review must fail"})
+    assert review.status_code == 404, review.text
+    with SessionLocal() as db:
+        status = db.execute(__import__("sqlalchemy").text(
+            "SELECT status FROM v56_training_enrollments WHERE id=:id"
+        ), {"id": enrollment_id}).scalar_one()
+        assert status == "pending"

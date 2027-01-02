@@ -33,15 +33,18 @@ def test_fine_payment_debit_and_paid_flag_share_one_ledger_commit():
 def test_impound_release_locks_owned_record_wallet_and_vehicle():
     source = source_for("release_impounded_vehicle")
     assert "Depends(serialized_write_db_dep)" in source
-    assert "VehicleImpound.id == impound_id, VehicleImpound.owner_account_id == account.id" in source
+    assert "VehicleImpound.id == impound_id" in source
+    assert "VehicleImpound.owner_account_id == account.id" in source
+    assert "OwnedVehicle.server_id == account.server_id" in source
+    assert ").with_for_update()" in source
     assert "Profile.account_id == account.id).with_for_update()" in source
     assert "OwnedVehicle.id == row.vehicle_id).with_for_update()" in source
 
 
 def test_impound_release_never_charges_if_vehicle_record_is_missing():
     source = source_for("release_impounded_vehicle")
-    assert 'if not vehicle or vehicle.owner_account_id != account.id:' in source
-    assert source.index("if not vehicle or vehicle.owner_account_id != account.id:") < source.index("profile.cash -= row.fee")
+    assert "if not vehicle or vehicle.server_id != account.server_id or vehicle.owner_account_id != account.id:" in source
+    assert source.index("if not vehicle or vehicle.server_id != account.server_id or vehicle.owner_account_id != account.id:") < source.index("profile.cash -= row.fee")
 
 
 def test_impound_release_invalidates_any_stale_vehicle_lease():
@@ -72,7 +75,9 @@ def test_invalid_legacy_amounts_are_rejected_before_wallet_access_or_debit():
 def test_reimpound_reopens_released_unique_vehicle_record_without_duplicate_insert():
     source = source_for("impound_vehicle")
     assert "Depends(serialized_write_db_dep)" in source
-    assert "OwnedVehicle.id == data.vehicle_id, Account.server_id == actor.server_id" in source
+    assert "OwnedVehicle.id == data.vehicle_id" in source
+    assert "OwnedVehicle.server_id == actor.server_id" in source
+    assert "Account.server_id == actor.server_id" in source
     assert "join(Account, Account.id == OwnedVehicle.owner_account_id)" in source
     assert ").with_for_update()" in source
     assert "VehicleImpound.vehicle_id == vehicle.id).with_for_update()" in source

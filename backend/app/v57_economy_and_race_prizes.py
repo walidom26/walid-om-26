@@ -11,7 +11,7 @@ from typing import List
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import Integer, String, UniqueConstraint, select
+from sqlalchemy import Integer, String, UniqueConstraint, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -84,6 +84,11 @@ def register_v57_economy(app: FastAPI, engine, SessionLocal, current_account,
             runs = [db.get(ChallengeRun, run_id) for run_id in data.run_ids_in_finish_order]
             if any(run is None for run in runs):
                 raise HTTPException(404, "إحدى محاولات السباق غير موجودة")
+            for run in runs:
+                owner_server = db.execute(text("SELECT server_id FROM accounts WHERE id=:a"),
+                                          {"a": run.account_id}).scalar_one_or_none()
+                if owner_server != actor.server_id:
+                    raise HTTPException(404, "محاولة السباق غير موجودة على هذا السيرفر")
             if any(run.event_id != "city_sprint" or run.status != "provisional" for run in runs):
                 raise HTTPException(409, "يمكن اعتماد محاولات سباق المدينة المؤقتة فقط")
             if len({run.account_id for run in runs}) != len(runs):

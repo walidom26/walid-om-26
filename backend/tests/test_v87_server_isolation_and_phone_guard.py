@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import time
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
-from app.main import Account, Friendship, PhoneMessage, Profile, SessionLocal, V22EconomyAudit, WalletTransaction, app
+from app.main import Account, AuctionListing, FactionActionLog, FactionMembership, Friendship, OwnedProperty, PhoneMessage, Profile, PropertyAccess, Punishment, SessionLocal, V22EconomyAudit, WalletTransaction, app
 
 
 def _register(client: TestClient, email: str) -> tuple[int, dict[str, str]]:
@@ -207,7 +209,8 @@ def test_admin_player_directory_detail_and_teleport_are_server_scoped():
 
 def test_admin_moderation_faction_and_records_are_server_scoped():
     from app.main import (
-        AdminAudit, FactionApplication, FactionMembership, PlayerLicense, Punishment,
+        AdminAudit, FactionActionLog, FactionApplication, FactionMembership,
+        PlayerLicense, Punishment,
     )
 
     prefix = "v87-staff-" + uuid4().hex[:10]
@@ -266,3 +269,192 @@ def test_admin_moderation_faction_and_records_are_server_scoped():
             Punishment.target_account_id == remote_id,
             Punishment.action == "warn",
         ).count() == 0
+
+
+def test_v24_crime_reports_offenses_and_confiscations_are_server_scoped():
+    prefix = "v87-crime-" + uuid4().hex[:10]
+    client = TestClient(app, client=(prefix, 50000))
+    admin_id, admin_headers = _register(client, f"{prefix}-admin@example.test")
+    local_id, local_headers = _register(client, f"{prefix}-local@example.test")
+    remote_id, _ = _register(client, f"{prefix}-remote@example.test")
+    with SessionLocal() as db:
+        db.get(Account, admin_id).role = "administrator"
+        db.get(Account, remote_id).server_id = "elite"
+        db.commit()
+
+    report = client.post("/v24/crime/reports", headers=local_headers, json={
+        "target_id": remote_id, "description": "بلاغ خارج السيرفر يجب رفضه",
+    })
+    offense = client.post("/v24/crime/offenses", headers=admin_headers, json={
+        "target_id": remote_id, "category": "rp", "description": "مخالفة اختبار",
+        "fine": 100,
+    })
+    confiscation = client.post("/v24/crime/confiscate", headers=admin_headers, json={
+        "target_id": remote_id, "item_id": "radio", "quantity": 1,
+        "reason": "مصادرة اختبار",
+    })
+    assert report.status_code == 404, report.text
+    assert offense.status_code == 404, offense.text
+    assert confiscation.status_code == 404, confiscation.text
+    court_role = client.post("/v24/court/roles", headers=admin_headers, json={
+        "account_id": remote_id, "role": "judge", "license_no": "REMOTE-JUDGE",
+    })
+    court_case = client.post("/v24/court/cases", headers=admin_headers, json={
+        "defendant_id": remote_id, "charge": "cross-server charge",
+        "details": "must be rejected across servers",
+    })
+    assert court_role.status_code == 404, court_role.text
+    assert court_case.status_code == 404, court_case.text
+    with SessionLocal() as db:
+        assert db.execute(text("SELECT COUNT(*) FROM v24_reports WHERE reporter_id=:a"),
+            {"a": local_id}).scalar_one() == 0
+        assert db.execute(text("SELECT COUNT(*) FROM v24_offenses WHERE account_id=:a"),
+            {"a": remote_id}).scalar_one() == 0
+        assert db.execute(text("SELECT COUNT(*) FROM v24_confiscations WHERE account_id=:a"),
+            {"a": remote_id}).scalar_one() == 0
+        assert db.execute(text("SELECT COUNT(*) FROM court_cases WHERE defendant_id=:a"),
+            {"a": remote_id}).scalar_one() == 0
+        assert db.execute(text("SELECT COUNT(*) FROM v24_court_roles WHERE account_id=:a"),
+            {"a": remote_id}).scalar_one() == 0
+
+
+def test_v25_admin_players_actions_economy_and_reports_are_server_scoped():
+    prefix = "v87-v25-" + uuid4().hex[:10]
+    client = TestClient(app, client=(prefix, 50000))
+    admin_id, admin_headers = _register(client, f"{prefix}-admin@example.test")
+    local_id, local_headers = _register(client, f"{prefix}-local@example.test")
+    remote_id, _ = _register(client, f"{prefix}-remote@example.test")
+    with SessionLocal() as db:
+        db.get(Account, admin_id).role = "senior_admin"
+        db.get(Account, remote_id).server_id = "elite"
+        db.commit()
+
+    players = client.get("/v25/admin/players", headers=admin_headers)
+    assert players.status_code == 200, players.text
+    assert all(row["id"] != remote_id for row in players.json())
+    detail = client.get(f"/v25/admin/players/{remote_id}", headers=admin_headers)
+    assert detail.status_code == 404, detail.text
+    action = client.post(f"/v25/admin/players/{remote_id}/action", headers=admin_headers, json={
+        "action": "warn", "reason": "cross-server moderation must fail",
+    })
+    assert action.status_code == 404, action.text
+    economy = client.post("/v25/admin/economy/adjust", headers=admin_headers, json={
+        "target_id": remote_id, "amount": 1000, "reason": "cross-server economy must fail",
+    })
+    assert economy.status_code == 404, economy.text
+    report = client.post("/v25/reports", headers=local_headers, json={
+        "target_id": remote_id, "category": "player", "description": "remote target",
+    })
+    assert report.status_code == 404, report.text
+    with SessionLocal() as db:
+        assert db.query(Punishment).filter(
+            Punishment.target_account_id == remote_id, Punishment.action == "warn"
+        ).count() == 0
+        assert db.query(Profile).filter(Profile.account_id == remote_id).one().bank == 10000
+
+
+def test_main_faction_authority_and_guard_discipline_are_server_scoped():
+    prefix = "v87-guard-" + uuid4().hex[:10]
+    client = TestClient(app, client=(prefix, 50000))
+    actor_id, actor_headers = _register(client, f"{prefix}-commander@example.test")
+    remote_id, _ = _register(client, f"{prefix}-remote@example.test")
+    with SessionLocal() as db:
+        db.get(Account, remote_id).server_id = "elite"
+        db.add(FactionMembership(account_id=actor_id, faction_id="republican_guard",
+                                 rank=14, on_duty=True))
+        db.add(FactionMembership(account_id=remote_id, faction_id="republican_guard",
+                                 rank=2, on_duty=True))
+        db.add(FactionActionLog(account_id=remote_id, faction_id="republican_guard",
+                                action_key="remote.secret", details="must not leak"))
+        db.commit()
+
+    authorize = client.post("/factions/authorize", headers=actor_headers, json={
+        "action_key": "guard.command", "target_account_id": remote_id,
+        "details": "cross-server command must fail",
+    })
+    dismiss = client.post(
+        f"/republican-guard/members/{remote_id}/dismiss",
+        headers=actor_headers, params={"reason": "cross-server dismissal must fail"},
+    )
+    permit = client.post("/republican-guard/vehicle-permits", headers=actor_headers, json={
+        "account_id": remote_id, "vehicle_class": "light", "duration_hours": 24,
+    })
+    discipline = client.get(
+        f"/republican-guard/discipline/{remote_id}", headers=actor_headers
+    )
+    action_log = client.get("/factions/actions/log", headers=actor_headers)
+    assert authorize.status_code == 404, authorize.text
+    assert dismiss.status_code == 404, dismiss.text
+    assert permit.status_code == 404, permit.text
+    assert discipline.status_code == 404, discipline.text
+    assert action_log.status_code == 200, action_log.text
+    assert all(row["action_key"] != "remote.secret" for row in action_log.json())
+    with SessionLocal() as db:
+        assert db.query(FactionMembership).filter(
+            FactionMembership.account_id == remote_id,
+            FactionMembership.faction_id == "republican_guard",
+        ).count() == 1
+
+
+def test_main_faction_rank_and_property_access_are_server_scoped():
+    prefix = "v87-rank-property-" + uuid4().hex[:10]
+    client = TestClient(app, client=(prefix, 50000))
+    admin_id, admin_headers = _register(client, f"{prefix}-admin@example.test")
+    remote_id, _ = _register(client, f"{prefix}-remote@example.test")
+    with SessionLocal() as db:
+        db.get(Account, admin_id).role = "administrator"
+        db.get(Account, remote_id).server_id = "elite"
+        db.add(FactionMembership(account_id=remote_id, faction_id="police", rank=2))
+        prop = OwnedProperty(owner_account_id=admin_id, property_key=f"{prefix}-home",
+                             display_name="Local Home")
+        db.add(prop)
+        db.flush()
+        db.add(PropertyAccess(property_id=prop.id, account_id=remote_id, access_level="guest"))
+        db.commit()
+        property_id = prop.id
+
+    rank = client.patch("/admin/factions/rank", headers=admin_headers, json={
+        "account_id": remote_id, "rank": 3,
+    })
+    grant = client.post(f"/properties/{property_id}/access", headers=admin_headers, json={
+        "account_id": remote_id, "access_level": "guest",
+    })
+    listing = client.get(f"/properties/{property_id}/access", headers=admin_headers)
+    revoke = client.delete(f"/properties/{property_id}/access/{remote_id}", headers=admin_headers)
+    assert rank.status_code == 404, rank.text
+    assert grant.status_code == 400, grant.text
+    assert listing.status_code == 200 and listing.json() == [], listing.text
+    assert revoke.status_code == 404, revoke.text
+    with SessionLocal() as db:
+        assert db.get(FactionMembership, remote_id).rank == 2
+        assert db.query(PropertyAccess).filter(
+            PropertyAccess.property_id == property_id,
+            PropertyAccess.account_id == remote_id,
+        ).count() == 1
+
+
+def test_admin_auction_settlement_only_processes_local_server_listings():
+    prefix = "v87-auction-" + uuid4().hex[:10]
+    client = TestClient(app, client=(prefix, 50000))
+    admin_id, admin_headers = _register(client, f"{prefix}-admin@example.test")
+    seller_id, _ = _register(client, f"{prefix}-remote-seller@example.test")
+    with SessionLocal() as db:
+        db.get(Account, admin_id).role = "owner"
+        db.get(Account, seller_id).server_id = "elite"
+        prop = OwnedProperty(owner_account_id=seller_id, property_key=f"{prefix}-property",
+                             display_name="Remote Auction Home")
+        db.add(prop)
+        db.flush()
+        listing = AuctionListing(seller_id=seller_id, item_type="property",
+            item_ref=str(prop.id), title="Remote server property",
+            start_price=1000, highest_bid=0, buy_now_price=0,
+            ends_at=int(time.time())-60, status="open")
+        db.add(listing)
+        db.commit()
+        listing_id = listing.id
+
+    settled = client.post("/auction/settle-expired", headers=admin_headers)
+    assert settled.status_code == 200, settled.text
+    assert all(row["listing_id"] != listing_id for row in settled.json()["settled"])
+    with SessionLocal() as db:
+        assert db.get(AuctionListing, listing_id).status == "open"

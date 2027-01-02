@@ -257,19 +257,22 @@ def test_deputy_cannot_change_another_deputy_or_appoint_a_deputy():
 
 
 def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
-    _, headers = create_gang("capacity")
+    account_id, headers = create_gang("capacity")
     with SessionLocal() as db:
         now = 1_800_000_000
+        server_id = db.execute(__import__("sqlalchemy").text(
+            "SELECT server_id FROM accounts WHERE id=:a"
+        ), {"a": account_id}).scalar_one()
         occupied_rows = db.execute(__import__("sqlalchemy").text(
-            "SELECT hq_no,room_no FROM v73_gang_hq_slots"
-        )).all()
+            "SELECT hq_no,room_no FROM v73_gang_hq_slots_v2 WHERE server_id=:server"
+        ), {"server": server_id}).all()
         occupied = {(int(row[0]), int(row[1])) for row in occupied_rows}
         available = [(hq, room) for hq in range(1, 7) for room in range(1, 7)
                      if (hq, room) not in occupied]
         assert len(available) >= 36 - len(occupied)
         db.execute(__import__("sqlalchemy").text(
-            "INSERT INTO v73_gang_hq_slots(gang_id,hq_no,room_no,assigned_at) VALUES(:g,:h,:r,:t)"
-        ), [{"g": 90000 + i, "h": slot[0], "r": slot[1], "t": now}
+            "INSERT INTO v73_gang_hq_slots_v2(gang_id,server_id,hq_no,room_no,assigned_at) VALUES(:g,:server,:h,:r,:t)"
+        ), [{"g": 90000 + i, "server": server_id, "h": slot[0], "r": slot[1], "t": now}
             for i, slot in enumerate(available[:36 - len(occupied)])])
         db.commit()
     denied = client.post("/v73/gangs/hq/enter", headers=headers)
@@ -277,7 +280,7 @@ def test_thirty_seventh_gang_cannot_be_assigned_a_private_room():
     # Release synthetic capacity rows so later tests can exercise real HQ entry.
     with SessionLocal() as db:
         db.execute(__import__("sqlalchemy").text(
-            "DELETE FROM v73_gang_hq_slots WHERE gang_id>=90000"
+            "DELETE FROM v73_gang_hq_slots_v2 WHERE gang_id>=90000"
         ))
         db.commit()
 
@@ -301,3 +304,27 @@ def test_gang_training_ui_does_not_claim_unverified_aim_scoring():
     assert "إنهاء الجلسة (نقاط حضور)" in dashboard
     assert "ليست تقييماً لدقة التصويب" in dashboard
     assert "تقييم التصويب الفعلي يحتاج ربط أحداث إصابة موثوقة" in dashboard
+
+def test_vault_deposit_retries_are_idempotent_and_cannot_reuse_key_with_new_amount():
+    account_id, headers = create_gang("idempotent-vault")
+    request_id = "a" * 32
+    first = client.post("/v73/gangs/vault/deposit", headers=headers,
+                        json={"amount": 1200, "request_id": request_id})
+    assert first.status_code == 200, first.text
+    assert first.json()["duplicate"] is False
+    retry = client.post("/v73/gangs/vault/deposit", headers=headers,
+                        json={"amount": 1200, "request_id": request_id})
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["duplicate"] is True
+    assert retry.json()["personal_cash"] == first.json()["personal_cash"]
+    assert retry.json()["gang_cash"] == first.json()["gang_cash"]
+    mismatch = client.post("/v73/gangs/vault/deposit", headers=headers,
+                           json={"amount": 1100, "request_id": request_id})
+    assert mismatch.status_code == 409
+    with SessionLocal() as db:
+        ledger_count = db.execute(__import__("sqlalchemy").text("""SELECT COUNT(*) FROM v73_gang_ledger
+            WHERE account_id=:a AND reason='vault_deposit'"""), {"a": account_id}).scalar_one()
+        request_count = db.execute(__import__("sqlalchemy").text("""SELECT COUNT(*) FROM v73_gang_vault_deposit_requests
+            WHERE account_id=:a AND request_id=:r"""), {"a": account_id, "r": request_id}).scalar_one()
+    assert ledger_count == 1
+    assert request_count == 1

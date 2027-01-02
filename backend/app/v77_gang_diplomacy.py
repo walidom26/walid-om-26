@@ -51,9 +51,11 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         return db.execute(text(sql), params).mappings().first()
 
     def membership(db, account_id):
-        row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank
+        row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank,member_account.server_id AS server_id
             FROM v24_gang_members m JOIN v24_gangs g ON g.id=m.gang_id
-            WHERE m.account_id=:a AND m.active=1""", a=account_id)
+            JOIN accounts member_account ON member_account.id=m.account_id
+            JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
+            WHERE m.account_id=:a AND m.active=1 AND member_account.server_id=gang_owner.server_id""", a=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         rank_row = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -67,45 +69,89 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         if gang["rank"] not in ("leader", "deputy"):
             raise HTTPException(403, "Gang leader or deputy required")
 
+    def require_pair_server(db, gang, other_gang_id):
+        other = one(db, """SELECT g.id FROM v24_gangs g
+            JOIN accounts owner ON owner.id=g.owner_account_id
+            WHERE g.id=:gang AND owner.server_id=:server""",
+            gang=other_gang_id, server=gang["server_id"])
+        if not other:
+            raise HTTPException(404, "Diplomatic agreement not found on this server")
+
     def pair_ids(first, second):
         left, right = sorted((int(first), int(second)))
         return left, right, f"{left}:{right}"
 
+    def active_alliance_count(db, gang_id, server_id, now):
+        row = one(db, """SELECT COUNT(*) AS n FROM v77_gang_alliances a
+            WHERE (a.status='active' OR (a.status='pending' AND a.expires_at>:now))
+              AND (a.left_gang_id=:gang OR a.right_gang_id=:gang)
+              AND EXISTS (SELECT 1 FROM v24_gangs other
+                JOIN accounts owner ON owner.id=other.owner_account_id
+                WHERE other.id=CASE WHEN a.left_gang_id=:gang
+                    THEN a.right_gang_id ELSE a.left_gang_id END
+                  AND owner.server_id=:server)""",
+            gang=gang_id, server=server_id, now=now)
+        return int(row["n"] if row else 0)
+
     def target_gang(db, source_id, target_id):
         if int(source_id) == int(target_id):
             raise HTTPException(400, "A gang cannot target itself")
-        row = one(db, "SELECT id,name,tag FROM v24_gangs WHERE id=:g", g=target_id)
+        row = one(db, """SELECT target.id,target.name,target.tag
+            FROM v24_gangs source
+            JOIN accounts source_owner ON source_owner.id=source.owner_account_id
+            JOIN v24_gangs target ON target.id=:target
+            JOIN accounts target_owner ON target_owner.id=target.owner_account_id
+            WHERE source.id=:source AND source_owner.server_id=target_owner.server_id""",
+            source=source_id,target=target_id)
         if not row:
-            raise HTTPException(404, "Target gang not found")
+            raise HTTPException(404, "Target gang not found on this server")
         return dict(row)
 
     def diplomacy_payload(db, gang):
         now = int(time.time())
         db.execute(text("""UPDATE v77_gang_alliances SET status='expired',active_pair_key=NULL,ended_at=:n
-            WHERE status='pending' AND expires_at<=:n AND (left_gang_id=:g OR right_gang_id=:g)"""),
-            {"n": now, "g": gang["gang_id"]})
+            WHERE status='pending' AND expires_at<=:n AND (left_gang_id=:g OR right_gang_id=:g)
+              AND EXISTS (SELECT 1 FROM v24_gangs other
+                JOIN accounts owner ON owner.id=other.owner_account_id
+                WHERE other.id=CASE WHEN left_gang_id=:g THEN right_gang_id ELSE left_gang_id END
+                  AND owner.server_id=:server)"""),
+            {"n": now, "g": gang["gang_id"], "server": gang["server_id"]})
         db.execute(text("""UPDATE v77_gang_wars SET status='completed',active_pair_key=NULL,
             closed_at=:n,closed_reason='term_elapsed'
-            WHERE status='active' AND ends_at<=:n AND (left_gang_id=:g OR right_gang_id=:g)"""),
-            {"n": now, "g": gang["gang_id"]})
+            WHERE status='active' AND ends_at<=:n AND (left_gang_id=:g OR right_gang_id=:g)
+              AND EXISTS (SELECT 1 FROM v24_gangs other
+                JOIN accounts owner ON owner.id=other.owner_account_id
+                WHERE other.id=CASE WHEN left_gang_id=:g THEN right_gang_id ELSE left_gang_id END
+                  AND owner.server_id=:server)"""),
+            {"n": now, "g": gang["gang_id"], "server": gang["server_id"]})
         db.execute(text("""UPDATE v77_gang_wars SET status='expired',active_pair_key=NULL,
             closed_at=:n,closed_reason='request_expired'
-            WHERE status='pending' AND expires_at<=:n AND (left_gang_id=:g OR right_gang_id=:g)"""),
-            {"n": now, "g": gang["gang_id"]})
+            WHERE status='pending' AND expires_at<=:n AND (left_gang_id=:g OR right_gang_id=:g)
+              AND EXISTS (SELECT 1 FROM v24_gangs other
+                JOIN accounts owner ON owner.id=other.owner_account_id
+                WHERE other.id=CASE WHEN left_gang_id=:g THEN right_gang_id ELSE left_gang_id END
+                  AND owner.server_id=:server)"""),
+            {"n": now, "g": gang["gang_id"], "server": gang["server_id"]})
         alliances = [dict(x) for x in db.execute(text("""SELECT a.id,a.left_gang_id,a.right_gang_id,
             a.status,a.proposed_by,a.created_at,a.expires_at,a.accepted_at,
             l.name AS left_name,r.name AS right_name
             FROM v77_gang_alliances a JOIN v24_gangs l ON l.id=a.left_gang_id
             JOIN v24_gangs r ON r.id=a.right_gang_id
-            WHERE a.left_gang_id=:g OR a.right_gang_id=:g
-            ORDER BY a.id DESC LIMIT 30"""), {"g": gang["gang_id"]}).mappings().all()]
+            JOIN accounts left_owner ON left_owner.id=l.owner_account_id
+            JOIN accounts right_owner ON right_owner.id=r.owner_account_id
+            WHERE (a.left_gang_id=:g OR a.right_gang_id=:g)
+              AND left_owner.server_id=:server AND right_owner.server_id=:server
+            ORDER BY a.id DESC LIMIT 30"""), {"g": gang["gang_id"], "server": gang["server_id"]}).mappings().all()]
         wars = [dict(x) for x in db.execute(text("""SELECT w.id,w.left_gang_id,w.right_gang_id,
             w.status,w.proposed_by,w.created_at,w.expires_at,w.accepted_at,w.ends_at,w.closed_reason,
             l.name AS left_name,r.name AS right_name
             FROM v77_gang_wars w JOIN v24_gangs l ON l.id=w.left_gang_id
             JOIN v24_gangs r ON r.id=w.right_gang_id
-            WHERE w.left_gang_id=:g OR w.right_gang_id=:g
-            ORDER BY w.id DESC LIMIT 30"""), {"g": gang["gang_id"]}).mappings().all()]
+            JOIN accounts left_owner ON left_owner.id=l.owner_account_id
+            JOIN accounts right_owner ON right_owner.id=r.owner_account_id
+            WHERE (w.left_gang_id=:g OR w.right_gang_id=:g)
+              AND left_owner.server_id=:server AND right_owner.server_id=:server
+            ORDER BY w.id DESC LIMIT 30"""), {"g": gang["gang_id"], "server": gang["server_id"]}).mappings().all()]
         active_alliances = sum(1 for item in alliances if item["status"] == "active")
         return {
             "version": "V77", "gang_id": gang["gang_id"], "rank": gang["rank"],
@@ -148,15 +194,9 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
             closed_at=:n,closed_reason='term_elapsed'
             WHERE status='active' AND ends_at<=:n AND left_gang_id=:l AND right_gang_id=:r"""),
             {"n": now, "l": left, "r": right})
-        active_count = one(db, """SELECT COUNT(*) AS n FROM v77_gang_alliances
-            WHERE (status='active' OR (status='pending' AND expires_at>:now))
-              AND (left_gang_id=:g OR right_gang_id=:g)""",
-            g=gang["gang_id"], now=now)["n"]
-        target_active_count = one(db, """SELECT COUNT(*) AS n FROM v77_gang_alliances
-            WHERE (status='active' OR (status='pending' AND expires_at>:now))
-              AND (left_gang_id=:g OR right_gang_id=:g)""",
-            g=target["id"], now=now)["n"]
-        if int(active_count) >= ALLIANCE_LIMIT or int(target_active_count) >= ALLIANCE_LIMIT:
+        active_count = active_alliance_count(db, gang["gang_id"], gang["server_id"], now)
+        target_active_count = active_alliance_count(db, target["id"], gang["server_id"], now)
+        if active_count >= ALLIANCE_LIMIT or target_active_count >= ALLIANCE_LIMIT:
             raise HTTPException(409, "Either gang has reached its three-alliance limit")
         existing = one(db, """SELECT id,status FROM v77_gang_alliances
             WHERE left_gang_id=:l AND right_gang_id=:r AND status IN ('pending','active')""",
@@ -187,18 +227,13 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
             raise HTTPException(403, "The proposing leader cannot accept their own request")
         if pact["status"] != "pending" or int(pact["expires_at"]) <= int(time.time()):
             raise HTTPException(409, "Alliance request is no longer pending")
-        now = int(time.time())
-        counts = one(db, """SELECT COUNT(*) AS n FROM v77_gang_alliances
-            WHERE (status='active' OR (status='pending' AND expires_at>:now))
-              AND (left_gang_id=:g OR right_gang_id=:g)""",
-            g=gang["gang_id"], now=now)
         other_gang_id = int(pact["right_gang_id"] if int(pact["left_gang_id"]) == int(gang["gang_id"])
             else pact["left_gang_id"])
-        other_counts = one(db, """SELECT COUNT(*) AS n FROM v77_gang_alliances
-            WHERE (status='active' OR (status='pending' AND expires_at>:now))
-              AND (left_gang_id=:g OR right_gang_id=:g)""",
-            g=other_gang_id, now=now)
-        if int(counts["n"]) > ALLIANCE_LIMIT or int(other_counts["n"]) > ALLIANCE_LIMIT:
+        require_pair_server(db, gang, other_gang_id)
+        now = int(time.time())
+        counts = active_alliance_count(db, gang["gang_id"], gang["server_id"], now)
+        other_counts = active_alliance_count(db, other_gang_id, gang["server_id"], now)
+        if counts > ALLIANCE_LIMIT or other_counts > ALLIANCE_LIMIT:
             raise HTTPException(409, "Either gang has reached its three-alliance limit")
         now = int(time.time())
         changed = db.execute(text("""UPDATE v77_gang_alliances SET status='active',accepted_at=:n
@@ -217,6 +252,9 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
             raise HTTPException(404, "Alliance not found")
         if pact["status"] != "active":
             raise HTTPException(409, "Only an active alliance can be ended")
+        other_gang_id = int(pact["right_gang_id"] if int(pact["left_gang_id"]) == int(gang["gang_id"])
+            else pact["left_gang_id"])
+        require_pair_server(db, gang, other_gang_id)
         now = int(time.time())
         db.execute(text("""UPDATE v77_gang_alliances SET status='ended',
             active_pair_key=NULL,ended_at=:n WHERE id=:i AND status='active'"""),
@@ -240,22 +278,45 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         db.execute(text("""UPDATE v77_gang_wars SET status='expired',active_pair_key=NULL,
             closed_at=:n,closed_reason='request_expired'
             WHERE status='pending' AND expires_at<=:n
-              AND (left_gang_id IN (:source,:target) OR right_gang_id IN (:source,:target))"""),
-            {"n": now, "source": gang["gang_id"], "target": target["id"]})
+              AND (left_gang_id IN (:source,:target) OR right_gang_id IN (:source,:target))
+              AND EXISTS (SELECT 1 FROM v24_gangs other
+                JOIN accounts owner ON owner.id=other.owner_account_id
+                WHERE other.id=CASE WHEN left_gang_id=:source OR left_gang_id=:target
+                    THEN right_gang_id ELSE left_gang_id END
+                  AND owner.server_id=:server)"""),
+            {"n": now, "source": gang["gang_id"], "target": target["id"],
+             "server": gang["server_id"]})
         db.execute(text("""UPDATE v77_gang_alliances SET status='expired',active_pair_key=NULL,ended_at=:n
             WHERE status='pending' AND expires_at<=:n
-              AND (left_gang_id IN (:source,:target) OR right_gang_id IN (:source,:target))"""),
-            {"n": now, "source": gang["gang_id"], "target": target["id"]})
+              AND (left_gang_id IN (:source,:target) OR right_gang_id IN (:source,:target))
+              AND EXISTS (SELECT 1 FROM v24_gangs other
+                JOIN accounts owner ON owner.id=other.owner_account_id
+                WHERE other.id=CASE WHEN left_gang_id=:source OR left_gang_id=:target
+                    THEN right_gang_id ELSE left_gang_id END
+                  AND owner.server_id=:server)"""),
+            {"n": now, "source": gang["gang_id"], "target": target["id"],
+             "server": gang["server_id"]})
         db.execute(text("""UPDATE v77_gang_wars SET status='completed',active_pair_key=NULL,
             closed_at=:n,closed_reason='term_elapsed'
             WHERE status='active' AND ends_at<=:n
-              AND (left_gang_id IN (:source,:target) OR right_gang_id IN (:source,:target))"""),
-            {"n": now, "source": gang["gang_id"], "target": target["id"]})
+              AND (left_gang_id IN (:source,:target) OR right_gang_id IN (:source,:target))
+              AND EXISTS (SELECT 1 FROM v24_gangs other
+                JOIN accounts owner ON owner.id=other.owner_account_id
+                WHERE other.id=CASE WHEN left_gang_id=:source OR left_gang_id=:target
+                    THEN right_gang_id ELSE left_gang_id END
+                  AND owner.server_id=:server)"""),
+            {"n": now, "source": gang["gang_id"], "target": target["id"],
+             "server": gang["server_id"]})
         existing = one(db, """SELECT id,status FROM v77_gang_wars
             WHERE active_pair_key IS NOT NULL
               AND (left_gang_id IN (:source,:target) OR right_gang_id IN (:source,:target))
+              AND EXISTS (SELECT 1 FROM v24_gangs other
+                JOIN accounts owner ON owner.id=other.owner_account_id
+                WHERE other.id=CASE WHEN left_gang_id=:source OR left_gang_id=:target
+                    THEN right_gang_id ELSE left_gang_id END
+                  AND owner.server_id=:server)
             ORDER BY id DESC LIMIT 1""",
-            source=gang["gang_id"], target=target["id"])
+            source=gang["gang_id"], target=target["id"], server=gang["server_id"])
         if existing:
             raise HTTPException(409, "Each gang may participate in only one pending or active war at a time")
         try:
@@ -279,6 +340,9 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         war = one(db, "SELECT * FROM v77_gang_wars WHERE id=:i", i=war_id)
         if not war or gang["gang_id"] not in (war["left_gang_id"], war["right_gang_id"]):
             raise HTTPException(404, "War proposal not found")
+        other_gang_id = int(war["right_gang_id"] if int(war["left_gang_id"]) == int(gang["gang_id"])
+            else war["left_gang_id"])
+        require_pair_server(db, gang, other_gang_id)
         if int(war["proposed_by"]) == int(account.id):
             raise HTTPException(403, "The proposing leader cannot accept their own declaration")
         if war["status"] != "pending" or int(war["expires_at"]) <= int(time.time()):
@@ -302,6 +366,9 @@ def register_v77_gang_diplomacy(app, engine, current_account, db_dep):
         war = one(db, "SELECT * FROM v77_gang_wars WHERE id=:i", i=war_id)
         if not war or gang["gang_id"] not in (war["left_gang_id"], war["right_gang_id"]):
             raise HTTPException(404, "War proposal not found")
+        other_gang_id = int(war["right_gang_id"] if int(war["left_gang_id"]) == int(gang["gang_id"])
+            else war["left_gang_id"])
+        require_pair_server(db, gang, other_gang_id)
         if int(war["proposed_by"]) == int(account.id):
             raise HTTPException(403, "The proposing leader cannot reject their own declaration")
         if war["status"] != "pending":

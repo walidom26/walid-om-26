@@ -31,12 +31,15 @@ const PERSONAL_GARAGE_DASHBOARD = preload("res://scripts/systems/personal_garage
 const LAW_ENFORCEMENT_DASHBOARD = preload("res://scripts/systems/law_enforcement_dashboard.gd")
 const INTERACTION_ZONE_SCENE = preload("res://scenes/zones/InteractionZone.tscn")
 const INTERACTION_ZONE_CATALOG = preload("res://scripts/systems/interaction_zone_catalog.gd")
+const UI_THEME := preload("res://scripts/ui/wise_city_ui_theme.gd")
 const FACTION_TEST_PANEL = preload("res://scripts/ui/faction_test_panel.gd")
 const GAMEPLAY_SYSTEMS_PANEL = preload("res://scripts/ui/gameplay_systems_panel.gd")
 const LUXURY_REAL_ESTATE_DASHBOARD = preload("res://scripts/ui/luxury_real_estate_dashboard.gd")
 const DOCUMENT_WALLET_DASHBOARD = preload("res://scripts/ui/document_wallet_dashboard.gd")
 const PROPERTY_FURNITURE_TOUCH_STUDIO = preload("res://scripts/ui/property_furniture_touch_studio.gd")
 const FACTION_RECRUITMENT_PANEL = preload("res://scripts/ui/faction_recruitment_panel.gd")
+const FACTION_ARMORY_PANEL = preload("res://scripts/ui/faction_armory_panel.gd")
+const MEDICAL_STOCKROOM_PANEL = preload("res://scripts/ui/medical_stockroom_panel.gd")
 const FACTION_ROSTER_PANEL = preload("res://scripts/ui/faction_roster_panel.gd")
 const RADIO_DASHBOARD_V67 = preload("res://scripts/systems/radio_dashboard_v67.gd")
 const SURVIVAL_NEEDS_HUD = preload("res://scripts/systems/survival_needs_hud.gd")
@@ -122,6 +125,10 @@ var admin_target_input: LineEdit
 var admin_reason_input: LineEdit
 var admin_action_select: OptionButton
 var remote_players: Dictionary = {}
+var combat_selected_weapon_id := "sidearm"
+var pending_combat_weapon_id := ""
+var combat_weapon_menu: PopupMenu
+var combat_fire_cooldown := 0.0
 var ticket_subject_input: LineEdit
 var ticket_message_input: LineEdit
 var chat_message_input: LineEdit
@@ -141,6 +148,7 @@ var faction_model_select: OptionButton
 var active_server_vehicle_id := 0
 var active_vehicle_lease_token := ""
 var active_faction_lease_token := ""
+var active_v100_faction_lease := false
 var vehicle_state_elapsed := 0.0
 var world_sync_elapsed := 0.0
 var world_environment: WorldEnvironment
@@ -212,6 +220,8 @@ var personal_parking_zone: Area3D
 var active_parking_spawn_position := Vector3.ZERO
 var faction_test_panel: CanvasLayer
 var faction_recruitment_panel: CanvasLayer
+var faction_armory_panel: CanvasLayer
+var medical_stockroom_panel: CanvasLayer
 var faction_roster_panel: CanvasLayer
 var radio_dashboard_v67: CanvasLayer
 var survival_needs_hud: CanvasLayer
@@ -225,6 +235,8 @@ var property_furniture_touch_studio: CanvasLayer
 var active_property_id := ""
 
 func _ready() -> void:
+    if not get_tree().node_added.is_connected(_on_wise_city_ui_node_added):
+        get_tree().node_added.connect(_on_wise_city_ui_node_added)
     world_audio = WORLD_AUDIO_SCRIPT.new()
     world_audio.name = "WorldAudio"
     add_child(world_audio)
@@ -276,6 +288,7 @@ func _ready() -> void:
     inventory_dashboard.name = "InventoryDashboard"
     add_child(inventory_dashboard)
     inventory_dashboard.configure(self)
+    _setup_city_weapon_shop_zones()
     luxury_chat_dashboard = LUXURY_CHAT_DASHBOARD.new()
     luxury_chat_dashboard.name = "LuxuryChatDashboard"
     add_child(luxury_chat_dashboard)
@@ -283,6 +296,12 @@ func _ready() -> void:
     faction_recruitment_panel.name = "FactionRecruitmentPanel"
     add_child(faction_recruitment_panel)
     faction_recruitment_panel.call("configure", self)
+    faction_armory_panel = FACTION_ARMORY_PANEL.new()
+    faction_armory_panel.name = "FactionArmoryPanel"
+    add_child(faction_armory_panel)
+    medical_stockroom_panel = MEDICAL_STOCKROOM_PANEL.new()
+    medical_stockroom_panel.name = "MedicalStockroomPanel"
+    add_child(medical_stockroom_panel)
     faction_roster_panel = FACTION_ROSTER_PANEL.new()
     faction_roster_panel.name = "FactionRosterPanel"
     add_child(faction_roster_panel)
@@ -586,6 +605,13 @@ func _on_interaction_zone_activated(zone_id: StringName, action_key: StringName,
             var diamond_error: Error = ApiClient.interact_v96_diamond(interaction_key)
             if diamond_error != OK:
                 _set_status("تعذر إرسال تفاعل المنشأة: " + error_string(diamond_error))
+        return
+    if action_key == &"weapon_shop":
+        if is_instance_valid(inventory_dashboard):
+            inventory_dashboard.call("open_weapon_shop", str(payload.get("venue_id", zone_id)))
+            _set_status("متجر الأسلحة • %s" % str(payload.get("venue_name", zone_id)))
+        else:
+            _set_status("واجهة متجر الأسلحة غير جاهزة.")
         return
     if action_key == &"wardrobe_store":
         if is_instance_valid(player_experience_ui):
@@ -1255,6 +1281,28 @@ func _build_hud() -> void:
     _button(root, "→", Vector2(150, -119), Vector2(58, 58), "right")
     _button(root, "جري", Vector2(224, -82), Vector2(76, 58), "run")
     _button(root, "قفز", Vector2(224, -150), Vector2(76, 58), "jump")
+    _button(root, "🎯 إطلاق", Vector2(224, -218), Vector2(104, 58), "combat_fire")
+    _button(root, "↻ تلقيم", Vector2(224, -286), Vector2(104, 58), "combat_reload")
+    _button(root, "🔫 اختيار السلاح", Vector2(224, -354), Vector2(150, 58), "combat_weapon")
+    combat_weapon_menu = PopupMenu.new()
+    combat_weapon_menu.add_item("المسدس الشخصي المجاني", 0)
+    combat_weapon_menu.add_item("مسدس عادي — شخصي / عهدة", 1)
+    combat_weapon_menu.add_item("مسدس ثقيل — شخصي", 2)
+    combat_weapon_menu.add_item("مسدس مدمج — شخصي", 3)
+    combat_weapon_menu.add_item("مسدس تكتيكي — شخصي", 4)
+    combat_weapon_menu.add_item("مسدس نخبة — شخصي", 5)
+    combat_weapon_menu.add_item("Uzi — شخصي", 6)
+    combat_weapon_menu.add_item("Taser — عهدة الفصيل", 7)
+    combat_weapon_menu.add_item("SMG Advanced — شخصي / عهدة", 8)
+    combat_weapon_menu.add_item("M4 — شخصي / عهدة", 9)
+    combat_weapon_menu.add_item("AKM — شخصي / عهدة", 10)
+    combat_weapon_menu.id_pressed.connect(_on_combat_weapon_menu_selected)
+    root.add_child(combat_weapon_menu)
+    _button(root, "🛡 درع خفيف", Vector2(-320, -82), Vector2(132, 54), "armor_light")
+    _button(root, "🛡 درع متوسط", Vector2(-320, -144), Vector2(132, 54), "armor_medium")
+    _button(root, "🛡 درع ثقيل", Vector2(-320, -206), Vector2(132, 54), "armor_heavy")
+    _button(root, "حالة الدرع", Vector2(-320, -268), Vector2(132, 54), "armor_status")
+    _button(root, "نزع الدرع", Vector2(-320, -330), Vector2(132, 54), "armor_unequip")
     _button(root, "دخول/خروج", Vector2(-154, -82), Vector2(132, 58), "interact")
     _button(root, "فرامل", Vector2(-154, -150), Vector2(132, 58), "brake")
     _button(root, "فرملة يد", Vector2(-154, -218), Vector2(132, 58), "handbrake")
@@ -2636,6 +2684,8 @@ func _on_gang_hq_exit_requested() -> void:
 
 func _on_api_request_finished(operation: String, success: bool, payload: Dictionary) -> void:
     if is_instance_valid(ems_hospital): ems_hospital.call("handle_api_result", operation, success, payload)
+    if is_instance_valid(faction_armory_panel): faction_armory_panel.call("handle_api_result", operation, success, payload)
+    if is_instance_valid(medical_stockroom_panel): medical_stockroom_panel.call("handle_api_result", operation, success, payload)
     if operation == "v96_event_register" and success and str(payload.get("event_key", "")) == "diamond_facility":
         _start_diamond_state_poll()
         return
@@ -2742,9 +2792,48 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
             pending_landmark_access = false
             _set_status("رفض الخادم دخول المبنى: " + str(payload.get("detail", "تعذر التحقق من صلاحية الدخول")))
             return
+        if operation == "v24_loadout":
+            pending_combat_weapon_id = ""
         _online_feedback("فشل " + operation + ": " + str(payload.get("detail", payload)))
         return
     match operation:
+        "v24_fire":
+            _set_status("إصابة مسجلة: ضرر %d | صحة الهدف %d | الدرع امتص %d" % [
+                int(payload.get("damage", 0)), int(payload.get("target_health", 0)),
+                int(payload.get("armor_absorbed", 0))
+            ])
+        "v24_loadout":
+            if not pending_combat_weapon_id.is_empty():
+                combat_selected_weapon_id = pending_combat_weapon_id
+                pending_combat_weapon_id = ""
+            _set_status("السلاح المجهز: %s | المخزن %d | الاحتياطي %d" % [
+                str(payload.get("weapon_id", combat_selected_weapon_id)),
+                int(payload.get("ammo", 0)), int(payload.get("reserve_ammo", 0))
+            ])
+        "v24_reload":
+            _set_status("اكتمل التلقيم: %d / %d طلقة" % [
+                int(payload.get("ammo", 0)), int(payload.get("reserve_ammo", 0))
+            ])
+        "v24_armor_equip":
+            _set_status("تم تجهيز %s: حماية %d%% | متانة %d%% | المصدر: %s" % [
+                str(payload.get("item_id", "الدرع")), int(payload.get("protection_percent", 0)),
+                int(payload.get("durability", 0)),
+                "شخصي" if str(payload.get("source_kind", payload.get("source", ""))) == "personal" else "عهدة الفصيل"
+            ])
+        "v24_armor_status":
+            var armor_state: Dictionary = payload.get("armor", {}) if payload.get("armor", {}) is Dictionary else {}
+            if bool(payload.get("equipped", false)) and not armor_state.is_empty():
+                _set_status("درع مجهز: %s | حماية %d%% | متانة %d%% | %s" % [
+                    str(armor_state.get("item_id", "—")), int(armor_state.get("protection_percent", 0)),
+                    int(armor_state.get("durability", 0)),
+                    "شخصي" if str(armor_state.get("source_kind", "")) == "personal" else "فصيل"
+                ])
+            else:
+                _set_status("لا يوجد درع مجهز حالياً.")
+        "v24_armor_unequip":
+            _set_status("تم نزع الدرع. حالة الإرجاع للمخزون: " + (
+                "نعم" if bool(payload.get("returned_to_inventory", false)) else "لا — انتهت عهدة الفصيل أو لم يعد المصدر صالحاً."
+            ))
         "nearby_players":
             _show_nearby_quick_action_picker(payload)
         "rp_documents_request":
@@ -3267,9 +3356,22 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
         "vehicle_upgrade": _online_feedback("تم تثبيت " + str(payload.get("upgrade", "")) + " للمستوى " + str(payload.get("level", 0)) + " بتكلفة WC$ " + str(payload.get("cost", 0)) + ".")
         "vehicle_insurance": _online_feedback("تم تحديث التأمين/المطالبة: " + str(payload))
         "vehicle_lock": _online_feedback("تم تحديث قفل المركبة على الخادم.")
+        "v100_fleet_telemetry":
+            if is_instance_valid(vehicle):
+                vehicle.set("fuel_percent", float(payload.get("fuel_percent", vehicle.get("fuel_percent"))))
+                vehicle.set("health_percent", float(payload.get("health", 1000)) / 10.0)
+                vehicle.set("odometer_m", float(payload.get("odometer_m", vehicle.get("odometer_m"))))
+            if bool(payload.get("baseline", false)) and not active_faction_lease_token.is_empty():
+                var live_inspection_error: Error = ApiClient.v57_inspect_faction_vehicle_live(active_faction_lease_token)
+                if live_inspection_error != OK:
+                    _online_feedback("تعذر حفظ فحص استلام المركبة من القياسات الحية: " + str(live_inspection_error))
+        "v100_fleet_collision":
+            if is_instance_valid(vehicle):
+                vehicle.set("health_percent", float(payload.get("health", 1000)) / 10.0)
         "faction_vehicle_garage": _show_faction_vehicle_garage(payload)
         "faction_vehicle_dispatch":
             active_faction_lease_token = str(payload.get("lease_token", ""))
+            active_v100_faction_lease = not active_faction_lease_token.is_empty()
             var faction_model_id := str(payload.get("model_id", ""))
             if not faction_model_id.is_empty():
                 vehicle.visible = true
@@ -3281,9 +3383,14 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 vehicle.global_position = player.global_position + Vector3(3.0, 0.55, 0.0)
                 vehicle.global_rotation.y = player.global_rotation.y
                 vehicle.set("drive_enabled", false)
+                if active_v100_faction_lease:
+                    var baseline_error: Error = ApiClient.v100_faction_fleet_telemetry(active_faction_lease_token, vehicle.global_position, vehicle.rotation.y, 0.0)
+                    if baseline_error != OK: _online_feedback("تعذر إنشاء خط أساس قياس المركبة: " + str(baseline_error))
             _online_feedback("تم تسليم " + faction_model_id + " بعهدة الفصيل. اقترب من المركبة واضغط دخول/خروج للقيادة.")
         "v27_faction_vehicle_checkout":
             active_faction_lease_token = str(payload.get("lease_token", ""))
+            active_v100_faction_lease = not active_faction_lease_token.is_empty()
+            vehicle_state_elapsed = 0.0
             var v27_model_id := str(payload.get("model_id", ""))
             if not v27_model_id.is_empty():
                 vehicle.visible = true
@@ -3295,9 +3402,14 @@ func _on_api_request_finished(operation: String, success: bool, payload: Diction
                 vehicle.global_position = player.global_position + Vector3(3.0, 0.55, 0.0)
                 vehicle.global_rotation.y = player.global_rotation.y
                 vehicle.set("drive_enabled", false)
+                if active_v100_faction_lease:
+                    var v27_baseline_error: Error = ApiClient.v100_faction_fleet_telemetry(active_faction_lease_token, vehicle.global_position, vehicle.rotation.y, 0.0)
+                    if v27_baseline_error != OK: _online_feedback("تعذر إنشاء خط أساس قياس المركبة: " + str(v27_baseline_error))
             _online_feedback("تم تسليم " + v27_model_id + " بعهدة V27 للفصيل. اقترب منها واضغط دخول/خروج.")
         "faction_vehicle_return":
             active_faction_lease_token = ""
+            active_v100_faction_lease = false
+            vehicle_state_elapsed = 0.0
             vehicle.set("drive_enabled", false)
             vehicle.set_physics_process(false)
             vehicle.visible = false
@@ -3377,6 +3489,11 @@ func _on_vitals_vehicle_action_requested(vehicle_id: String, action: String, _va
     _set_status("تم تشغيل المحرك." if should_run else "تم إطفاء المحرك.")
 
 func _on_vehicle_collision_damage(amount: int, _remaining_health: float, impact_speed: float) -> void:
+    if active_v100_faction_lease and not active_faction_lease_token.is_empty():
+        var faction_error: Error = ApiClient.v100_faction_fleet_collision(active_faction_lease_token, amount, impact_speed)
+        if faction_error != OK:
+            _online_feedback("تعذر مزامنة ضرر مركبة الفصيل: " + str(faction_error))
+        return
     if active_server_vehicle_id <= 0 or active_vehicle_lease_token.is_empty():
         return
     var err: Error = ApiClient.report_vehicle_damage(active_server_vehicle_id, active_vehicle_lease_token, amount, impact_speed)
@@ -3912,6 +4029,32 @@ func _action(action: String, pressed: bool) -> void:
         "lights":
             if pressed:
                 _toggle_headlights()
+        "combat_fire":
+            if pressed:
+                _request_combat_fire()
+        "combat_reload":
+            if pressed:
+                _request_combat_reload()
+        "combat_weapon":
+            if pressed and is_instance_valid(combat_weapon_menu):
+                var viewport_size := get_viewport().get_visible_rect().size
+                combat_weapon_menu.position = Vector2(maxf(8.0, viewport_size.x - 250.0), maxf(8.0, viewport_size.y - 430.0))
+                combat_weapon_menu.popup()
+        "armor_light":
+            if pressed:
+                _request_combat_armor("armor_light")
+        "armor_medium":
+            if pressed:
+                _request_combat_armor("armor_medium")
+        "armor_heavy":
+            if pressed:
+                _request_combat_armor("armor_heavy_100")
+        "armor_status":
+            if pressed:
+                _request_combat_armor_status()
+        "armor_unequip":
+            if pressed:
+                _request_combat_armor_unequip()
         "voice":
             VoiceInterviewSystem.set_world_push_to_talk(pressed)
             var voice_button: Button = touch_buttons.get("voice")
@@ -4134,6 +4277,41 @@ func _nearest_gang_territory_key() -> String:
             best_distance = distance
             best_key = str(territory.key)
     return best_key
+
+func _setup_city_weapon_shop_zones() -> void:
+    var catalog_path := "res://data/city_venues_catalog.json"
+    if not FileAccess.file_exists(catalog_path):
+        push_warning("[WeaponShops] Missing city venue catalog.")
+        return
+    var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(catalog_path))
+    if not parsed is Dictionary:
+        push_warning("[WeaponShops] Invalid city venue catalog.")
+        return
+    for record in parsed.get("venues", []):
+        if not record is Dictionary or str(record.get("category", "")) != "weapon_shop":
+            continue
+        var coordinates: Array = record.get("entry_position", record.get("position", []))
+        if coordinates.size() != 3:
+            continue
+        var venue_id := str(record.get("id", "weapon_shop"))
+        var zone := InteractionZone.new()
+        zone.name = "WeaponShopZone_" + venue_id
+        zone.zone_id = StringName(venue_id)
+        zone.zone_title = str(record.get("name_ar", "متجر الأسلحة"))
+        zone.action_key = &"weapon_shop"
+        zone.required_faction = ""
+        zone.minimum_rank = 0
+        zone.permission_key = ""
+        zone.activation_payload = {
+            "venue_id": venue_id,
+            "venue_name": str(record.get("name_ar", "متجر الأسلحة")),
+            "category": "weapon_shop"
+        }
+        zone.zone_color = Color("#D4AF37")
+        zone.icon_text = "🔫"
+        zone.detection_radius = 3.4
+        zone.position = Vector3(float(coordinates[0]), float(coordinates[1]), float(coordinates[2]))
+        add_child(zone)
 
 func _load_city_venue_landmarks() -> Array[Dictionary]:
     var result: Array[Dictionary] = []
@@ -5253,7 +5431,11 @@ func _interact_hospital() -> void:
     match str(hospital_points[nearest_hospital_point].action):
         "exit", "garage_exit": _exit_interior()
         "ambulance_bay": _set_status("مرآب الإسعاف: منطقة تحميل ونزول سيارات الطوارئ. استخدم مدخل المركبات المخصص.")
-        "medical_store": _issue_hospital_medical_supply()
+        "medical_store", "pharmacy":
+            if is_instance_valid(medical_stockroom_panel):
+                medical_stockroom_panel.call("open_stockroom")
+            else:
+                _set_status("مستودع هيئة الإسعاف غير جاهز حالياً.")
         "reception": ems_hospital.call("_toggle")
         "triage", "exam", "ward": ems_hospital.call("_examine")
         "surgery": ems_hospital.call("_treat_hospital")
@@ -5372,17 +5554,18 @@ func _interact_police_hq() -> void:
         "investigations": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
         "swat": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
         "leadership": _request_hq_room_access(action, str(point.room_id), police_hq_floor)
-        "armory", "weapon_shop":
-            police_equipment_view = "shop" if action == "weapon_shop" else "armory"
-            if ApiClient.access_token.is_empty(): _set_status("مخزون وتجهيزات الشرطة يتطلب تسجيل الدخول.")
+        "armory", "police_armory":
+            if is_instance_valid(faction_armory_panel):
+                faction_armory_panel.call("open_for_faction", "police")
+            else:
+                _set_status("مستودع الشرطة غير جاهز حالياً.")
+        "weapon_shop":
+            police_equipment_view = "shop"
+            if ApiClient.access_token.is_empty(): _set_status("متجر الأسلحة يتطلب تسجيل الدخول.")
             else:
                 var equipment_error: Error = ApiClient.fetch_v23_police_equipment_catalog()
-                if equipment_error != OK: _set_status("تعذر تحميل مخزون الشرطة: " + str(equipment_error))
-        "training":
-            if ApiClient.access_token.is_empty(): _set_status("الاختبار الشرطي محفوظ على الخادم ويتطلب تسجيل الدخول.")
-            else:
-                var exam_error: Error = ApiClient.fetch_v23_training_exam("police_basic")
-                if exam_error != OK: _set_status("تعذر بدء اختبار الشرطة: " + str(exam_error))
+                if equipment_error != OK: _set_status("تعذر تحميل متجر الشرطة: " + str(equipment_error))
+        "training": _show_police_training_courses()
         "range": _show_police_range_training()
         "custody":
             police_custody_roster_view = false
@@ -5505,6 +5688,11 @@ func _show_faction_command_panel(roster: Dictionary) -> void:
     heading.text = "سجل الأعضاء والترقيات والتعيين في الوحدات"
     heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     column.add_child(heading)
+    var finance_button := Button.new()
+    finance_button.text = "الخزينة والمستودعات • الإدارة المالية"
+    finance_button.custom_minimum_size.y = 46
+    finance_button.pressed.connect(_open_faction_finance_panel)
+    column.add_child(finance_button)
     var roster_box := RichTextLabel.new()
     roster_box.bbcode_enabled = false
     roster_box.fit_content = false
@@ -5901,6 +6089,8 @@ func _show_faction_vehicle_garage(payload: Dictionary) -> void:
 
 func _clear_faction_vehicle_after_server_return() -> void:
     active_faction_lease_token = ""
+    active_v100_faction_lease = false
+    vehicle_state_elapsed = 0.0
     ApiClient.active_v27_faction_lease_token = ""
     if is_instance_valid(vehicle):
         vehicle.set("drive_enabled", false)
@@ -6115,6 +6305,7 @@ func _job_waypoint_direction(actor: Node3D, target_position: Vector3, distance: 
 
 
 func _process(delta: float) -> void:
+    combat_fire_cooldown = maxf(0.0, combat_fire_cooldown - delta)
     _update_job_waypoint_hud()
     _update_gps_waypoint_hud()
     if is_instance_valid(world_map_overlay) and is_instance_valid(player):
@@ -6142,7 +6333,15 @@ func _process(delta: float) -> void:
         _position_save_elapsed = 0.0
         var save_target: Node3D = vehicle if in_vehicle else player
         ApiClient.save_player_position(save_target.global_position, save_target.rotation.y)
-    if in_vehicle and active_server_vehicle_id > 0 and not active_vehicle_lease_token.is_empty():
+    if in_vehicle and active_v100_faction_lease and not active_faction_lease_token.is_empty():
+        vehicle_state_elapsed += delta
+        if vehicle_state_elapsed >= 2.0:
+            vehicle_state_elapsed = 0.0
+            var faction_speed := absf(float(vehicle.get("speed")))
+            var telemetry_error: Error = ApiClient.v100_faction_fleet_telemetry(active_faction_lease_token, vehicle.global_position, vehicle.rotation.y, faction_speed)
+            if telemetry_error != OK:
+                _online_feedback("تعذر مزامنة حالة مركبة الفصيل: " + str(telemetry_error))
+    elif in_vehicle and active_server_vehicle_id > 0 and not active_vehicle_lease_token.is_empty():
         vehicle_state_elapsed += delta
         if vehicle_state_elapsed >= 10.0:
             vehicle_state_elapsed = 0.0
@@ -6538,8 +6737,134 @@ func _input(event: InputEvent) -> void:
             _toggle_headlights()
         elif event.keycode == KEY_SPACE and get_viewport().gui_get_focus_owner() == null and is_instance_valid(player) and not in_vehicle:
             player.set("jump_requested", true)
+        elif event.keycode == KEY_F and get_viewport().gui_get_focus_owner() == null:
+            _request_combat_fire()
+        elif event.keycode == KEY_R and get_viewport().gui_get_focus_owner() == null:
+            _request_combat_reload()
         elif event.keycode == KEY_ESCAPE and is_instance_valid(rp_panel):
             rp_panel.visible = false
+
+func _find_combat_target() -> int:
+    if not is_instance_valid(camera) or not is_instance_valid(player) or in_vehicle:
+        return 0
+    var origin := camera.global_position
+    var forward := -camera.global_transform.basis.z.normalized()
+    var best_account_id := 0
+    var best_depth := INF
+    var space := get_world_3d().direct_space_state
+    for account_key in remote_players.keys():
+        var remote: Node3D = remote_players.get(account_key)
+        if not is_instance_valid(remote):
+            continue
+        var target_point := remote.global_position + Vector3.UP * 1.05
+        var offset := target_point - origin
+        var depth := offset.dot(forward)
+        if depth <= 0.0 or depth > 110.0:
+            continue
+        var perpendicular := (offset - forward * depth).length()
+        if perpendicular > maxf(0.65, depth * 0.018):
+            continue
+        var query := PhysicsRayQueryParameters3D.create(origin, target_point)
+        query.collision_mask = 1
+        query.exclude = [player.get_rid()]
+        var obstruction := space.intersect_ray(query)
+        if not obstruction.is_empty():
+            var obstruction_distance := origin.distance_to(obstruction.position)
+            if obstruction_distance + 0.45 < offset.length():
+                continue
+        if depth < best_depth:
+            best_depth = depth
+            best_account_id = int(account_key)
+    return best_account_id
+
+func _request_combat_armor(item_id: String) -> void:
+    if not is_instance_valid(player) or in_vehicle or is_handcuffed:
+        _set_status("لا يمكنك تجهيز الدرع في وضعك الحالي.")
+        return
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لتجهيز الدرع.")
+        return
+    var request_error: Error = V24Service.combat_equip_armor(item_id)
+    if request_error != OK:
+        _set_status("تعذر إرسال طلب تجهيز الدرع: " + str(request_error))
+    else:
+        _set_status("جارٍ التحقق من ملكية الدرع وتجهيزه...")
+
+func _request_combat_armor_status() -> void:
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لعرض حالة الدرع.")
+        return
+    var request_error: Error = V24Service.combat_armor_status()
+    if request_error != OK:
+        _set_status("تعذر تحميل حالة الدرع: " + str(request_error))
+
+func _request_combat_armor_unequip() -> void:
+    if not is_instance_valid(player) or in_vehicle or is_handcuffed:
+        _set_status("لا يمكنك نزع الدرع في وضعك الحالي.")
+        return
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لنزع الدرع.")
+        return
+    var request_error: Error = V24Service.combat_unequip_armor()
+    if request_error != OK:
+        _set_status("تعذر إرسال طلب نزع الدرع: " + str(request_error))
+    else:
+        _set_status("جارٍ إرجاع الدرع إلى المخزون وفق مصدر ملكيته...")
+
+func _on_combat_weapon_menu_selected(item_id: int) -> void:
+    var weapons := ["sidearm", "pistol_standard", "pistol_heavy", "pistol_compact",
+        "pistol_tactical", "pistol_elite", "uzi", "taser", "smg_advanced", "m4", "akm"]
+    if item_id < 0 or item_id >= weapons.size():
+        return
+    _request_combat_weapon_equip(weapons[item_id])
+
+func _request_combat_weapon_equip(weapon_id: String) -> void:
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لاختيار السلاح.")
+        return
+    if not is_instance_valid(player) or in_vehicle or is_handcuffed:
+        _set_status("أوقف المركبة وفك القيود قبل تبديل السلاح.")
+        return
+    pending_combat_weapon_id = weapon_id
+    var request_error: Error = V24Service.combat_loadout(weapon_id)
+    if request_error != OK:
+        pending_combat_weapon_id = ""
+        _set_status("تعذر إرسال طلب تجهيز السلاح: " + str(request_error))
+    else:
+        _set_status("جارٍ التحقق من ملكية السلاح والذخيرة لدى الخادم...")
+
+func _request_combat_reload() -> void:
+    if not is_instance_valid(player) or in_vehicle or is_handcuffed:
+        _set_status("لا يمكنك إعادة التلقيم في وضعك الحالي.")
+        return
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لإعادة التلقيم.")
+        return
+    var request_error: Error = V24Service.combat_reload()
+    if request_error != OK:
+        _set_status("تعذر إرسال طلب التلقيم: " + str(request_error))
+    else:
+        _set_status("جارٍ التحقق من الذخيرة وإعادة التلقيم من الخادم...")
+
+func _request_combat_fire() -> void:
+    if combat_fire_cooldown > 0.0:
+        return
+    if not is_instance_valid(player) or in_vehicle or is_handcuffed:
+        _set_status("لا يمكنك إطلاق النار في وضعك الحالي.")
+        return
+    if ApiClient.access_token.is_empty():
+        _set_status("سجّل الدخول أولاً لاستخدام القتال.")
+        return
+    var target_id := _find_combat_target()
+    if target_id <= 0:
+        _set_status("وجّه الكاميرا نحو لاعب قريب ومرئي للتصويب.")
+        return
+    combat_fire_cooldown = 0.25
+    var request_error: Error = V24Service.combat_fire(target_id, combat_selected_weapon_id, 20)
+    if request_error != OK:
+        _set_status("تعذر إرسال طلب الإطلاق: " + str(request_error))
+    else:
+        _set_status("تم إرسال طلب الإطلاق إلى الخادم — الهدف #%d" % target_id)
 
 func _rotate_camera(delta_pos: Vector2) -> void:
     if not camera_pivot:
@@ -6923,6 +7248,33 @@ func _show_evidence_form(case_id: int) -> void:
     column.add_child(submit)
     window.popup_centered()
 
+func _show_police_training_courses() -> void:
+    var ui := _police_window("أكاديمية الشرطة | التأهيلات المهنية", Vector2i(520, 430))
+    var column: VBoxContainer = ui["column"]
+    var heading := Label.new()
+    heading.text = "اختر الدورة المناسبة للرتبة. الاختبار والتصحيح والشهادة تُحفظ على الخادم."
+    heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(heading)
+    var courses := [
+        {"id":"police_basic","name":"التأهيل الشرطي الأساسي"},
+        {"id":"police_traffic","name":"تأهيل المرور والتحقيقات المرورية"},
+        {"id":"swat_qualification","name":"تأهيل القوات الخاصة"},
+    ]
+    for course in courses:
+        var button := Button.new()
+        button.text = "بدء الاختبار: " + str(course.name)
+        var captured_course := str(course.id)
+        button.pressed.connect(func():
+            if ApiClient.access_token.is_empty():
+                _set_status("سجّل الدخول أولاً لحفظ نتيجة الاختبار.")
+                return
+            var err: Error = ApiClient.fetch_v23_training_exam(captured_course)
+            if err != OK:
+                _set_status("تعذر فتح الاختبار: " + str(err))
+        )
+        column.add_child(button)
+    ui.window.popup_centered()
+
 func _show_police_range_training() -> void:
     police_range_hits = 0
     var ui := _police_window("ميدان التدريب الشرطي — 10 أهداف", Vector2i(460, 600))
@@ -7135,7 +7487,11 @@ func _interact_army_hq() -> void:
         "training": _show_army_training_window()
         "vehicle": _show_army_vehicle_window()
         "missions": _show_army_missions_window()
-        "armory": _show_army_armory_window()
+        "armory", "army_armory":
+            if is_instance_valid(faction_armory_panel):
+                faction_armory_panel.call("open_for_faction", "army")
+            else:
+                _set_status("مستودع الجيش غير جاهز حالياً.")
         "records": _show_army_records_window()
         "leadership": _show_army_leadership_window()
         "elevator": _show_army_elevator()
@@ -7599,6 +7955,11 @@ func _interact_guard_site() -> void:
         "access": _show_guard_access_window()
         "duty_training": _show_guard_duty_training_window()
         "vehicles": _show_guard_vehicle_window()
+        "armory", "guard_armory":
+            if is_instance_valid(faction_armory_panel):
+                faction_armory_panel.call("open_for_faction", "republican_guard")
+            else:
+                _set_status("مستودع الحرس الجمهوري غير جاهز حالياً.")
         "missions": _show_guard_missions_window()
         "permits": _show_guard_permits_window()
         "records": _show_guard_records_window()
@@ -7841,7 +8202,8 @@ func _show_guard_duty_training_window() -> void:
     column.add_child(roster_button)
     var courses := [
         {"id":"guard_security","name":"تأهيل حراسة المنشآت"},
-        {"id":"guard_convoy","name":"تأهيل المرافقة والمواكب"}
+        {"id":"guard_convoy","name":"تأهيل المرافقة والمواكب"},
+        {"id":"guard_operations","name":"إدارة عمليات الحرس"}
     ]
     for course in courses:
         var captured_course := str(course.id)
@@ -8000,3 +8362,32 @@ func set_capture_mode(enabled: bool) -> void:
         if is_instance_valid(layer):
             layer.visible = true
     _hidden_for_capture.clear()
+
+
+func _open_faction_finance_panel() -> void:
+    var finance_script := load("res://scripts/ui/faction_finance_panel.gd")
+    if finance_script == null:
+        _set_status("تعذر تحميل لوحة الخزينة والمستودعات.")
+        return
+    var finance_window := Window.new()
+    finance_window.set_script(finance_script)
+    add_child(finance_window)
+    finance_window.popup_centered()
+
+
+func _on_wise_city_ui_node_added(node: Node) -> void:
+    if node is Control:
+        call_deferred("_apply_wise_city_ui_theme", node)
+
+func _apply_wise_city_ui_theme(node: Node) -> void:
+    if not is_instance_valid(node) or not (node is Control):
+        return
+    var ancestor := node.get_parent()
+    var is_visual_root := node is PanelContainer or node is Panel or node is MarginContainer or node is VBoxContainer or node is ScrollContainer or node is TabContainer
+    while ancestor != null:
+        if ancestor.has_meta("wise_city_faction_id"):
+            return # The branded root already styles its complete subtree.
+        if is_visual_root and (ancestor is CanvasLayer or ancestor is Window or ancestor == self):
+            UI_THEME.apply(node, "", true)
+            return
+        ancestor = ancestor.get_parent()

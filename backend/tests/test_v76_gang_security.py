@@ -9,7 +9,7 @@ os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v76_gang_secu
 os.environ["JWT_SECRET"] = "test-only-v76-gang-security-secret"
 
 from fastapi.testclient import TestClient
-from app.main import app, SessionLocal, gang_security_presence_check
+from app.main import app, SessionLocal, Account, gang_security_presence_check
 from sqlalchemy import text
 
 client = TestClient(app)
@@ -175,3 +175,18 @@ def test_intrusion_presence_requires_valid_server_vertical_coordinate():
     assert alert is not None and alert["hq_no"] == hq_no
     events = client.get("/v76/gangs/security/events", headers=leader_headers).json()["events"]
     assert len([item for item in events if item["event_type"] == "intrusion"]) == 1
+
+
+def test_remote_server_account_cannot_use_another_gangs_hq_security():
+    gang_leader_id, _, hq_no = create_gang("server-scope")
+    remote_id, remote_headers = register("v76-remote-member@test.invalid","Remote Member")
+    with SessionLocal() as db:
+        gang_id = db.execute(text(
+            "SELECT gang_id FROM v24_gang_members WHERE account_id=:a"
+        ), {"a": gang_leader_id}).scalar_one()
+        db.get(Account, remote_id).server_id = "isolated-server"
+        db.execute(text("""INSERT INTO v24_gang_members(gang_id,account_id,rank,joined_at)
+            VALUES(:g,:a,'member',:now)"""), {"g":gang_id,"a":remote_id,"now":int(time.time())})
+        db.commit()
+    response = client.get("/v76/gangs/security",headers=remote_headers)
+    assert response.status_code == 403, response.text

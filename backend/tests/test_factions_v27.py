@@ -1,14 +1,14 @@
 """V27 faction facility and fleet authorization integration checks."""
-import os, tempfile
+import os, tempfile, time
 from pathlib import Path
 _tmp=tempfile.TemporaryDirectory()
 os.environ['DATABASE_URL']='sqlite:///'+str(Path(_tmp.name)/'factions.db')
 os.environ['JWT_SECRET']='test-only-faction-secret-000000000000000000'
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
-from app.main import app, SessionLocal, Account, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining
+from app.main import app, Base, SessionLocal, Account, FactionVehicleLease, FactionMembership, FactionMemberUnit, FactionVehiclePermit, V23FactionTraining, FactionPayrollProgress
 
-client=TestClient(app)
+client=TestClient(app, client=("127.0.0.27", 8000))
 r=client.post('/auth/register',json={'email':'faction@test.invalid','password':'FactionPass!123','display_name':'FactionTest'})
 assert r.status_code==200, r.text
 token=r.json()['access_token']; h={'Authorization':'Bearer '+token}
@@ -41,8 +41,11 @@ active=client.get('/v27/factions/fleet',headers=h).json()['active_checkout']
 assert active and active['model_id']=='police_sedan'
 lease_token=checkout.json()['lease_token']
 assert len(lease_token)==48
+telemetry=client.post('/v100/fleet/telemetry',headers=h,json={'lease_token':lease_token,'x':12.0,'y':0.0,'z':8.0,'heading':0.0,'speed':0.0})
+assert telemetry.status_code==200 and telemetry.json()['baseline'] is True,telemetry.text
 assert client.post('/v27/factions/vehicles/return',headers=h,json={'lease_token':lease_token}).status_code==200
-assert client.post('/v27/factions/vehicles/return',headers=h,json={'lease_token':lease_token}).status_code==404
+replayed_return=client.post('/v27/factions/vehicles/return',headers=h,json={'lease_token':lease_token})
+assert replayed_return.status_code==200 and replayed_return.json().get('replayed') is True
 # Unit-bound SWAT fleet requires both the SWAT unit and a passed qualification.
 with SessionLocal() as db:
     m=db.get(FactionMembership,account.id); m.rank=7
@@ -52,8 +55,22 @@ assert client.post('/v27/factions/vehicles/checkout',headers=h,json={'model_id':
 # A faction commander can manage only lower-ranked members while on duty.
 target_response=client.post('/auth/register',json={'email':'junior@test.invalid','password':'JuniorPass!123','display_name':'Junior'})
 assert target_response.status_code==200
-target_account_id=target_response.json()['account']['id'] if 'account' in target_response.json() else 2
+target_account_id=int(target_response.json().get('account_id') or target_response.json().get('account', {}).get('id', 0))
+assert target_account_id > 0
 with SessionLocal() as db:
+    db.add(FactionPayrollProgress(account_id=target_account_id, faction_id='police', xp=6000, updated_at=1))
+    service_ledger = Account.metadata.tables['v41_faction_service_point_ledger']
+    db.execute(service_ledger.insert(), [
+        {'task_id': target_account_id * 1000 + 1, 'account_id': target_account_id,
+         'faction_id': 'police', 'points': 40, 'source': 'V103:promotion_patrol_a',
+         'created_at': 1, 'rank_number': 0},
+        {'task_id': target_account_id * 1000 + 2, 'account_id': target_account_id,
+         'faction_id': 'police', 'points': 40, 'source': 'V103:promotion_patrol_a',
+         'created_at': 2, 'rank_number': 0},
+        {'task_id': target_account_id * 1000 + 3, 'account_id': target_account_id,
+         'faction_id': 'police', 'points': 40, 'source': 'V103:promotion_patrol_b',
+         'created_at': 3, 'rank_number': 0},
+    ])
     leader=db.get(FactionMembership,account.id); leader.rank=11; leader.on_duty=True
     db.add(FactionMembership(account_id=target_account_id,faction_id='police',rank=1,on_duty=False))
     db.commit()
@@ -125,5 +142,10 @@ with SessionLocal() as db:
     db.commit()
 armored=client.post('/v27/factions/vehicles/checkout',headers=gh,json={'model_id':'guard_armored'})
 assert armored.status_code==200,armored.text
+with SessionLocal() as db:
+    lease=db.scalar(select(FactionVehicleLease).where(FactionVehicleLease.lease_token==armored.json()['lease_token']))
+    telemetry=Base.metadata.tables['v100_faction_fleet_telemetry']
+    db.execute(telemetry.insert().values(lease_id=lease.id,account_id=guard_account.id,faction_id='republican_guard',model_id='guard_armored',x=0,y=0,z=0,heading=0,speed=0,fuel_percent=100,health=1000,odometer_m=0,last_state_at=int(time.time()),last_damage_at=0))
+    db.commit()
 assert client.post('/v27/factions/vehicles/return',headers=gh,json={'lease_token':armored.json()['lease_token']}).status_code==200
 print('PASS: faction facilities, rank-based room access, command rank/unit management, duty-gated fleet checkout, duplicate prevention, lease return, SWAT qualification, real gang/court membership and Guard armored-vehicle permit')

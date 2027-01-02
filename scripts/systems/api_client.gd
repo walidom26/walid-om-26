@@ -45,6 +45,10 @@ var active_v22_job_stage := 0
 var active_v22_job_waypoint: Dictionary = {}
 var active_v27_faction_lease_token := ""
 var active_gang_hq_session_token := ""
+var _pending_gang_fleet_requests: Dictionary = {}
+var _pending_v79_treasury_request_key := ""
+var _pending_v79_treasury_amount := 0
+var _pending_v79_treasury_reason := ""
 var _faction_payroll_active := false
 var _faction_payroll_poll_at := 0.0
 var _faction_payroll_request_pending := false
@@ -56,7 +60,7 @@ func _ready() -> void:
     api_base_url = str(ProjectSettings.get_setting("wise_city/api_base_url", "")).strip_edges().trim_suffix("/")
     set_process(true)
     _http = HTTPRequest.new()
-    _http.timeout = 20.0
+    _http.timeout = 60.0
     add_child(_http)
     _http.request_completed.connect(_on_request_completed)
     _load_config()
@@ -225,6 +229,15 @@ func fetch_v41_faction_members(search_text: String = "", status: String = "all",
 
 func fetch_v41_faction_progression() -> Error:
     return _send("v41_faction_progression", "/v41/factions/progression", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v41_faction_units() -> Error:
+    return _send("v41_faction_units", "/v41/factions/units", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v41_faction_leadership_report(limit: int = 50) -> Error:
+    return _send("v41_faction_leadership_report", "/v41/factions/leadership-report?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v41_faction_career(limit: int = 12) -> Error:
+    return _send("v41_faction_career", "/v41/factions/career?limit=" + str(clampi(limit, 1, 30)), HTTPClient.METHOD_GET, {}, true)
 
 func fetch_v41_faction_service_points_ledger(limit: int = 10) -> Error:
     return _send("v41_faction_service_points_ledger", "/v41/factions/service-points/ledger?limit=" + str(clampi(limit, 1, 50)), HTTPClient.METHOD_GET, {}, true)
@@ -523,8 +536,8 @@ func revive_v23_ems_patient(target_account_id: int, details: String = "") -> Err
 func transport_v23_ems_patient(target_account_id: int, details: String = "") -> Error:
     return _send("v23_ems_transport", "/v23/ems/transport", HTTPClient.METHOD_POST, {"target_account_id":target_account_id,"details":details}, true)
 
-func buy_shop_item(item_id: String) -> Error:
-    return _send("shop_buy", "/shop/buy", HTTPClient.METHOD_POST, {"item_id":item_id}, true)
+func buy_shop_item(item_id: String, shop_id: String = "general") -> Error:
+    return _send("shop_buy", "/shop/buy", HTTPClient.METHOD_POST, {"item_id":item_id, "shop_id":shop_id}, true)
 
 func buy_vehicle(model_id: String) -> Error:
     return _send("vehicle_buy", "/vehicles/buy", HTTPClient.METHOD_POST, {"item_id":model_id}, true)
@@ -733,35 +746,51 @@ func save_onboarding_progress(step: int, completed: bool = false) -> Error:
     return _send("onboarding_save", "/onboarding/progress", HTTPClient.METHOD_PUT, {"step":step,"completed":completed}, true)
 
 func service_vehicle(vehicle_id: int, action: String) -> Error:
-    return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service", HTTPClient.METHOD_POST, {"action":action}, true)
+    if vehicle_id <= 0 or not ["repair","refuel"].has(action): return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("vehicle_service", {"action":action})
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_service", "/vehicles/" + str(vehicle_id) + "/service", HTTPClient.METHOD_POST, body, true)
 func fetch_vehicle_catalog() -> Error:
     return _send("vehicle_catalog", "/vehicles/catalog", HTTPClient.METHOD_GET, {}, false)
 func fetch_my_vehicles() -> Error:
     return _send("vehicle_mine", "/vehicles/mine", HTTPClient.METHOD_GET, {}, true)
 func spawn_owned_vehicle(vehicle_id: int, spawn_position: Vector3 = Vector3.ZERO) -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    var body: Dictionary = {}
+    var payload: Dictionary = {}
     if spawn_position != Vector3.ZERO:
-        body = {"x":spawn_position.x,"y":spawn_position.y,"z":spawn_position.z}
+        payload = {"x":spawn_position.x,"y":spawn_position.y,"z":spawn_position.z}
+    var body := _gang_fleet_request_body("vehicle_spawn", payload)
+    if body.is_empty(): return ERR_BUSY
     return _send("vehicle_spawn", "/vehicles/%d/spawn" % vehicle_id, HTTPClient.METHOD_POST, body, true)
 func save_owned_vehicle_state(vehicle_id: int, lease_token: String, position: Vector3, heading: float, speed_mps: float) -> Error:
     if vehicle_id <= 0 or lease_token.length() < 32: return ERR_INVALID_PARAMETER
     return _send("vehicle_state", "/vehicles/%d/state" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token,"x":position.x,"y":position.y,"z":position.z,"heading":heading,"speed":speed_mps}, true)
 func report_vehicle_damage(vehicle_id: int, lease_token: String, damage: int, impact_speed: float) -> Error:
-    if vehicle_id <= 0 or lease_token.length() < 32 or damage <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_damage", "/vehicles/%d/damage" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token,"damage":damage,"impact_speed":impact_speed}, true)
+    if vehicle_id <= 0 or lease_token.length() < 32 or damage <= 0 or impact_speed < 0.0: return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("vehicle_damage",
+        {"lease_token":lease_token,"damage":damage,"impact_speed":impact_speed})
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_damage", "/vehicles/%d/damage" % vehicle_id, HTTPClient.METHOD_POST, body, true)
 func store_owned_vehicle(vehicle_id: int, lease_token: String) -> Error:
     if vehicle_id <= 0 or lease_token.length() < 32: return ERR_INVALID_PARAMETER
-    return _send("vehicle_store", "/vehicles/%d/store" % vehicle_id, HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
+    var body := _gang_fleet_request_body("vehicle_store", {"lease_token":lease_token})
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_store", "/vehicles/%d/store" % vehicle_id, HTTPClient.METHOD_POST, body, true)
 func customize_owned_vehicle(vehicle_id: int, options: Dictionary) -> Error:
     if vehicle_id <= 0 or options.is_empty(): return ERR_INVALID_PARAMETER
-    return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, options, true)
+    var body := _gang_fleet_request_body("vehicle_custom", options)
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_custom", "/vehicles/%d/customize" % vehicle_id, HTTPClient.METHOD_PATCH, body, true)
 func upgrade_owned_vehicle(vehicle_id: int, upgrade: String) -> Error:
-    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, HTTPClient.METHOD_POST, {"upgrade":upgrade}, true)
+    if vehicle_id <= 0 or not ["engine","brakes","suspension","performance"].has(upgrade): return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("vehicle_upgrade", {"upgrade":upgrade})
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_upgrade", "/vehicles/%d/upgrade" % vehicle_id, HTTPClient.METHOD_POST, body, true)
 func insure_owned_vehicle(vehicle_id: int, action: String) -> Error:
-    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("vehicle_insurance", "/vehicles/%d/insurance" % vehicle_id, HTTPClient.METHOD_POST, {"action":action}, true)
+    if vehicle_id <= 0 or not ["renew","claim"].has(action): return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("vehicle_insurance", {"action":action})
+    if body.is_empty(): return ERR_BUSY
+    return _send("vehicle_insurance", "/vehicles/%d/insurance" % vehicle_id, HTTPClient.METHOD_POST, body, true)
 func create_vehicle_sale_offer(vehicle_id: int, buyer_account_id: int, price: int) -> Error:
     if vehicle_id <= 0 or buyer_account_id <= 0 or price <= 0: return ERR_INVALID_PARAMETER
     return _send("vehicle_sale_offer", "/vehicles/%d/sale-offers" % vehicle_id, HTTPClient.METHOD_POST, {"buyer_account_id":buyer_account_id,"price":price}, true)
@@ -806,7 +835,7 @@ func dispatch_faction_vehicle(model_id: String) -> Error:
     return _send("faction_vehicle_dispatch", "/factions/garage/dispatch", HTTPClient.METHOD_POST, {"model_id":model_id}, true)
 func return_faction_vehicle(lease_token: String) -> Error:
     if lease_token.length() < 32: return ERR_INVALID_PARAMETER
-    return _send("faction_vehicle_return", "/factions/garage/return", HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
+    return _send("faction_vehicle_return", "/v57/fleet/return-live", HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
 
 func issue_medical_supply() -> Error:
     return _send("medical_supply_issue", "/medical/supplies/issue", HTTPClient.METHOD_POST, {}, true)
@@ -1083,6 +1112,14 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
             parsed = response_json.data
     var payload: Dictionary = parsed if parsed is Dictionary else ({"items":parsed} if parsed is Array else {"detail":"Invalid server response"})
     var success := result == HTTPRequest.RESULT_SUCCESS and response_code >= 200 and response_code < 300
+    if success and _pending_gang_fleet_requests.has(_pending_operation):
+        _pending_gang_fleet_requests.erase(_pending_operation)
+    elif not success and response_code in [400,401,403,404,422] and _pending_gang_fleet_requests.has(_pending_operation):
+        _pending_gang_fleet_requests.erase(_pending_operation)
+    if success and _pending_operation == "v79_treasury_create":
+        _pending_v79_treasury_request_key = ""
+        _pending_v79_treasury_amount = 0
+        _pending_v79_treasury_reason = ""
     if success and _pending_operation == "profile":
         current_account_id = int(payload.get("account_id", 0))
     if success and _pending_operation in ["faction_membership", "faction_duty"]:
@@ -1759,15 +1796,20 @@ func fetch_v73_gang_hq() -> Error:
 
 func deposit_v73_gang_vault(amount: int) -> Error:
     if amount <= 0: return ERR_INVALID_PARAMETER
-    return _send("v73_gang_vault_deposit", "/v73/gangs/vault/deposit", HTTPClient.METHOD_POST, {"amount":amount}, true)
+    var body := _gang_fleet_request_body("v73_gang_vault_deposit", {"amount":amount})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v73_gang_vault_deposit", "/v73/gangs/vault/deposit", HTTPClient.METHOD_POST, body, true)
 
 func withdraw_v73_gang_vault(amount: int) -> Error:
     if amount <= 0: return ERR_INVALID_PARAMETER
     return _send("v73_gang_vault_withdraw", "/v73/gangs/vault/withdraw", HTTPClient.METHOD_POST, {"amount":amount}, true)
 
 func purchase_v73_gang_item(item_key: String, quantity: int = 1) -> Error:
-    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 10: return ERR_INVALID_PARAMETER
-    return _send("v81_store_purchase", "/v81/gangs/store/purchase", HTTPClient.METHOD_POST, {"item_key":item_key.strip_edges(),"quantity":quantity}, true)
+    var clean_item := item_key.strip_edges()
+    if clean_item.is_empty() or quantity < 1 or quantity > 10: return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("v81_store_purchase", {"item_key":clean_item,"quantity":quantity})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v81_store_purchase", "/v81/gangs/store/purchase", HTTPClient.METHOD_POST, body, true)
 
 func start_v73_gang_training() -> Error:
     return _send("v73_gang_training_start", "/v73/gangs/training/start", HTTPClient.METHOD_POST, {}, true)
@@ -1875,10 +1917,19 @@ func fetch_v79_treasury_requests() -> Error:
     return _send("v79_treasury_list", "/v79/gangs/treasury/requests", HTTPClient.METHOD_GET, {}, true)
 
 func create_v79_treasury_request(amount: int, reason: String) -> Error:
-    if amount <= 0 or amount > 1000000 or reason.strip_edges().length() < 8 or reason.strip_edges().length() > 180:
+    var clean_reason := reason.strip_edges()
+    if amount <= 0 or amount > 1000000 or clean_reason.length() < 8 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
+    # Keep one stable idempotency key until the server confirms creation.
+    if not _pending_v79_treasury_request_key.is_empty():
+        if _pending_v79_treasury_amount != amount or _pending_v79_treasury_reason != clean_reason:
+            return ERR_BUSY
+    else:
+        _pending_v79_treasury_request_key = Crypto.new().generate_random_bytes(16).hex_encode()
+        _pending_v79_treasury_amount = amount
+        _pending_v79_treasury_reason = clean_reason
     return _send("v79_treasury_create", "/v79/gangs/treasury/requests", HTTPClient.METHOD_POST,
-        {"amount":amount,"reason":reason.strip_edges()}, true)
+        {"amount":amount,"reason":clean_reason,"request_key":_pending_v79_treasury_request_key}, true)
 
 func approve_v79_treasury_request(request_id: int) -> Error:
     if request_id <= 0: return ERR_INVALID_PARAMETER
@@ -1896,6 +1947,14 @@ func reject_v79_treasury_request(request_id: int) -> Error:
         {"request_id":request_id}, true)
 
 # V80: audited membership, invitations, ranks, discipline and audit history.
+func fetch_v80_gang_warning_history(limit: int = 50, offset: int = 0) -> Error:
+    var safe_limit := clampi(limit, 1, 100)
+    var safe_offset := clampi(offset, 0, 100000)
+    return _send("v80_warning_history",
+        "/v80/gangs/warnings?limit=" + str(safe_limit) + "&offset=" + str(safe_offset),
+        HTTPClient.METHOD_GET, {}, true)
+
+
 func fetch_v80_gang_members() -> Error:
     return _send("v80_members", "/v80/gangs/members", HTTPClient.METHOD_GET, {}, true)
 
@@ -2106,8 +2165,36 @@ func v57_return_faction_vehicle(lease_token: String, fuel_percent: int, conditio
     return _send("v57_fleet_return", "/v57/fleet/return", HTTPClient.METHOD_POST, {"lease_token":lease_token,"fuel_percent":fuel_percent,"condition":condition,"damage_note":damage_note}, true)
 
 
+func v57_inspect_faction_vehicle_live(lease_token: String) -> Error:
+    if lease_token.strip_edges().length() < 24: return ERR_INVALID_PARAMETER
+    return _send("v57_fleet_inspection_live", "/v57/fleet/inspection-live", HTTPClient.METHOD_POST, {"lease_token":lease_token}, true)
+
+
 func v57_faction_fleet_history(limit: int = 50) -> Error:
     return _send("v57_fleet_history", "/v57/fleet/history?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
+
+
+# V100 server-authoritative faction vehicle telemetry.
+func v100_faction_fleet_state() -> Error:
+    return _send("v100_fleet_state", "/v100/fleet/state", HTTPClient.METHOD_GET, {}, true)
+
+
+func v100_faction_fleet_telemetry(lease_token: String, position: Vector3, heading: float, speed_mps: float) -> Error:
+    if lease_token.strip_edges().length() < 24 or speed_mps < 0.0 or speed_mps > 100.0:
+        return ERR_INVALID_PARAMETER
+    return _send("v100_fleet_telemetry", "/v100/fleet/telemetry", HTTPClient.METHOD_POST, {
+        "lease_token":lease_token, "x":position.x, "y":position.y, "z":position.z,
+        "heading":heading, "speed":speed_mps
+    }, true)
+
+
+func v100_faction_fleet_collision(lease_token: String, damage: int, impact_speed: float) -> Error:
+    if lease_token.strip_edges().length() < 24 or damage <= 0 or damage > 100 or impact_speed < 8.0 or impact_speed > 100.0:
+        return ERR_INVALID_PARAMETER
+    return _send("v100_fleet_collision", "/v100/fleet/collision", HTTPClient.METHOD_POST, {
+        "lease_token":lease_token, "damage":damage, "impact_speed":impact_speed
+    }, true)
+
 
 
 
@@ -2197,46 +2284,91 @@ func fetch_v81_asset_movements(limit: int = 50) -> Error:
     return _send("v81_movements", "/v81/gangs/assets/movements?limit=" + str(clampi(limit, 1, 100)), HTTPClient.METHOD_GET, {}, true)
 
 func transfer_v81_storage(item_key: String, quantity: int, source: String, destination: String, reason: String) -> Error:
-    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 500 or source == destination or reason.strip_edges().length() < 8:
+    var clean_item := item_key.strip_edges()
+    var clean_reason := reason.strip_edges()
+    if clean_item.is_empty() or quantity < 1 or quantity > 500 or source == destination or clean_reason.length() < 8 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
     if not ["vault","armory","garage","field_depot"].has(source) or not ["vault","armory","garage","field_depot"].has(destination):
         return ERR_INVALID_PARAMETER
-    return _send("v81_storage_transfer", "/v81/gangs/storage/transfer", HTTPClient.METHOD_POST,
-        {"item_key":item_key,"quantity":quantity,"source":source,"destination":destination,"reason":reason.strip_edges()}, true)
+    var body := _gang_fleet_request_body("v81_storage_transfer",
+        {"item_key":clean_item,"quantity":quantity,"source":source,"destination":destination,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v81_storage_transfer", "/v81/gangs/storage/transfer", HTTPClient.METHOD_POST, body, true)
 
 func issue_v81_storage(item_key: String, quantity: int, account_id: int, location: String, reason: String) -> Error:
-    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 100 or account_id <= 0 or reason.strip_edges().length() < 8:
+    var clean_item := item_key.strip_edges()
+    var clean_reason := reason.strip_edges()
+    if clean_item.is_empty() or quantity < 1 or quantity > 100 or account_id <= 0 or clean_reason.length() < 8 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v81_storage_issue", "/v81/gangs/storage/issue", HTTPClient.METHOD_POST,
-        {"item_key":item_key,"quantity":quantity,"account_id":account_id,"location":location,"reason":reason.strip_edges()}, true)
+    if not ["vault","armory","garage","field_depot"].has(location):
+        return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("v81_storage_issue",
+        {"item_key":clean_item,"quantity":quantity,"account_id":account_id,"location":location,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v81_storage_issue", "/v81/gangs/storage/issue", HTTPClient.METHOD_POST, body, true)
 
 func return_v81_storage(item_key: String, quantity: int, reason: String) -> Error:
-    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 100 or reason.strip_edges().length() < 8:
+    var clean_item := item_key.strip_edges()
+    var clean_reason := reason.strip_edges()
+    if clean_item.is_empty() or quantity < 1 or quantity > 100 or clean_reason.length() < 8 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v81_storage_return", "/v81/gangs/storage/return", HTTPClient.METHOD_POST,
-        {"item_key":item_key,"quantity":quantity,"reason":reason.strip_edges()}, true)
+    var body := _gang_fleet_request_body("v81_storage_return",
+        {"item_key":clean_item,"quantity":quantity,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v81_storage_return", "/v81/gangs/storage/return", HTTPClient.METHOD_POST, body, true)
 
 func register_v81_fleet_vehicle(vehicle_id: int, note: String = "") -> Error:
-    if vehicle_id <= 0: return ERR_INVALID_PARAMETER
-    return _send("v81_fleet_register", "/v81/gangs/fleet/register", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id,"note":note}, true)
+    var clean_note := note.strip_edges()
+    if vehicle_id <= 0 or clean_note.length() > 180: return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("v81_fleet_register", {"vehicle_id":vehicle_id,"note":clean_note})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v81_fleet_register", "/v81/gangs/fleet/register", HTTPClient.METHOD_POST, body, true)
 
 func set_v81_fleet_status(vehicle_id: int, status: String, reason: String) -> Error:
-    if vehicle_id <= 0 or not ["available","maintenance"].has(status) or reason.strip_edges().length() < 8:
+    var clean_reason := reason.strip_edges()
+    if vehicle_id <= 0 or not ["available","maintenance"].has(status) or clean_reason.length() < 8 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v81_fleet_status", "/v81/gangs/fleet/status", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id,"status":status,"reason":reason.strip_edges()}, true)
+    var body := _gang_fleet_request_body("v81_fleet_status",
+        {"vehicle_id":vehicle_id,"status":status,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v81_fleet_status", "/v81/gangs/fleet/status", HTTPClient.METHOD_POST, body, true)
 
 func withdraw_v81_fleet_vehicle(vehicle_id: int, reason: String) -> Error:
-    if vehicle_id <= 0 or reason.strip_edges().length() < 8: return ERR_INVALID_PARAMETER
-    return _send("v81_fleet_withdraw", "/v81/gangs/fleet/withdraw", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id,"reason":reason.strip_edges()}, true)
+    var clean_reason := reason.strip_edges()
+    if vehicle_id <= 0 or clean_reason.length() < 8 or clean_reason.length() > 180: return ERR_INVALID_PARAMETER
+    var body := _gang_fleet_request_body("v81_fleet_withdraw", {"vehicle_id":vehicle_id,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v81_fleet_withdraw", "/v81/gangs/fleet/withdraw", HTTPClient.METHOD_POST, body, true)
 
 func reclaim_v81_storage(item_key: String, quantity: int, account_id: int, reason: String) -> Error:
-    if item_key.strip_edges().is_empty() or quantity < 1 or quantity > 100 or account_id <= 0 or reason.strip_edges().length() < 8:
+    var clean_item := item_key.strip_edges()
+    var clean_reason := reason.strip_edges()
+    if clean_item.is_empty() or quantity < 1 or quantity > 100 or account_id <= 0 or clean_reason.length() < 8 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v81_storage_reclaim", "/v81/gangs/storage/reclaim", HTTPClient.METHOD_POST,
-        {"item_key":item_key,"quantity":quantity,"account_id":account_id,"reason":reason.strip_edges()}, true)
+    var body := _gang_fleet_request_body("v81_storage_reclaim",
+        {"item_key":clean_item,"quantity":quantity,"account_id":account_id,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v81_storage_reclaim", "/v81/gangs/storage/reclaim", HTTPClient.METHOD_POST, body, true)
+
+
+func _gang_fleet_request_body(operation: String, payload: Dictionary) -> Dictionary:
+    var pending_value: Variant = _pending_gang_fleet_requests.get(operation, {})
+    if pending_value is Dictionary and not pending_value.is_empty():
+        var pending: Dictionary = pending_value
+        var saved_payload: Dictionary = pending.get("payload", {})
+        if saved_payload != payload:
+            return {}
+        var retry_body := payload.duplicate(true)
+        retry_body["request_id"] = str(pending.get("request_id", ""))
+        return retry_body
+    var request_id := Crypto.new().generate_random_bytes(16).hex_encode()
+    _pending_gang_fleet_requests[operation] = {
+        "request_id": request_id,
+        "payload": payload.duplicate(true)
+    }
+    var request_body := payload.duplicate(true)
+    request_body["request_id"] = request_id
+    return request_body
 
 
 # V82 gang fleet access grants and dispatch reservations.
@@ -2246,40 +2378,55 @@ func fetch_v82_fleet_access() -> Error:
 func grant_v82_fleet_access(vehicle_id: int, account_id: int, note: String = "") -> Error:
     if vehicle_id <= 0 or account_id <= 0:
         return ERR_INVALID_PARAMETER
-    return _send("v82_fleet_access_grant", "/v82/gangs/fleet/access/grant", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id,"account_id":account_id,"note":note.strip_edges()}, true)
+    var body := _gang_fleet_request_body("v82_fleet_access_grant",
+        {"vehicle_id":vehicle_id,"account_id":account_id,"note":note.strip_edges()})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v82_fleet_access_grant", "/v82/gangs/fleet/access/grant", HTTPClient.METHOD_POST, body, true)
 
 func revoke_v82_fleet_access(key_id: int, reason: String) -> Error:
-    if key_id <= 0 or reason.strip_edges().length() < 8:
+    var clean_reason := reason.strip_edges()
+    if key_id <= 0 or clean_reason.length() < 8 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v82_fleet_access_revoke", "/v82/gangs/fleet/access/revoke", HTTPClient.METHOD_POST,
-        {"key_id":key_id,"reason":reason.strip_edges()}, true)
+    var body := _gang_fleet_request_body("v82_fleet_access_revoke",
+        {"key_id":key_id,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v82_fleet_access_revoke", "/v82/gangs/fleet/access/revoke", HTTPClient.METHOD_POST, body, true)
 
 func book_v82_fleet_vehicle(vehicle_id: int) -> Error:
     if vehicle_id <= 0:
         return ERR_INVALID_PARAMETER
-    return _send("v82_fleet_book", "/v82/gangs/fleet/book", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id}, true)
+    var body := _gang_fleet_request_body("v82_fleet_book", {"vehicle_id":vehicle_id})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v82_fleet_book", "/v82/gangs/fleet/book", HTTPClient.METHOD_POST, body, true)
 
 func confirm_v82_fleet_handover(booking_id: int, reason: String = "") -> Error:
-    if booking_id <= 0:
+    var clean_reason := reason.strip_edges()
+    if booking_id <= 0 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v82_fleet_handover", "/v82/gangs/fleet/handover-confirm", HTTPClient.METHOD_POST,
-        {"booking_id":booking_id,"reason":reason.strip_edges()}, true)
+    var body := _gang_fleet_request_body("v82_fleet_handover",
+        {"booking_id":booking_id,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v82_fleet_handover", "/v82/gangs/fleet/handover-confirm", HTTPClient.METHOD_POST, body, true)
 
 func release_v82_fleet_booking(booking_id: int, reason: String = "") -> Error:
-    if booking_id <= 0:
+    var clean_reason := reason.strip_edges()
+    if booking_id <= 0 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v82_fleet_release", "/v82/gangs/fleet/release", HTTPClient.METHOD_POST,
-        {"booking_id":booking_id,"reason":reason.strip_edges()}, true)
+    var body := _gang_fleet_request_body("v82_fleet_release",
+        {"booking_id":booking_id,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v82_fleet_release", "/v82/gangs/fleet/release", HTTPClient.METHOD_POST, body, true)
 
 
 # V83 shared gang vehicle driving lease; owner-only financial/title routes remain unchanged.
 func revoke_v83_shared_driver(vehicle_id: int, reason: String) -> Error:
-    if vehicle_id <= 0 or reason.strip_edges().length() < 8:
+    var clean_reason := reason.strip_edges()
+    if vehicle_id <= 0 or clean_reason.length() < 8 or clean_reason.length() > 180:
         return ERR_INVALID_PARAMETER
-    return _send("v83_driver_revoke", "/v83/gangs/fleet/driver/revoke", HTTPClient.METHOD_POST,
-        {"vehicle_id":vehicle_id,"reason":reason.strip_edges()}, true)
+    var body := _gang_fleet_request_body("v83_driver_revoke",
+        {"vehicle_id":vehicle_id,"reason":clean_reason})
+    if body.is_empty(): return ERR_BUSY
+    return _send("v83_driver_revoke", "/v83/gangs/fleet/driver/revoke", HTTPClient.METHOD_POST, body, true)
 
 func fetch_v83_active_driver(vehicle_id: int) -> Error:
     if vehicle_id <= 0: return ERR_INVALID_PARAMETER
@@ -2377,7 +2524,142 @@ func request_rp_documents(target_account_id: int, document_type: String) -> Erro
         {"target_account_id":target_account_id,"document_type":document_type}, true)
 
 func create_rp_medical_sale(target_account_id: int, item_id: String, quantity: int = 1) -> Error:
-    if target_account_id <= 0 or not ["medkit","bandage","medicine","pills"].has(item_id) or quantity < 1 or quantity > 5:
+    if target_account_id <= 0 or not ["blood_bag","bandage","medical_kit","painkiller","medicine","pills","treatment_bag"].has(item_id) or quantity < 1 or quantity > 5:
         return ERR_INVALID_PARAMETER
     return _send("rp_medical_sale_create", "/rp/medical-sales", HTTPClient.METHOD_POST,
         {"target_account_id":target_account_id,"item_id":item_id,"quantity":quantity}, true)
+
+
+# V99 faction finance: treasury, auditable procurement and rank-gated stock custody.
+func fetch_v99_faction_finance() -> Error:
+    return _send("v99_finance_overview", "/v99/factions/finance/overview", HTTPClient.METHOD_GET, {}, true)
+
+func charge_v99_faction_fleet_expense(action: String, lease_id: int, reason: String, idempotency_key: String = "") -> Error:
+    var clean_reason := reason.strip_edges()
+    if not ["refuel", "repair"].has(action) or lease_id <= 0 or clean_reason.length() < 8 or clean_reason.length() > 200:
+        return ERR_INVALID_PARAMETER
+    var key := idempotency_key.strip_edges()
+    if key.is_empty():
+        key = Crypto.new().generate_random_bytes(24).hex_encode()
+    if key.length() < 16 or key.length() > 96:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_fleet_expense", "/v99/factions/fleet/expense", HTTPClient.METHOD_POST, {
+        "action":action,
+        "lease_id":lease_id,
+        "reason":clean_reason,
+        "idempotency_key":key
+    }, true)
+
+
+func fetch_v99_faction_fleet_history(limit: int = 50) -> Error:
+    if limit < 1 or limit > 100: return ERR_INVALID_PARAMETER
+    return _send("v99_fleet_history", "/v99/factions/fleet/history?limit=%d" % limit, HTTPClient.METHOD_GET, {}, true)
+
+
+func fetch_v99_faction_finance_summary(days: int = 30) -> Error:
+    if days < 7 or days > 90:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_finance_summary", "/v99/factions/finance/summary?days=%d" % days, HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v99_faction_finance_ledger(limit: int = 30, before_id: int = 0) -> Error:
+    if limit < 1 or limit > 100 or before_id < 0: return ERR_INVALID_PARAMETER
+    return _send("v99_finance_ledger", "/v99/factions/finance/ledger?limit=%d&before_id=%d" % [limit, before_id], HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v99_procurement_requests() -> Error:
+    return _send("v99_procurement_list", "/v99/factions/procurement", HTTPClient.METHOD_GET, {}, true)
+
+func create_v99_procurement(item_key: String, quantity: int, unit_price: int, reason: String, idempotency_key: String = "") -> Error:
+    var clean_reason := reason.strip_edges()
+    if item_key.strip_edges().length() < 3 or quantity < 1 or quantity > 100 or unit_price < 1 or unit_price > 5000000 or clean_reason.length() < 8:
+        return ERR_INVALID_PARAMETER
+    var request_key := idempotency_key.strip_edges()
+    if request_key.is_empty():
+        var crypto := Crypto.new()
+        request_key = crypto.generate_random_bytes(24).hex_encode()
+    if request_key.length() < 16 or request_key.length() > 96:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_procurement_create", "/v99/factions/procurement", HTTPClient.METHOD_POST,
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"unit_price":unit_price,"reason":clean_reason,"idempotency_key":request_key}, true)
+
+func decide_v99_procurement(request_id: int, decision: String, reason: String) -> Error:
+    if request_id <= 0 or not ["approve","reject"].has(decision) or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_procurement_decide", "/v99/factions/procurement/%d/decision" % request_id, HTTPClient.METHOD_POST,
+        {"decision":decision,"reason":reason.strip_edges()}, true)
+
+func issue_v99_faction_stock(item_key: String, quantity: int, reason: String, idempotency_key: String = "") -> Error:
+    if item_key.strip_edges().length() < 3 or quantity < 1 or quantity > 10 or reason.strip_edges().length() < 5:
+        return ERR_INVALID_PARAMETER
+    var request_key := idempotency_key.strip_edges()
+    if request_key.is_empty():
+        var crypto := Crypto.new()
+        request_key = crypto.generate_random_bytes(24).hex_encode()
+    if request_key.length() < 16 or request_key.length() > 96:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_stock_issue", "/v99/factions/stock/issue", HTTPClient.METHOD_POST,
+        {"item_key":item_key.strip_edges(),"quantity":quantity,"reason":reason.strip_edges(),"idempotency_key":request_key}, true)
+
+
+# V99 business-to-faction contracts: escrow, delivery and independent receipt confirmation.
+func fetch_v99_business_contracts() -> Error:
+    return _send("v99_business_contract_list", "/v99/factions/business-contracts", HTTPClient.METHOD_GET, {}, true)
+
+func fetch_v99_my_business_contracts() -> Error:
+    return _send("v99_business_contract_mine", "/v99/business-contracts/mine", HTTPClient.METHOD_GET, {}, true)
+
+func offer_v99_business_contract(business_id: int, faction_id: String, amount: int,
+        title: String, details: String, idempotency_key: String = "") -> Error:
+    var clean_title := title.strip_edges()
+    var clean_details := details.strip_edges()
+    if business_id <= 0 or not ["police","army","republican_guard","ems"].has(faction_id):
+        return ERR_INVALID_PARAMETER
+    if amount <= 0 or amount > 20000000 or clean_title.length() < 5 or clean_details.length() < 12:
+        return ERR_INVALID_PARAMETER
+    var request_key := idempotency_key.strip_edges()
+    if request_key.is_empty():
+        var crypto := Crypto.new()
+        request_key = crypto.generate_random_bytes(24).hex_encode()
+    if request_key.length() < 16 or request_key.length() > 96:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_offer", "/v99/business-contracts", HTTPClient.METHOD_POST,
+        {"business_id":business_id,"faction_id":faction_id,"amount":amount,
+         "title":clean_title,"details":clean_details,"idempotency_key":request_key}, true)
+
+func decide_v99_business_contract(contract_id: int, decision: String, reason: String) -> Error:
+    if contract_id <= 0 or not ["approve","reject"].has(decision) or reason.strip_edges().length() < 8:
+        return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_decide", "/v99/factions/business-contracts/%d/decide" % contract_id,
+        HTTPClient.METHOD_POST, {"decision":decision,"reason":reason.strip_edges()}, true)
+
+func mark_v99_business_contract_delivered(contract_id: int) -> Error:
+    if contract_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_deliver", "/v99/business-contracts/%d/deliver" % contract_id,
+        HTTPClient.METHOD_POST, {}, true)
+
+func confirm_v99_business_contract_delivery(contract_id: int) -> Error:
+    if contract_id <= 0: return ERR_INVALID_PARAMETER
+    return _send("v99_business_contract_confirm", "/v99/factions/business-contracts/%d/confirm" % contract_id,
+        HTTPClient.METHOD_POST, {}, true)
+
+func fetch_faction_armory() -> Error:
+    return _send("faction_armory", "/factions/armory", HTTPClient.METHOD_GET, {}, true)
+
+func collect_all_faction_armory() -> Error:
+    return _send("faction_armory_collect_all", "/factions/armory/collect-all", HTTPClient.METHOD_POST, {}, true)
+
+func fetch_medical_stockroom() -> Error:
+    return _send("medical_stockroom", "/medical/stockroom", HTTPClient.METHOD_GET, {}, true)
+
+func collect_medical_stockroom_item(item_id: String) -> Error:
+    if item_id.strip_edges().is_empty():
+        return ERR_INVALID_PARAMETER
+    return _send("medical_stockroom_collect", "/medical/stockroom/collect/" + item_id.strip_edges().uri_encode(), HTTPClient.METHOD_POST, {}, true)
+
+func sell_ems_medical_item(target_account_id: int, item_id: String, quantity: int = 1) -> Error:
+    if target_account_id <= 0 or item_id.strip_edges().is_empty() or quantity < 1 or quantity > 5:
+        return ERR_INVALID_PARAMETER
+    return _send("ems_medical_sale", "/rp/medical-sales", HTTPClient.METHOD_POST,
+        {"target_account_id": target_account_id, "item_id": item_id.strip_edges(), "quantity": quantity}, true)
+
+func fetch_nearby_ems_medical_buyers() -> Error:
+    return _send("ems_medical_sales_nearby", "/rp/medical-sales/nearby", HTTPClient.METHOD_GET, {}, true)

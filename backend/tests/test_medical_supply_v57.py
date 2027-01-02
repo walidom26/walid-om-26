@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from app.main import app, SessionLocal, Account, FactionMembership, PlayerState, MedicalState, PlayerItem, RpMedicalSupplyIssue, RpMedicalCareLog
 
-client = TestClient(app)
+client = TestClient(app, client=("127.0.0.57", 8000))
 
 
 def register(email, name):
@@ -32,7 +32,7 @@ with SessionLocal() as db:
     db.add_all([
         PlayerState(account_id=caller.id, x=10, y=0, z=20),
         PlayerState(account_id=medic.id, x=11, y=0, z=20),
-        FactionMembership(account_id=medic.id, faction_id="ems", rank=4, on_duty=True),
+        FactionMembership(account_id=medic.id, faction_id="ems", rank=6, on_duty=True),
         MedicalState(account_id=caller.id, health=50, is_down=False),
     ])
     db.commit()

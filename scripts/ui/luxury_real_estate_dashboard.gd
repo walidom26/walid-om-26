@@ -1,4 +1,5 @@
 extends CanvasLayer
+const UI_THEME := preload("res://scripts/ui/wise_city_ui_theme.gd")
 ## Mobile-first real-estate dashboard. Purchases route through GameCore's
 ## validated property service; the catalogue is display data, not ownership state.
 
@@ -16,6 +17,7 @@ func configure(game_root: Node) -> void:
     _offers = PROPERTY_SYSTEM.get_catalog()
     layer = 35
     _build()
+    UI_THEME.apply(self, "", true)
 
 func _build() -> void:
     var open_button := Button.new()

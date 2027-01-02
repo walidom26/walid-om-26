@@ -83,6 +83,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
         checkpoint_keys_json: Mapped[str] = mapped_column(Text)
         max_players: Mapped[int] = mapped_column(Integer, default=100)
         created_by: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
+        server_id: Mapped[str] = mapped_column(String(40), default="main", index=True)
         created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
         started_at: Mapped[int] = mapped_column(Integer, default=0)
         settled_at: Mapped[int] = mapped_column(Integer, default=0)
@@ -116,13 +117,22 @@ def register_v52(app, context: dict[str, Any]) -> None:
 
     class V52WeeklyRaceSchedule(Base):
         __tablename__ = "v52_weekly_race_schedule"
-        week_key: Mapped[str] = mapped_column(String(12), primary_key=True)
+        week_key: Mapped[str] = mapped_column(String(64), primary_key=True)
         race_id: Mapped[int] = mapped_column(ForeignKey("v52_races.id"), unique=True, index=True)
         scheduled_start_at: Mapped[int] = mapped_column(Integer, index=True)
         status: Mapped[str] = mapped_column(String(16), default="scheduled", index=True)
         created_at: Mapped[int] = mapped_column(Integer, default=0)
 
     Base.metadata.create_all(bind=engine)
+    # Upgrade existing V52 databases without dropping race history.
+    from sqlalchemy import inspect
+    if "server_id" not in {column["name"] for column in inspect(engine).get_columns("v52_races")}:
+        with engine.begin() as connection:
+            connection.execute(text("ALTER TABLE v52_races ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"))
+    with engine.begin() as connection:
+        connection.execute(text("CREATE INDEX IF NOT EXISTS ix_v52_races_server_id ON v52_races(server_id)"))
+        if engine.dialect.name == "postgresql":
+            connection.execute(text("ALTER TABLE v52_weekly_race_schedule ALTER COLUMN week_key TYPE VARCHAR(64)"))
 
     class CheckpointDefinition(BaseModel):
         key: str = Field(min_length=1, max_length=64)
@@ -152,16 +162,17 @@ def register_v52(app, context: dict[str, Any]) -> None:
 
 
 
-    def _ensure_weekly_race(db: Session, creator_id: int):
+    def _ensure_weekly_race(db: Session, creator_id: int, server_id: str):
         now = int(datetime.now(timezone.utc).timestamp())
         pending = db.scalars(select(V52WeeklyRaceSchedule).where(
             V52WeeklyRaceSchedule.status.in_(["scheduled", "running"]),
             V52WeeklyRaceSchedule.scheduled_start_at <= now,
+            V52WeeklyRaceSchedule.week_key.like(server_id + "|%"),
         ).order_by(V52WeeklyRaceSchedule.scheduled_start_at.asc()).limit(4)).all()
         for previous in pending:
-            _advance_weekly_race(db, previous)
+            _advance_weekly_race(db, previous, server_id)
         scheduled_utc = next_weekly_race_start()
-        week_key = scheduled_utc.astimezone(WEEKLY_RACE_TIMEZONE).strftime("%G-W%V")
+        week_key = server_id + "|" + scheduled_utc.astimezone(WEEKLY_RACE_TIMEZONE).strftime("%G-W%V")
         existing = db.get(V52WeeklyRaceSchedule, week_key)
         if existing:
             return existing
@@ -172,7 +183,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
             {"key": "south_curve", "x": 48.0, "y": 0.0, "z": 48.0, "radius": 14.0},
             {"key": "finish", "x": 0.0, "y": 0.0, "z": 72.0, "radius": 14.0},
         ]
-        race = V52Race(title="سباق الجمعة الأسبوعي", status="open", checkpoint_keys_json=json.dumps(points, ensure_ascii=False), max_players=100, created_by=creator_id)
+        race = V52Race(title="سباق الجمعة الأسبوعي", status="open", checkpoint_keys_json=json.dumps(points, ensure_ascii=False), max_players=100, created_by=creator_id, server_id=server_id)
         db.add(race)
         db.flush()
         schedule = V52WeeklyRaceSchedule(week_key=week_key, race_id=race.id, scheduled_start_at=int(scheduled_utc.timestamp()), status="scheduled", created_at=now)
@@ -188,18 +199,23 @@ def register_v52(app, context: dict[str, Any]) -> None:
                 raise
             return winner
 
-    def _settle_race(db: Session, race_id: int):
-        race = db.scalar(select(V52Race).where(V52Race.id == race_id).with_for_update())
+    def _settle_race(db: Session, race_id: int, server_id: str):
+        race = db.scalar(select(V52Race).where(V52Race.id == race_id, V52Race.server_id == server_id).with_for_update())
         if not race or race.status != "running":
             return None
-        entries = db.scalars(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id).with_for_update()).all()
+        entries = db.scalars(select(V52RaceEntry).join(Account, Account.id == V52RaceEntry.account_id).where(
+            V52RaceEntry.race_id == race_id, Account.server_id == server_id
+        ).with_for_update()).all()
         unfinished = [entry for entry in entries if entry.status != "finished"]
         now = int(datetime.now(timezone.utc).timestamp())
         if unfinished and now - race.started_at < 900:
             return None
         for entry in unfinished:
             entry.status = "dnf"
-        rows = db.scalars(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id, V52RaceEntry.status == "finished").order_by(V52RaceEntry.finished_at.asc(), V52RaceEntry.id.asc()).limit(10).with_for_update()).all()
+        rows = db.scalars(select(V52RaceEntry).join(Account, Account.id == V52RaceEntry.account_id).where(
+            V52RaceEntry.race_id == race_id, V52RaceEntry.status == "finished",
+            Account.server_id == server_id
+        ).order_by(V52RaceEntry.finished_at.asc(), V52RaceEntry.id.asc()).limit(10).with_for_update()).all()
         rewards = [(1, 1_000_000, 15), (2, 700_000, 10), (3, 400_000, 5), (4, 200_000, 0), (5, 100_000, 0), (6, 50_000, 0), (7, 28_000, 0), (8, 14_000, 0), (9, 7_000, 0), (10, 5_000, 0)]
         results = []
         for row, (place, cash, gold) in zip(rows, rewards):
@@ -225,16 +241,20 @@ def register_v52(app, context: dict[str, Any]) -> None:
         db.commit()
         return {"race_id": race_id, "status": "finished", "prizes": results}
 
-    def _advance_weekly_race(db: Session, schedule):
+    def _advance_weekly_race(db: Session, schedule, server_id: str):
         schedule = db.scalar(select(V52WeeklyRaceSchedule).where(V52WeeklyRaceSchedule.week_key == schedule.week_key).with_for_update()) or schedule
-        race = db.scalar(select(V52Race).where(V52Race.id == schedule.race_id).with_for_update())
+        race = db.scalar(select(V52Race).where(
+            V52Race.id == schedule.race_id, V52Race.server_id == server_id
+        ).with_for_update())
         if race is None:
             schedule.status = "invalid"
             db.commit()
             return None
         now = int(datetime.now(timezone.utc).timestamp())
         if schedule.status == "scheduled" and now >= schedule.scheduled_start_at:
-            entries = db.scalars(select(V52RaceEntry).where(V52RaceEntry.race_id == race.id)).all()
+            entries = db.scalars(select(V52RaceEntry).join(Account, Account.id == V52RaceEntry.account_id).where(
+                V52RaceEntry.race_id == race.id, Account.server_id == server_id
+            )).all()
             if entries:
                 race.status = "running"
                 race.started_at = now
@@ -250,7 +270,7 @@ def register_v52(app, context: dict[str, Any]) -> None:
                 schedule.status = "missed"
             db.commit()
         elif schedule.status == "running" and race.status == "running" and now - race.started_at >= 900:
-            _settle_race(db, race.id)
+            _settle_race(db, race.id, server_id)
         return race
 
     def _my_race_entry(db: Session, race_id: int, account_id):
@@ -261,8 +281,10 @@ def register_v52(app, context: dict[str, Any]) -> None:
             return None
         return {"id": entry.id, "status": entry.status, "next_checkpoint": entry.next_checkpoint, "vehicle_id": entry.vehicle_id}
 
-    def _race_payload(db: Session, race, account_id=None):
-        entries = db.scalars(select(V52RaceEntry).where(V52RaceEntry.race_id == race.id)).all()
+    def _race_payload(db: Session, race, account_id=None, server_id="main"):
+        entries = db.scalars(select(V52RaceEntry).join(Account, Account.id == V52RaceEntry.account_id).where(
+            V52RaceEntry.race_id == race.id, Account.server_id == server_id
+        )).all()
         return {
             "id": race.id,
             "title": race.title,
@@ -292,29 +314,29 @@ def register_v52(app, context: dict[str, Any]) -> None:
         keys = [item["key"].strip() for item in checkpoints]
         if any(not k or len(k) > 64 for k in keys) or len(set(keys)) != len(keys):
             raise HTTPException(400, "نقاط المسار غير صالحة أو مكررة")
-        race = V52Race(title=data.title.strip(), checkpoint_keys_json=json.dumps(checkpoints), max_players=data.max_players, created_by=account.id)
+        race = V52Race(title=data.title.strip(), checkpoint_keys_json=json.dumps(checkpoints), max_players=data.max_players, created_by=account.id, server_id=account.server_id)
         db.add(race)
         db.commit()
         db.refresh(race)
-        return _race_payload(db, race, account.id)
+        return _race_payload(db, race, account.id, account.server_id)
 
     @app.get("/v52/races/schedule")
     def v52_weekly_race_schedule(account=Depends(current_account), db: Session = Depends(race_write_db_dep)):
-        schedule = _ensure_weekly_race(db, account.id)
-        race = _advance_weekly_race(db, schedule)
+        schedule = _ensure_weekly_race(db, account.id, account.server_id)
+        race = _advance_weekly_race(db, schedule, account.server_id)
         now = int(datetime.now(timezone.utc).timestamp())
-        return {"timezone": "Africa/Algiers", "weekday": "Friday", "local_start": "20:00", "week_key": schedule.week_key, "race_id": schedule.race_id, "status": schedule.status, "scheduled_start_at": schedule.scheduled_start_at, "seconds_until_start": max(0, schedule.scheduled_start_at - now), "race_status": race.status if race else "invalid", "max_players": 100}
+        return {"timezone": "Africa/Algiers", "weekday": "Friday", "local_start": "20:00", "week_key": schedule.week_key.split("|", 1)[-1], "race_id": schedule.race_id, "status": schedule.status, "scheduled_start_at": schedule.scheduled_start_at, "seconds_until_start": max(0, schedule.scheduled_start_at - now), "race_status": race.status if race else "invalid", "max_players": 100}
 
     @app.get("/v52/races")
     def v52_list_races(account=Depends(current_account), db: Session = Depends(race_write_db_dep)):
-        schedule = _ensure_weekly_race(db, account.id)
-        _advance_weekly_race(db, schedule)
-        rows = db.scalars(select(V52Race).order_by(V52Race.id.desc()).limit(50)).all()
-        return [_race_payload(db, race, account.id) for race in rows]
+        schedule = _ensure_weekly_race(db, account.id, account.server_id)
+        _advance_weekly_race(db, schedule, account.server_id)
+        rows = db.scalars(select(V52Race).where(V52Race.server_id == account.server_id).order_by(V52Race.id.desc()).limit(50)).all()
+        return [_race_payload(db, race, account.id, account.server_id) for race in rows]
 
     @app.post("/v52/races/{race_id}/join")
     def v52_join_race(race_id: int, data: RaceJoinIn, account=Depends(current_account), db: Session = Depends(race_write_db_dep)):
-        race = db.scalar(select(V52Race).where(V52Race.id == race_id).with_for_update())
+        race = db.scalar(select(V52Race).where(V52Race.id == race_id, V52Race.server_id == account.server_id).with_for_update())
         if not race or race.status != "open":
             raise HTTPException(404, "السباق غير متاح للتسجيل")
         schedule = db.scalar(select(V52WeeklyRaceSchedule).where(V52WeeklyRaceSchedule.race_id == race_id))
@@ -323,7 +345,9 @@ def register_v52(app, context: dict[str, Any]) -> None:
         existing = db.scalar(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id, V52RaceEntry.account_id == account.id))
         if existing:
             return {"joined": True, "entry_id": existing.id}
-        total = len(db.scalars(select(V52RaceEntry.id).where(V52RaceEntry.race_id == race_id)).all())
+        total = len(db.scalars(select(V52RaceEntry.id).join(Account, Account.id == V52RaceEntry.account_id).where(
+            V52RaceEntry.race_id == race_id, Account.server_id == account.server_id
+        )).all())
         if total >= race.max_players:
             raise HTTPException(409, "اكتمل العدد الأقصى للمتسابقين")
         profile = db.scalar(select(Profile).where(Profile.account_id == account.id))
@@ -344,14 +368,20 @@ def register_v52(app, context: dict[str, Any]) -> None:
 
     @app.post("/v52/races/{race_id}/start")
     def v52_start_race(race_id: int, account=Depends(admin_account), db: Session = Depends(race_write_db_dep)):
-        race = db.scalar(select(V52Race).where(V52Race.id == race_id).with_for_update())
+        race = db.scalar(select(V52Race).where(
+            V52Race.id == race_id, V52Race.server_id == account.server_id
+        ).with_for_update())
         if not race or race.status != "open":
             raise HTTPException(409, "لا يمكن بدء هذا السباق")
-        if not db.scalar(select(V52RaceEntry.id).where(V52RaceEntry.race_id == race_id)):
+        if not db.scalar(select(V52RaceEntry.id).join(Account, Account.id == V52RaceEntry.account_id).where(
+            V52RaceEntry.race_id == race_id, Account.server_id == account.server_id
+        )):
             raise HTTPException(409, "لا يوجد متسابقون مسجلون")
         race.status = "running"
         race.started_at = int(datetime.now(timezone.utc).timestamp())
-        entries = db.scalars(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id)).all()
+        entries = db.scalars(select(V52RaceEntry).join(Account, Account.id == V52RaceEntry.account_id).where(
+            V52RaceEntry.race_id == race_id, Account.server_id == account.server_id
+        )).all()
         for entry in entries:
             entry.status = "registered"
             entry.next_checkpoint = 0
@@ -360,11 +390,11 @@ def register_v52(app, context: dict[str, Any]) -> None:
             entry.status = "racing"
             entry.last_checkpoint_at = 0
         db.commit()
-        return _race_payload(db, race)
+        return _race_payload(db, race, account.id, account.server_id)
 
     @app.post("/v52/races/{race_id}/checkpoint")
     def v52_race_checkpoint(race_id: int, data: CheckpointIn, account=Depends(current_account), db: Session = Depends(race_write_db_dep)):
-        race = db.get(V52Race, race_id)
+        race = db.scalar(select(V52Race).where(V52Race.id == race_id, V52Race.server_id == account.server_id))
         if not race or race.status != "running":
             raise HTTPException(409, "السباق غير نشط")
         entry = db.scalar(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id, V52RaceEntry.account_id == account.id).with_for_update())
@@ -399,15 +429,18 @@ def register_v52(app, context: dict[str, Any]) -> None:
 
     @app.get("/v52/races/{race_id}/leaderboard")
     def v52_race_leaderboard(race_id: int, account=Depends(current_account), db: Session = Depends(db_dep)):
-        race = db.get(V52Race, race_id)
+        race = db.scalar(select(V52Race).where(V52Race.id == race_id, V52Race.server_id == account.server_id))
         if not race:
             raise HTTPException(404, "السباق غير موجود")
-        rows = db.scalars(select(V52RaceEntry).where(V52RaceEntry.race_id == race_id, V52RaceEntry.status == "finished").order_by(V52RaceEntry.finished_at.asc(), V52RaceEntry.id.asc())).all()
+        rows = db.scalars(select(V52RaceEntry).join(Account, Account.id == V52RaceEntry.account_id).where(
+            V52RaceEntry.race_id == race_id, V52RaceEntry.status == "finished",
+            Account.server_id == account.server_id
+        ).order_by(V52RaceEntry.finished_at.asc(), V52RaceEntry.id.asc())).all()
         return [{"place": i + 1, "account_id": row.account_id, "display_name": row.display_name, "elapsed_seconds": row.finished_at - row.started_at} for i, row in enumerate(rows)]
 
     @app.post("/v52/races/{race_id}/settle")
     def v52_settle_race(race_id: int, account=Depends(admin_account), db: Session = Depends(race_write_db_dep)):
-        result = _settle_race(db, race_id)
+        result = _settle_race(db, race_id, account.server_id)
         if result is None:
             raise HTTPException(409, "السباق غير قابل للتسوية أو لم تنتهِ مهلة المشاركين")
         return result

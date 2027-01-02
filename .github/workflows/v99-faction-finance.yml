@@ -1,0 +1,54 @@
+name: V99 Faction Finance Integrity
+# V102 Arabic finance summary UI contract is included in this verification batch.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "backend/app/v99_faction_finance.py"
+      - "backend/app/v100_faction_fleet_telemetry.py"
+      - "backend/app/v57_faction_fleet.py"
+      - "backend/app/factions_v27.py"
+      - "backend/tests/test_v57_faction_fleet_live.py"
+      - "backend/app/main.py"
+      - "backend/tests/test_v99_faction_finance.py"
+      - "backend/tests/test_v100_faction_fleet_telemetry.py"
+      - "scripts/main.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/ui/faction_finance_panel.gd"
+      - "tests/test_v99_faction_finance_ui.py"
+      - ".github/workflows/v99-faction-finance.yml"
+  push:
+    branches: [main]
+    paths:
+      - "backend/app/v99_faction_finance.py"
+      - "backend/app/v100_faction_fleet_telemetry.py"
+      - "backend/app/main.py"
+      - "backend/tests/test_v99_faction_finance.py"
+      - "backend/tests/test_v100_faction_fleet_telemetry.py"
+      - "scripts/main.gd"
+      - "scripts/systems/api_client.gd"
+      - "scripts/ui/faction_finance_panel.gd"
+      - "tests/test_v99_faction_finance_ui.py"
+      - ".github/workflows/v99-faction-finance.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  faction-finance:
+    runs-on: ubuntu-24.04
+    env:
+      APP_ENV: test
+      PYTHONPATH: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test runner
+        run: python -m pip install --disable-pip-version-check -r backend/requirements.txt pytest
+      - name: Compile and test faction finance backend and Godot contracts
+        run: |
+          python -m py_compile backend/app/main.py backend/app/v99_faction_finance.py backend/app/v100_faction_fleet_telemetry.py backend/app/v57_faction_fleet.py backend/app/factions_v27.py
+          python -m pytest -q backend/tests/test_v99_faction_finance.py backend/tests/test_v100_faction_fleet_telemetry.py backend/tests/test_v57_faction_fleet_live.py tests/test_v99_faction_finance_ui.py

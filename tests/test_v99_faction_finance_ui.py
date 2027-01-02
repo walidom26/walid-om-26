@@ -58,6 +58,22 @@ def test_approval_controls_are_hidden_without_decision_permission_and_issue_ack_
     assert "if can_decide and str(entry.get" not in PANEL[PANEL.index("func _on_api_result"):PANEL.index("func _render_stock")]
 
 
+
+def test_finance_summary_period_selector_uses_supported_server_ranges():
+    assert "for period_days in [7, 30, 60, 90]:" in PANEL
+    assert "set_item_metadata(summary_period_select.item_count - 1, period_days)" in PANEL
+    assert "func _selected_summary_period_days() -> int:" in PANEL
+    assert "return days if days in [7, 30, 60, 90] else 30" in PANEL
+
+
+def test_finance_summary_period_changes_request_server_report_without_local_recalculation():
+    assert "summary_period_select.item_selected.connect(_on_summary_period_selected)" in PANEL
+    assert "ApiClient.fetch_v99_faction_finance_summary(days)" in PANEL
+    assert "ApiClient.fetch_v99_faction_finance_summary(_selected_summary_period_days())" in PANEL
+    assert "elif child == summary_period_row or child == summary_list:" in PANEL
+    assert "_render_finance_summary(payload)" in PANEL
+
+
 def test_finance_dashboard_displays_server_reported_payroll_expense():
     assert "var payroll_label: Label" in PANEL
     assert "رواتب آخر 30 يوماً" in PANEL
@@ -145,3 +161,166 @@ def test_v57_live_fleet_inspection_and_return_are_server_derived():
     main = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
     assert "ApiClient.v57_inspect_faction_vehicle_live(active_faction_lease_token)" in main
     assert 'bool(payload.get("baseline", false))' in main
+
+
+def test_v102_finance_summary_is_connected_to_the_faction_console():
+    assert '"/v99/factions/finance/summary?days=%d"' in API
+    assert 'func fetch_v99_faction_finance_summary(days: int = 30)' in API
+    assert 'ApiClient.fetch_v99_faction_finance_summary(_selected_summary_period_days())' in PANEL
+    assert 'summary_period_select.item_selected.connect(_on_summary_period_selected)' in PANEL
+    assert '"v99_finance_summary":' in PANEL
+    assert 'payload.get("current_balance") != null' in PANEL
+    assert '"التقرير المالي"' in PANEL
+
+
+def test_faction_leadership_dashboard_uses_server_progression_roster_and_audit():
+    assert 'func fetch_v41_faction_progression()' in API
+    assert 'func fetch_v41_faction_members(' in API
+    assert 'func fetch_v42_faction_audit(' in API
+    assert 'ApiClient.fetch_v41_faction_progression()' in PANEL
+    assert 'ApiClient.fetch_v41_faction_members("", "all", "rank_desc", 1, 50)' in PANEL
+    assert 'ApiClient.fetch_v42_faction_audit(40)' in PANEL
+    assert 'func _render_leadership_progression(payload: Dictionary)' in PANEL
+    assert 'func _render_leadership_members(payload: Dictionary)' in PANEL
+    assert 'func _render_leadership_audit(payload: Dictionary)' in PANEL
+    assert 'int(payload.get("rank_number", -1)) >= 11' in PANEL
+
+
+def test_faction_progression_renders_rank_ladder_and_server_xp_progress():
+    assert 'UI_THEME.faction_accent(str(payload.get("faction_id", "")))' in PANEL
+    assert 'payload.get("rank_catalog", [])' in PANEL
+    assert 'payload.get("rank_distribution", [])' in PANEL
+    assert 'ProgressBar.new()' in PANEL
+    assert 'اكتملت نقاط الرتبة — بانتظار قرار القيادة' in PANEL
+    assert 'رتبتك الحالية' in PANEL and 'الرتبة القادمة' in PANEL
+    assert 'entry.get("required_xp", 0)' in PANEL
+
+
+def test_faction_finance_console_is_phone_responsive_and_wraps_controls():
+    assert "size = Vector2i(420, 720)" in PANEL
+    assert "min_size = Vector2i(340, 480)" in PANEL
+    assert "var metrics := HFlowContainer.new()" in PANEL
+    assert "var tabs := HFlowContainer.new()" in PANEL
+
+
+def test_fleet_expense_client_rejects_invalid_lease_reason_and_idempotency_key():
+    start = API.index("func charge_v99_faction_fleet_expense(")
+    end = API.index("\nfunc fetch_v99_faction_fleet_history", start)
+    source = API[start:end]
+    assert "lease_id <= 0" in source
+    assert "clean_reason.length() < 8" in source
+    assert "clean_reason.length() > 200" in source
+    assert "key.length() < 16 or key.length() > 96" in source
+    assert '"reason":clean_reason' in source
+
+
+def test_v79_treasury_client_reuses_request_key_until_server_acknowledges():
+    assert 'var _pending_v79_treasury_request_key := ""' in API
+    assert 'Crypto.new().generate_random_bytes(16).hex_encode()' in API
+    assert '"request_key":_pending_v79_treasury_request_key' in API
+    assert '_pending_v79_treasury_amount != amount' in API
+    assert '_pending_v79_treasury_reason != clean_reason' in API
+    assert 'return ERR_BUSY' in API
+    assert 'if success and _pending_operation == "v79_treasury_create":' in API
+    assert '_pending_v79_treasury_request_key = ""' in API
+
+
+def test_v82_fleet_client_reuses_request_ids_until_server_acknowledges():
+    assert 'var _pending_gang_fleet_requests: Dictionary = {}' in API
+    helper_start = API.index("func _gang_fleet_request_body(")
+    helper_end = API.index("\n# V82 gang fleet access grants", helper_start)
+    helper = API[helper_start:helper_end]
+    assert 'Crypto.new().generate_random_bytes(16).hex_encode()' in helper
+    assert 'saved_payload != payload' in helper
+    assert 'retry_body["request_id"]' in helper
+    assert '_pending_gang_fleet_requests[operation]' in helper
+    assert 'if success and _pending_gang_fleet_requests.has(_pending_operation):' in API
+    assert '_pending_gang_fleet_requests.erase(_pending_operation)' in API
+    for method, operation in (
+        ("grant_v82_fleet_access", "v82_fleet_access_grant"),
+        ("revoke_v82_fleet_access", "v82_fleet_access_revoke"),
+        ("book_v82_fleet_vehicle", "v82_fleet_book"),
+        ("confirm_v82_fleet_handover", "v82_fleet_handover"),
+        ("release_v82_fleet_booking", "v82_fleet_release"),
+    ):
+        start = API.index("func " + method + "(")
+        end = API.find("\nfunc ", start + 6)
+        if end < 0:
+            end = len(API)
+        section = API[start:end]
+        assert f'_gang_fleet_request_body("{operation}"' in section
+        assert "return ERR_BUSY" in section
+
+
+def test_v83_driver_revoke_client_reuses_request_id_until_server_acknowledges():
+    assert 'var _pending_gang_fleet_requests: Dictionary = {}' in API
+    helper_start = API.index("func _gang_fleet_request_body(")
+    helper_end = API.index("\n# V82 gang fleet access grants", helper_start)
+    helper = API[helper_start:helper_end]
+    assert 'Crypto.new().generate_random_bytes(16).hex_encode()' in helper
+    assert 'saved_payload != payload' in helper
+    assert 'retry_body["request_id"]' in helper
+    assert 'if success and _pending_gang_fleet_requests.has(_pending_operation):' in API
+    assert '_pending_gang_fleet_requests.erase(_pending_operation)' in API
+    start = API.index("func revoke_v83_shared_driver(")
+    end = API.find("\nfunc ", start + 6)
+    section = API[start:end]
+    assert '_gang_fleet_request_body("v83_driver_revoke"' in section
+    assert 'return ERR_BUSY' in section
+    assert '"request_id"' in helper or 'request_body["request_id"]' in helper
+
+
+def test_v81_asset_client_reuses_request_ids_for_inventory_and_fleet_actions():
+    assert 'var _pending_gang_fleet_requests: Dictionary = {}' in API
+    methods = (
+        ("purchase_v73_gang_item", "v81_store_purchase"),
+        ("transfer_v81_storage", "v81_storage_transfer"),
+        ("issue_v81_storage", "v81_storage_issue"),
+        ("return_v81_storage", "v81_storage_return"),
+        ("register_v81_fleet_vehicle", "v81_fleet_register"),
+        ("set_v81_fleet_status", "v81_fleet_status"),
+        ("withdraw_v81_fleet_vehicle", "v81_fleet_withdraw"),
+        ("reclaim_v81_storage", "v81_storage_reclaim"),
+    )
+    for method, operation in methods:
+        start = API.index("func " + method + "(")
+        end = API.find("\nfunc ", start + 6)
+        if end < 0:
+            end = len(API)
+        section = API[start:end]
+        assert f'_gang_fleet_request_body("{operation}"' in section, method
+        assert "return ERR_BUSY" in section, method
+        assert "request_id" not in section or "_gang_fleet_request_body" in section
+
+
+def test_v73_gang_vault_deposit_client_reuses_request_key_until_acknowledged():
+    assert 'func deposit_v73_gang_vault(amount: int)' in API
+    start = API.index("func deposit_v73_gang_vault(")
+    end = API.find("\nfunc ", start + 6)
+    section = API[start:end]
+    assert '_gang_fleet_request_body("v73_gang_vault_deposit"' in section
+    assert "return ERR_BUSY" in section
+    assert 'var _pending_gang_fleet_requests: Dictionary = {}' in API
+
+
+def test_vehicle_discrete_actions_reuse_request_ids_until_server_acknowledges():
+    assert 'var _pending_gang_fleet_requests: Dictionary = {}' in API
+    methods = (
+        ("service_vehicle", "vehicle_service"),
+        ("spawn_owned_vehicle", "vehicle_spawn"),
+        ("report_vehicle_damage", "vehicle_damage"),
+        ("store_owned_vehicle", "vehicle_store"),
+        ("customize_owned_vehicle", "vehicle_custom"),
+        ("upgrade_owned_vehicle", "vehicle_upgrade"),
+        ("insure_owned_vehicle", "vehicle_insurance"),
+    )
+    for method, operation in methods:
+        start = API.index("func " + method + "(")
+        end = API.find("\\nfunc ", start + 6)
+        if end < 0:
+            end = len(API)
+        section = API[start:end]
+        assert f'_gang_fleet_request_body("{operation}"' in section, method
+        assert "return ERR_BUSY" in section, method
+    assert 'if success and _pending_gang_fleet_requests.has(_pending_operation):' in API
+    assert '_pending_gang_fleet_requests.erase(_pending_operation)' in API

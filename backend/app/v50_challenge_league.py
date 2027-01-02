@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, Integer, String, UniqueConstraint, select, update
+from sqlalchemy import Boolean, Integer, String, UniqueConstraint, select, update, text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from fastapi import Depends, HTTPException
 from app.v57_economy_and_race_prizes import RACE_PRIZES
@@ -28,6 +28,15 @@ class ChallengeEvent(LeagueBase):
     capacity: Mapped[int] = mapped_column(Integer, default=32)
     registered_count: Mapped[int] = mapped_column(Integer, default=0)
     active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    updated_at: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ChallengeServerState(LeagueBase):
+    __tablename__ = "v50_challenge_server_state"
+    server_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    registered_count: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
     updated_at: Mapped[int] = mapped_column(Integer, default=0)
 
 
@@ -61,12 +70,14 @@ SEED_EVENTS = (
 )
 
 
-def _event_payload(row: ChallengeEvent) -> dict:
+def _event_payload(row: ChallengeEvent, registered_count: int | None = None, active: bool | None = None) -> dict:
+    count = int(row.registered_count if registered_count is None else registered_count)
+    is_active = bool(row.active if active is None else active)
     payload = {
         "id": row.event_id, "name": row.name_ar, "category": row.category,
         "description": row.description_ar, "capacity": row.capacity,
-        "registered": row.registered_count, "seats_left": max(0, row.capacity - row.registered_count),
-        "active": row.active,
+        "registered": count, "seats_left": max(0, row.capacity - count),
+        "active": is_active,
     }
     if row.event_id == "city_sprint":
         payload["max_participants"] = 100
@@ -79,6 +90,20 @@ def _event_payload(row: ChallengeEvent) -> dict:
 
 def register_v50(app, engine, SessionLocal, current_account, admin_account, Profile=None, WalletTransaction=None):
     LeagueBase.metadata.create_all(engine)
+
+    def ensure_server_state(db, server_id: str, event_id: str):
+        event = db.get(ChallengeEvent, event_id)
+        initial_active = int(bool(event.active)) if event is not None else 1
+        db.execute(text("""INSERT INTO v50_challenge_server_state
+            (server_id,event_id,registered_count,active,updated_at)
+            VALUES(:server,:event,0,:active,:now)
+            ON CONFLICT(server_id,event_id) DO NOTHING"""),
+            {"server": server_id, "event": event_id, "active": initial_active, "now": int(time.time())})
+        state = db.get(ChallengeServerState, (server_id, event_id))
+        if state is None:
+            raise HTTPException(503, "Challenge server state is unavailable")
+        return state
+
     with SessionLocal() as db:
         for event_id, name, category, description in SEED_EVENTS:
             event = db.get(ChallengeEvent, event_id)
@@ -94,10 +119,15 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account, Prof
         db.commit()
 
     @app.get("/v50/challenges")
-    def v50_challenge_catalog():
+    def v50_challenge_catalog(account=Depends(current_account)):
         with SessionLocal() as db:
             rows = db.scalars(select(ChallengeEvent).order_by(ChallengeEvent.category, ChallengeEvent.event_id)).all()
-            return {"events": [_event_payload(row) for row in rows],
+            payloads = []
+            for row in rows:
+                state = ensure_server_state(db, account.server_id, row.event_id)
+                payloads.append(_event_payload(row, state.registered_count, state.active))
+            db.commit()
+            return {"events": payloads,
                     "scope": "registration_board",
                     "notice": "التسجيل فقط؛ النتائج والجوائز لا تُحتسب قبل ربط نقاط التحقق والتحقق الخادمي."}
 
@@ -113,7 +143,8 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account, Prof
             event = db.get(ChallengeEvent, event_id)
             if not event:
                 raise HTTPException(404, "الفعالية غير موجودة")
-            if not event.active:
+            state = ensure_server_state(db, account.server_id, event_id)
+            if not state.active:
                 raise HTTPException(409, "التسجيل مغلق لهذه الفعالية")
             if event_id == "city_sprint" and not city_sprint_registration_open():
                 raise HTTPException(409, "يفتح تسجيل سباق المدينة قبل الانطلاق بـ15 دقيقة يومي الثلاثاء والجمعة")
@@ -122,11 +153,13 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account, Prof
                 ChallengeRegistration.event_id == event_id))
             if existing and existing.status == "registered":
                 raise HTTPException(409, "أنت مسجل بالفعل")
-            reserved = db.execute(update(ChallengeEvent).where(
-                ChallengeEvent.event_id == event_id,
-                ChallengeEvent.active.is_(True),
-                ChallengeEvent.registered_count < ChallengeEvent.capacity
-            ).values(registered_count=ChallengeEvent.registered_count + 1))
+            reserved = db.execute(update(ChallengeServerState).where(
+                ChallengeServerState.server_id == account.server_id,
+                ChallengeServerState.event_id == event_id,
+                ChallengeServerState.active.is_(True),
+                ChallengeServerState.registered_count < event.capacity
+            ).values(registered_count=ChallengeServerState.registered_count + 1,
+                     updated_at=int(time.time())))
             if reserved.rowcount != 1:
                 db.rollback()
                 raise HTTPException(409, "اكتمل عدد المشاركين أو أُغلق التسجيل")
@@ -199,10 +232,13 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account, Prof
             if changed.rowcount != 1:
                 db.rollback()
                 raise HTTPException(409, "تعذر إلغاء التسجيل؛ حاول مجدداً")
-            db.execute(update(ChallengeEvent).where(
-                ChallengeEvent.event_id == event_id,
-                ChallengeEvent.registered_count > 0
-            ).values(registered_count=ChallengeEvent.registered_count - 1))
+            state = ensure_server_state(db, account.server_id, event_id)
+            db.execute(update(ChallengeServerState).where(
+                ChallengeServerState.server_id == account.server_id,
+                ChallengeServerState.event_id == event_id,
+                ChallengeServerState.registered_count > 0
+            ).values(registered_count=ChallengeServerState.registered_count - 1,
+                     updated_at=int(time.time())))
             refund_amount = 0
             if event_id == "city_sprint":
                 fee_record = db.get(RaceEntryFee, registration.id)
@@ -245,7 +281,8 @@ def register_v50(app, engine, SessionLocal, current_account, admin_account, Prof
             event = db.get(ChallengeEvent, event_id)
             if not event:
                 raise HTTPException(404, "الفعالية غير موجودة")
-            event.active = active
-            event.updated_at = int(time.time())
+            state = ensure_server_state(db, actor.server_id, event_id)
+            state.active = active
+            state.updated_at = int(time.time())
             db.commit()
-            return {"success": True, "event": _event_payload(event)}
+            return {"success": True, "event": _event_payload(event, state.registered_count, state.active)}

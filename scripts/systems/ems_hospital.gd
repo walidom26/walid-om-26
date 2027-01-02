@@ -2,7 +2,8 @@ extends CanvasLayer
 class_name WiseEmsHospital
 
 const SAVE_PATH := "user://wise_ems_data.json"
-const RANKS := ["متدرب", "مسعف", "مسعف أول", "ممرض", "ممرض أول", "طبيب", "طبيب مختص", "رئيس قسم", "مدير طبي"]
+const UI_THEME := preload("res://scripts/ui/wise_city_ui_theme.gd")
+const RANKS := ["ممرض", "مسعف", "مسعف أول", "فني طبي", "طبيب متدرب", "طبيب مقيم", "طبيب", "طبيب أول", "أخصائي / جراح", "استشاري أول", "كبير الجراحين / رئيس قسم", "نائب كبير الأطباء الثاني", "نائب كبير الأطباء الأول", "كبير الأطباء"]
 const HOSPITAL := Vector3(14, 0, -14)
 const CLINICS := [Vector3(35,0,44), Vector3(-88,0,62), Vector3(110,0,-72), Vector3(-42,0,-28)]
 var game: Node3D
@@ -15,6 +16,7 @@ var employees: Array[Dictionary] = []
 var records: Array[Dictionary] = []
 var current_rank := "مواطن"
 var on_duty := false
+var server_on_leave := false
 var mission_stage := ""
 var mission_patient := Vector3.ZERO
 var patient_condition := "مستقر"
@@ -28,6 +30,14 @@ var _dispatch_request_pending := false
 var online_dispatch_id := 0
 var pending_incident_status := ""
 var treatment_request_pending := false
+var sale_target_select: OptionButton
+var sale_item_select: OptionButton
+var sale_quantity_input: SpinBox
+var sale_button: Button
+var server_salary_per_30_minutes := 0
+var server_xp_per_30_minutes := 0
+var server_faction_xp := 0
+var recorded_duty_seconds := 0
 var call_marker: Node3D
 
 func _ready() -> void:
@@ -35,6 +45,8 @@ func _ready() -> void:
     _load_data()
     _build_ui()
     _refresh()
+    if not ApiClient.access_token.is_empty():
+        ApiClient.fetch_faction_membership()
 
 func configure(root: Node3D) -> void:
     game = root
@@ -136,7 +148,131 @@ func _build_ui() -> void:
         if pending_error != OK: _notice("تعذر تحميل الطلبات: %s" % error_string(pending_error))
     )
     _button(box, "سجل المناوبات والمهام", _show_records)
+    var sales_heading := Label.new()
+    sales_heading.text = "بيع المستلزمات الطبية للاعب القريب • نقل فوري موثق"
+    box.add_child(sales_heading)
+    sale_target_select = OptionButton.new()
+    sale_target_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    sale_target_select.add_item("حدّث قائمة اللاعبين القريبين")
+    sale_target_select.set_item_metadata(0, 0)
+    box.add_child(sale_target_select)
+    var nearby_refresh := Button.new()
+    nearby_refresh.text = "تحديث اللاعبين القريبين"
+    nearby_refresh.pressed.connect(_refresh_nearby_medical_buyers)
+    box.add_child(nearby_refresh)
+    sale_item_select = OptionButton.new()
+    sale_item_select.add_item("كيس دم — متاح من الرتبة 0")
+    sale_item_select.set_item_metadata(0, "blood_bag")
+    box.add_child(sale_item_select)
+    sale_quantity_input = SpinBox.new()
+    sale_quantity_input.min_value = 1
+    sale_quantity_input.max_value = 5
+    sale_quantity_input.step = 1
+    sale_quantity_input.value = 1
+    box.add_child(sale_quantity_input)
+    sale_button = Button.new()
+    sale_button.text = "تنفيذ البيع الطبي"
+    sale_button.pressed.connect(_submit_medical_sale)
+    box.add_child(sale_button)
+    var training_button := Button.new()
+    training_button.text = "الدورات والتأهيلات الطبية"
+    training_button.pressed.connect(_show_medical_training_courses)
+    box.add_child(training_button)
+    _refresh_medical_sales_visibility()
     _button(box, "إغلاق", _toggle)
+    UI_THEME.apply(panel, "ems", true)
+
+func _show_medical_training_courses() -> void:
+    if ApiClient.access_token.is_empty():
+        _notice("تسجيل الدخول مطلوب لبدء التأهيل الطبي وحفظ الشهادة.")
+        return
+    var training_window := Window.new()
+    training_window.title = "هيئة الإسعاف | الدورات والشهادات"
+    training_window.size = Vector2i(460, 420)
+    add_child(training_window)
+    var scroll := ScrollContainer.new()
+    scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    training_window.add_child(scroll)
+    var column := VBoxContainer.new()
+    column.layout_direction = Control.LAYOUT_DIRECTION_RTL
+    column.add_theme_constant_override("separation", 8)
+    scroll.add_child(column)
+    var heading := Label.new()
+    heading.text = "اختر الدورة المناسبة. الأسئلة والتصحيح وحفظ الاجتياز على الخادم."
+    heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    column.add_child(heading)
+    var courses := [
+        ["الإسعاف الأولي والفرز", "ems_first_aid"],
+        ["التأهيل الطبي المتقدم", "ems_advanced"],
+        ["الاستجابة للطوارئ", "ems_emergency"],
+        ["الجراحة وإدارة المستشفى", "ems_surgery"],
+    ]
+    for course in courses:
+        var button := Button.new()
+        button.text = "بدء: " + str(course[0])
+        var captured_course := str(course[1])
+        button.pressed.connect(_request_medical_training.bind(captured_course))
+        column.add_child(button)
+    UI_THEME.apply(column, "ems", true)
+    training_window.close_requested.connect(func(): training_window.hide())
+    training_window.popup_centered()
+
+func _request_medical_training(course_id: String) -> void:
+    var err: Error = ApiClient.fetch_v23_training_exam(course_id)
+    if err != OK:
+        _notice("تعذر فتح الدورة: " + error_string(err))
+
+func _refresh_medical_sales_visibility() -> void:
+    if not is_instance_valid(sale_item_select):
+        return
+    var public_rank := RANKS.find(current_rank)
+    sale_item_select.clear()
+    sale_item_select.add_item("كيس دم • $450")
+    sale_item_select.set_item_metadata(0, "blood_bag")
+    if public_rank >= 4:
+        for item in [
+            ["ضمادات • $35", "bandage"], ["حقيبة إسعاف • $250", "medical_kit"],
+            ["مسكنات • $90", "painkiller"], ["دواء • $160", "medicine"],
+            ["حبوب علاج • $100", "pills"], ["حقيبة علاج • $350", "treatment_bag"],
+        ]:
+            var option_index := sale_item_select.item_count
+            sale_item_select.add_item(str(item[0]))
+            sale_item_select.set_item_metadata(option_index, str(item[1]))
+    sale_item_select.visible = public_rank >= 0
+    sale_target_select.visible = public_rank >= 0
+    sale_quantity_input.visible = public_rank >= 0
+    sale_button.visible = public_rank >= 0
+    sale_button.disabled = public_rank < 0 or not on_duty or ApiClient.access_token.is_empty()
+
+func _refresh_nearby_medical_buyers() -> void:
+    if ApiClient.access_token.is_empty() or not on_duty:
+        _notice("يجب تسجيل الدخول وبدء المناوبة لعرض المشترين القريبين.")
+        return
+    var err: Error = ApiClient.fetch_nearby_ems_medical_buyers()
+    if err != OK:
+        _notice("تعذر تحديث اللاعبين القريبين: " + error_string(err))
+
+func _submit_medical_sale() -> void:
+    if ApiClient.access_token.is_empty():
+        _notice("البيع الطبي يتطلب اتصالاً بحسابك.")
+        return
+    if not on_duty:
+        _notice("يجب أن تكون على رأس الخدمة لإجراء البيع.")
+        return
+    if sale_target_select.item_count <= 0 or sale_target_select.selected < 0:
+        _notice("حدّث قائمة اللاعبين القريبين واختر المشتري.")
+        return
+    var target_id := int(sale_target_select.get_item_metadata(sale_target_select.selected))
+    if target_id <= 0:
+        _notice("لا يوجد مشترٍ قريب محدد.")
+        return
+    var item_id := str(sale_item_select.get_item_metadata(sale_item_select.selected))
+    var err: Error = ApiClient.sell_ems_medical_item(target_id, item_id, int(sale_quantity_input.value))
+    if err != OK:
+        _notice("تعذر إرسال البيع الطبي: " + error_string(err))
+    else:
+        sale_button.disabled = true
+        _notice("جارٍ التحقق من القرب والمخزون والرصيد ثم تنفيذ البيع على الخادم...")
 
 func _button(parent: VBoxContainer, caption: String, action: Callable) -> void:
     var b := Button.new()
@@ -154,24 +290,23 @@ func _input(event: InputEvent) -> void:
         _toggle()
 
 func _request_help() -> void:
-    if game == null: return
+    if game == null or not is_instance_valid(game.player): return
+    if ApiClient.access_token.is_empty():
+        _notice("تسجيل الدخول مطلوب لإرسال بلاغ إسعاف حقيقي إلى مركز الطوارئ.")
+        return
     if not active_call.is_empty() and str(active_call.get("status")) != "closed":
         _notice("لديك بلاغ قائم بالفعل."); return
     var pos: Vector3 = game.player.global_position
-    if not ApiClient.access_token.is_empty():
-        var api_error: Error = ApiClient.create_rp_emergency_incident("ems", "medical", "حالة طبية طارئة — مصاب يحتاج إسعافاً فورياً")
-        if api_error != OK:
-            _notice("تعذر إرسال البلاغ إلى خادم الطوارئ: %s" % error_string(api_error)); return
-    var id := int(Time.get_unix_time_from_system() * 1000)
-    active_call = {"id":id,"caller":"لاعب","type":"إصابة طارئة","position":[pos.x,pos.y,pos.z],"details":"مواطن يطلب إسعافاً فورياً","status":"open","unit":"","created":Time.get_datetime_string_from_system(),"online":not ApiClient.access_token.is_empty(),"online_kind":"rp"}
+    var api_error: Error = ApiClient.create_rp_emergency_incident("ems", "medical", "حالة طبية طارئة — مصاب يحتاج إسعافاً فورياً")
+    if api_error != OK:
+        _notice("تعذر إرسال البلاغ إلى خادم الطوارئ: %s" % error_string(api_error))
+        return
+    active_call = {"id":0,"caller":"لاعب","type":"إصابة طارئة","position":[pos.x,pos.y,pos.z],"details":"بلاغ قيد اعتماد الخادم","status":"creating","unit":"","created":Time.get_datetime_string_from_system(),"online":true,"online_kind":"rp","create_pending":true}
     calls.append(active_call)
-    _set_call_marker(pos)
-    patient_condition = "حرجة - مصاب واعٍ"
-    patient_hp = 38
     mission_patient = pos
-    _record("استقبال بلاغ طوارئ رقم %s" % id)
+    _record("إرسال بلاغ إسعاف — بانتظار رقم الحالة من الخادم")
     _save_data(); _refresh()
-    _notice("تم إرسال نداء الطوارئ" + (" إلى خادم الإسعاف المشترك." if not ApiClient.access_token.is_empty() else " إلى لوحة البلاغات المحلية.") + " موقعك محفوظ.")
+    _notice("أُرسل طلب البلاغ. انتظر تأكيد مركز الطوارئ قبل استلام الحالة أو علاجها.")
 
 func _apply_job() -> void:
     if ApiClient.access_token.is_empty():
@@ -190,27 +325,31 @@ func _apply_job() -> void:
 func _toggle_duty() -> void:
     if current_rank == "مواطن":
         _notice("يجب قبول طلب الالتحاق أولاً."); return
-    if not ApiClient.access_token.is_empty():
-        var faction := str(GameCore.profile.get("faction","")).to_lower()
-        if faction not in ["ems","emergency medical services"]:
-            _notice("يجب أن تقبل الإدارة طلب انضمامك إلى الإسعاف أولاً."); return
-        var duty_error: Error = ApiClient.toggle_faction_duty()
-        if duty_error != OK: _notice("تعذر تحديث المناوبة على الخادم: %s" % error_string(duty_error))
-        else: _notice("جارٍ اعتماد حالة المناوبة على خادم الفصيل...")
+    if ApiClient.access_token.is_empty():
+        _notice("تسجيل الدخول مطلوب لتسجيل المناوبة والأجر في سجل الفصيل.")
         return
-    on_duty = not on_duty
-    if on_duty: shift_started = int(Time.get_unix_time_from_system())
+    var faction := str(GameCore.profile.get("faction","")).to_lower()
+    if faction not in ["ems","emergency medical services"]:
+        _notice("يجب أن تقبل الإدارة طلب انضمامك إلى الإسعاف أولاً.")
+        return
+    var duty_error: Error = ApiClient.toggle_faction_duty()
+    if duty_error != OK:
+        _notice("تعذر تحديث المناوبة على الخادم: %s" % error_string(duty_error))
     else:
-        var mins := maxi(1, int((Time.get_unix_time_from_system()-shift_started)/60))
-        var pay := mins * (100 + RANKS.find(current_rank)*30)
-        wages += pay
-        _record("إنهاء مناوبة (%d دقيقة) — أجر $%d" % [mins,pay])
-        _notice("انتهت المناوبة. أضيف $%d إلى سجل الأجور." % pay)
-    _save_data(); _refresh()
+        _notice("جارٍ اعتماد حالة المناوبة على خادم الفصيل...")
 
 func _accept_call() -> void:
+    if RANKS.find(current_rank) < 5:
+        _notice("استلام بلاغات الطوارئ يبدأ من الرتبة 5 في هيئة الإسعاف.")
+        return
+    if ApiClient.access_token.is_empty():
+        _notice("الاتصال بالخادم مطلوب لاستلام بلاغ طوارئ.")
+        return
     if not on_duty: _notice("ابدأ المناوبة قبل استلام البلاغات."); return
     if active_call.is_empty(): _notice("لا توجد بلاغات مفتوحة."); return
+    if not bool(active_call.get("online", false)):
+        _notice("هذا البلاغ محفوظ محلياً أو قديم؛ لا يمكن تنفيذه دون اعتماد خادمي جديد.")
+        return
     if bool(active_call.get("online",false)) and str(active_call.get("status","")) == "accepted":
         if not pending_incident_status.is_empty(): _notice("انتظر تأكيد الخادم للخطوة السابقة."); return
         var retry_error: Error = ApiClient.update_rp_emergency_incident(int(active_call.get("id",0)), "enroute", "إعادة محاولة اعتماد توجه وحدة الإسعاف إلى البلاغ")
@@ -240,6 +379,9 @@ func _navigate_call() -> void:
     _notice("موقع المصاب: X %.1f / Z %.1f — اتجه إلى علامة البلاغ." % [mission_patient.x,mission_patient.z])
 
 func _assess() -> void:
+    if not bool(active_call.get("online", false)):
+        _notice("يجب أن يكون البلاغ معتمداً على الخادم قبل تقييم المصاب.")
+        return
     if not _at_scene(): return
     if mission_stage != "enroute" and mission_stage != "scene": _notice("استلم البلاغ أولاً."); return
     if bool(active_call.get("online",false)):
@@ -263,6 +405,15 @@ func _at_scene() -> bool:
     return true
 
 func _first_aid() -> void:
+    if RANKS.find(current_rank) < 2:
+        _notice("العلاج الأساسي يبدأ من الرتبة 2.")
+        return
+    if ApiClient.access_token.is_empty():
+        _notice("العلاج يجب أن يُعتمد من الخادم ولا يمكن تنفيذه محلياً.")
+        return
+    if not bool(active_call.get("online", false)):
+        _notice("البلاغ غير معتمد على الخادم.")
+        return
     if mission_stage != "scene" or not _at_scene(): _notice("يجب الوصول إلى المصاب وتقييمه أولاً."); return
     if bool(active_call.get("online",false)):
         if treatment_request_pending: _notice("انتظر تأكيد العلاج السابق من الخادم."); return
@@ -280,6 +431,15 @@ func _first_aid() -> void:
     _notice("استُخدمت إجراءات الإنعاش وإيقاف النزيف. جهّز النقل للمستشفى.")
 
 func _use_kit() -> void:
+    if RANKS.find(current_rank) < 2:
+        _notice("استخدام حقيبة العلاج يبدأ من الرتبة 2.")
+        return
+    if ApiClient.access_token.is_empty():
+        _notice("استخدام المستلزمات الطبية يتطلب مخزوناً خادمياً.")
+        return
+    if not bool(active_call.get("online", false)):
+        _notice("البلاغ غير معتمد على الخادم.")
+        return
     if mission_stage != "scene" or not _at_scene(): _notice("عدة الإسعاف تُستخدم بجانب المصاب فقط."); return
     if bool(active_call.get("online",false)):
         if treatment_request_pending: _notice("انتظر تأكيد العلاج السابق من الخادم."); return
@@ -298,6 +458,12 @@ func _use_kit() -> void:
     _refresh(); _notice("تم استهلاك حقيبة إسعاف واحدة: تضميد الجرح وتثبيت الإصابة وإعطاء الأكسجين.")
 
 func _load_patient() -> void:
+    if not bool(active_call.get("online", false)):
+        _notice("البلاغ غير معتمد على الخادم.")
+        return
+    if ApiClient.access_token.is_empty():
+        _notice("نقل المصاب يتطلب بلاغاً معتمداً على الخادم.")
+        return
     if mission_stage != "scene" or not _at_scene(): _notice("اقترب من المصاب وأكمل التقييم قبل التحميل."); return
     if bool(active_call.get("online",false)):
         if not pending_incident_status.is_empty(): _notice("انتظر تأكيد الخطوة السابقة من الخادم."); return
@@ -313,6 +479,12 @@ func _load_patient() -> void:
     _notice("تم تحميل المريض. قد السيارة/تحرك إلى مدخل المستشفى عند X 14 / Z -14.")
 
 func _complete_mission() -> void:
+    if not bool(active_call.get("online", false)):
+        _notice("لا يمكن تسليم بلاغ غير معتمد على الخادم.")
+        return
+    if ApiClient.access_token.is_empty():
+        _notice("تسليم الحالة ومكافأتها يتطلبان اتصالاً بالخادم.")
+        return
     if mission_stage != "transport" or game == null: _notice("لا توجد حالة جاهزة للتسليم."); return
     if not _at_hospital():
         _notice("توجه إلى مدخل المستشفى أو منطقة تسليم الحالات داخله."); return
@@ -331,26 +503,14 @@ func _complete_mission() -> void:
 func _finalize_mission_completion() -> void:
     active_call["status"] = "closed"
     active_call["closed"] = Time.get_datetime_string_from_system()
-    var reward := 650 + patient_hp * 3
-    wages += reward
-    var completed := 0
-    for e in employees:
-        if str(e.get("name")) == "اللاعب":
-            completed = int(e.get("missions",0)) + 1
-            e["missions"] = completed
-            var career_rank: String = str(RANKS[mini(RANKS.size()-1, 1 + int(completed / 3))])
-            e["rank"] = career_rank
-            current_rank = career_rank
-            break
-    _record("تسليم الحالة للمستشفى — مكافأة مهمة $%d" % reward)
-    if completed > 0 and completed % 3 == 0:
-        _record("ترقية آلية حسب الخبرة والمهام: " + current_rank)
+    # Mission completion is acknowledged by the server; never mint local cash or promotions.
+    _record("أكد الخادم تسليم الحالة. تُحتسب الخبرة والمكافآت عبر أنظمة الفصيل الخادمية.")
     mission_stage = ""
     pending_incident_status = ""
     ambulance_out = false
     _set_call_marker(Vector3.ZERO)
     if game and game.has_method("_set_ems_ambulance"): game.call("_set_ems_ambulance", false)
-    _save_data(); _refresh(); _notice("تم تسليم الحالة بنجاح. استحقت الوحدة مكافأة $%d." % reward)
+    _save_data(); _refresh(); _notice("تم تسليم الحالة بنجاح واعتمادها خادمياً.")
 
 func _examine() -> void:
     if not _at_hospital(): _notice("يجب أن تكون داخل مبنى المستشفى أو عند مدخله."); return
@@ -359,10 +519,10 @@ func _examine() -> void:
 
 func _treat_hospital() -> void:
     if not _at_hospital(): _notice("غرفة العمليات والعلاج داخل المستشفى فقط."); return
-    if current_rank not in ["طبيب","طبيب مختص","رئيس قسم","مدير طبي"]: _notice("هذه الخدمة تتطلب طبيباً مرخصاً أو أعلى."); return
-    patient_hp = 100; patient_condition = "متعافٍ"
-    _record("علاج بالمستشفى / تدخل جراحي — الحالة مستقرة")
-    _notice("اكتمل العلاج. استقرت الحالة وغادر المريض بعد المراقبة.")
+    if RANKS.find(current_rank) < 4:
+        _notice("العلاج النهائي بالمستشفى يبدأ من الرتبة الطبية 4 أو أعلى.")
+        return
+    _notice("لا تُغيّر صحة المصاب محلياً. يجب أن تكون الحالة مسلّمة ومعتمدة من الخادم قبل العلاج النهائي.")
 
 
 func _set_call_marker(world_position: Vector3) -> void:
@@ -400,35 +560,41 @@ func _at_hospital() -> bool:
     if bool(game.get("interior_active")) and str(game.get("active_interior_name")) == "مستشفى وايز سيتي العام": return true
     return game.player.global_position.distance_to(HOSPITAL) <= 30.0
 
+func _open_authoritative_faction_panel(message: String) -> void:
+    if is_instance_valid(game) and is_instance_valid(game.faction_roster_panel):
+        game.faction_roster_panel.call("_toggle_panel")
+        _notice(message + " تم فتح لوحة قيادة الفصيل ذات السجل الخادمي.")
+    else:
+        _notice(message + " افتح لوحة قيادة الفصيل من واجهة اللعبة.")
+
 func _hire() -> void:
-    if current_rank != "مدير طبي": _notice("صلاحية التعيين لمدير المستشفى فقط."); return
-    var n := name_input.text.strip_edges()
-    if n.is_empty(): _notice("أدخل اسم الموظف."); return
-    employees.append({"name":n,"rank":"متدرب إسعاف","status":"موظف","leave":false,"pay":0})
-    _record("تعيين موظف: " + n); _save_data(); _refresh()
+    if RANKS.find(current_rank) < 10:
+        _notice("صلاحية التعيين تتطلب رتبة قيادة مخولة.")
+        return
+    _open_authoritative_faction_panel("التعيين الرسمي يتم من سجل أعضاء هيئة الإسعاف.")
 
 func _promote() -> void:
-    if current_rank not in ["رئيس قسم","مدير طبي"]: _notice("الترقية متاحة لرئيس الأطباء ومدير المستشفى."); return
-    var n := name_input.text.strip_edges()
-    for e in employees:
-        if str(e.name) == n:
-            var idx := RANKS.find(str(e.rank))
-            if idx >= RANKS.size()-1: _notice("الموظف في أعلى رتبة."); return
-            e.rank = RANKS[idx+1]; e.status = "موظف"
-            _record("ترقية %s إلى %s" % [n,e.rank]); _save_data(); _refresh(); return
-    _notice("لم يتم العثور على الموظف.")
+    if RANKS.find(current_rank) < 10:
+        _notice("إدارة الترقيات متاحة لقيادة هيئة الإسعاف فقط.")
+        return
+    _open_authoritative_faction_panel("الترقية تعتمد على النقاط والخبرة والمهام والتأهيل وموافقة القيادة.")
 
 func _leave() -> void:
-    var n := name_input.text.strip_edges()
-    for e in employees:
-        if str(e.name) == n:
-            e.leave = not bool(e.get("leave",false)); e.status = "في إجازة" if e.leave else "موظف"
-            _record(("منح إجازة: " if e.leave else "عودة من الإجازة: ") + n); _save_data(); _refresh(); return
-    _notice("لم يتم العثور على الموظف.")
+    if ApiClient.access_token.is_empty():
+        _notice("طلب الإجازة يتطلب الاتصال بالخادم.")
+        return
+    var err: Error = ApiClient.fetch_faction_leave_status()
+    if err != OK:
+        _notice("تعذر تحديث حالة الإجازة: " + error_string(err))
+    else:
+        _notice("جارٍ جلب حالة طلب الإجازة من سجل الفصيل.")
 
 func _show_records() -> void:
-    _refresh()
-    _notice("عرض أحدث 20 سجل مناوبة/مهمة في لوحة القسم.")
+    if not ApiClient.access_token.is_empty():
+        ApiClient.fetch_v41_faction_career(12)
+        ApiClient.fetch_v41_faction_progression()
+        ApiClient.fetch_v41_faction_service_points_ledger(10)
+    _open_authoritative_faction_panel("سجلات الدوام والخبرة ونقاط الخدمة تُعرض من الخادم.")
 
 
 func handle_api_result(operation: String, success: bool, payload: Dictionary) -> void:
@@ -436,25 +602,76 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
         if success and bool(payload.get("member",false)) and str(payload.get("faction","")).to_lower() == "ems":
             current_rank = str(RANKS[clampi(int(payload.get("rank",1))-1,0,RANKS.size()-1)])
             on_duty = bool(payload.get("on_duty",false))
+            server_on_leave = bool(payload.get("on_leave", false))
+            _refresh_medical_sales_visibility()
+            ApiClient.fetch_v41_faction_career(12)
+            if on_duty:
+                _refresh_nearby_medical_buyers()
             _refresh()
+    elif operation == "v41_faction_career":
+        if success:
+            current_rank = str(payload.get("rank_name", current_rank))
+            on_duty = bool(payload.get("on_duty", on_duty))
+            server_salary_per_30_minutes = int(payload.get("salary_per_30_minutes", 0))
+            server_xp_per_30_minutes = int(payload.get("xp_per_30_minutes", 0))
+            server_faction_xp = int(payload.get("faction_xp", 0))
+            recorded_duty_seconds = int(payload.get("total_recorded_duty_seconds", 0))
+            _refresh_medical_sales_visibility()
+            _refresh()
+        else:
+            _notice("تعذر تحميل سجل الدوام والراتب الخادمي: %s" % payload.get("detail", ""))
     elif operation == "faction_duty":
         if success:
             on_duty = bool(payload.get("on_duty",false))
+            _refresh_medical_sales_visibility()
             if on_duty:
                 shift_started = int(Time.get_unix_time_from_system())
+                _refresh_nearby_medical_buyers()
                 _notice("تم اعتماد بدء المناوبة في سجل الفصيل على الخادم.")
             else:
-                var minutes := maxi(1,int((Time.get_unix_time_from_system()-shift_started)/60))
-                var pay := minutes*(100+RANKS.find(current_rank)*30)
-                wages += pay
-                _record("إنهاء مناوبة خادمية (%d دقيقة) — سجل محلي $%d" % [minutes,pay])
-                _notice("اعتمد الخادم إنهاء المناوبة. الأجر التفصيلي الرسمي يحدده نظام رواتب الفصيل.")
+                _record("أكد الخادم إنهاء المناوبة وحفظ جلسة الحضور.")
+                _notice("اعتمد الخادم إنهاء المناوبة. الراتب والخبرة يُحتسبان من سجل الدوام الخادمي كل 30 دقيقة.")
+            ApiClient.fetch_v41_faction_career(12)
             _save_data(); _refresh()
         else:
             _notice("رفض الخادم تغيير المناوبة: %s" % payload.get("detail",""))
     elif operation == "faction_apply":
         if success: _notice("تم تسجيل طلب الالتحاق رقم %s وبانتظار مراجعة الإدارة." % payload.get("application_id",""))
         else: _notice("تعذر تقديم طلب الالتحاق: %s" % payload.get("detail",""))
+    elif operation == "ems_medical_sales_nearby":
+        sale_target_select.clear()
+        if success:
+            var buyers: Array = payload.get("buyers", [])
+            for buyer in buyers:
+                if not buyer is Dictionary:
+                    continue
+                sale_target_select.add_item("%s • %.1f م" % [
+                    str(buyer.get("display_name", "لاعب")),
+                    float(buyer.get("distance", 0.0))
+                ])
+                sale_target_select.set_item_metadata(sale_target_select.item_count - 1, int(buyer.get("account_id", 0)))
+            if buyers.is_empty():
+                sale_target_select.add_item("لا يوجد لاعب قريب حالياً")
+                sale_target_select.set_item_metadata(0, 0)
+                _notice("لا يوجد مشترٍ متصل ضمن 6 أمتار حالياً.")
+            else:
+                sale_target_select.select(0)
+                _notice("تم العثور على %d لاعباً قريباً من موقعك." % buyers.size())
+        else:
+            sale_target_select.add_item("تعذر تحميل اللاعبين القريبين")
+            sale_target_select.set_item_metadata(0, 0)
+            _notice("رفض الخادم قائمة المشترين: %s" % payload.get("detail", ""))
+    elif operation == "ems_medical_sale":
+        sale_button.disabled = false
+        if success:
+            _notice("تم البيع بنجاح: %s ×%d • الإجمالي $%d • المتبقي في مخزونك: %d. تم النقل خادمياً." % [
+                str(payload.get("item_name", payload.get("item_id", "مستلزم طبي"))),
+                int(payload.get("quantity", 0)), int(payload.get("total", 0)),
+                int(payload.get("seller_inventory_quantity", 0))
+            ])
+            _refresh_nearby_medical_buyers()
+        else:
+            _notice("رفض الخادم البيع الطبي: %s" % payload.get("detail", "تعذر التنفيذ"))
     elif operation == "rp_emergency_create":
         if success:
             var incident: Dictionary = payload.get("incident",{})
@@ -463,12 +680,22 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
                 active_call["id"] = online_dispatch_id
                 active_call["online"] = true
                 active_call["online_kind"] = "rp"
+                active_call["status"] = "open"
+                active_call.erase("create_pending")
                 var position: Dictionary = incident.get("position",{})
                 active_call["position"] = [float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0))]
                 mission_patient = Vector3(float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0)))
                 _set_call_marker(mission_patient)
             _notice("أُرسل البلاغ الطبي إلى مركز البلاغات المشترك مع موقع اللاعب.")
         else:
+            for index in range(calls.size() - 1, -1, -1):
+                if bool(calls[index].get("create_pending", false)):
+                    calls.remove_at(index)
+            if bool(active_call.get("create_pending", false)):
+                active_call.clear()
+                mission_stage = ""
+            _save_data()
+            _refresh()
             _notice("تعذر إنشاء البلاغ الطبي على الخادم: %s" % payload.get("detail",""))
     elif operation == "rp_emergency_list":
         _dispatch_request_pending = false
@@ -482,6 +709,9 @@ func handle_api_result(operation: String, success: bool, payload: Dictionary) ->
                     if int(existing.get("id",-1)) == int(item.get("id",-2)):
                         existing["status"] = str(item.get("status","open"))
                         existing["unit"] = str(item.get("assigned_to",""))
+                        existing["online"] = true
+                        existing["online_kind"] = "rp"
+                        existing["position"] = [float(position.get("x",0)),float(position.get("y",0)),float(position.get("z",0))]
                         found = true
                         break
                 if not found:
@@ -558,21 +788,20 @@ func _summary() -> String:
     var call_text := "لا توجد بلاغات"
     if not active_call.is_empty():
         call_text = "بلاغ #%s — %s — %s" % [active_call.get("id"),active_call.get("status"),active_call.get("unit","بدون وحدة")]
-    var roster := ""
-    for e in employees:
-        roster += "\n• %s — %s (%s)" % [e.get("name"),e.get("rank"),e.get("status")]
-    var log := ""
-    for r in records.slice(0,mini(5,records.size())):
-        log += "\n• %s: %s" % [r.get("at"),r.get("event")]
-    return "الرتبة: %s | الحالة: %s | الأجور: $%d\nالمناوبة: %s | السيارة: %s\n%s\nالمصاب: %s (%d%%)\nالمستشفى: X 14 / Z -14\nالموظفون:%s\nآخر السجلات:%s" % [current_rank,"في إجازة" if _is_on_leave() else "متاح",wages,"على رأس العمل" if on_duty else "خارج الخدمة","في مهمة" if ambulance_out else "متاحة",call_text,patient_condition,patient_hp,roster,log]
+    var duty_hours := int(recorded_duty_seconds / 3600)
+    var duty_minutes := int((recorded_duty_seconds % 3600) / 60)
+    return "الرتبة: %s (%d/13)\nالحالة: %s | المناوبة: %s\nراتب كل 30 دقيقة: $%d | خبرة كل 30 دقيقة: %d XP\nخبرة الفصيل: %d XP | الدوام المسجل: %d س %d د\nسيارة الإسعاف: %s\n%s\nحالة المصاب: %s (%d%%)\nالمستشفى: X 14 / Z -14" % [
+        current_rank, RANKS.find(current_rank), "في إجازة" if _is_on_leave() else "عضو معتمد",
+        "على رأس العمل" if on_duty else "خارج الخدمة", server_salary_per_30_minutes,
+        server_xp_per_30_minutes, server_faction_xp, duty_hours, duty_minutes,
+        "في مهمة" if ambulance_out else "متاحة", call_text, patient_condition, patient_hp
+    ]
 
 func _refresh() -> void:
     if info: info.text = _summary()
 
 func _is_on_leave() -> bool:
-    for e in employees:
-        if str(e.get("name")) == "اللاعب" and bool(e.get("leave",false)): return true
-    return false
+    return server_on_leave
 
 func _save_data() -> void:
     var f := FileAccess.open(SAVE_PATH,FileAccess.WRITE)

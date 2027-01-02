@@ -146,3 +146,11 @@ def test_expired_auction_settlement_refunds_cross_server_escrow():
 def test_auction_board_api_request_uses_character_authentication():
     api = (ROOT / "scripts" / "systems" / "api_client.gd").read_text(encoding="utf-8")
     assert 'return _send("auction_list", "/auction/listings", HTTPClient.METHOD_GET, {}, true)' in api
+
+def test_vehicle_auction_creation_rejects_impounds_and_active_driving_leases():
+    source = source_for("auction_create")
+    assert "item.lease_token or item.lease_until>now" in source
+    assert "VehicleImpound.vehicle_id==item.id" in source
+    assert "if impound:" in source
+    assert source.index("if impound:") < source.index("item.stored=False")
+    assert source.index("item.lease_token or item.lease_until>now") < source.index("item.stored=False")

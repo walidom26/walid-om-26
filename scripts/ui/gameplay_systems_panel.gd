@@ -1,4 +1,5 @@
 extends Control
+const UI_THEME := preload("res://scripts/ui/wise_city_ui_theme.gd")
 ## Compact mobile-first access to the V64 gameplay services.
 var _game_root: Node
 var _panel: PanelContainer
@@ -14,6 +15,7 @@ func configure(game_root: Node) -> void:
     set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     mouse_filter = Control.MOUSE_FILTER_PASS
     _build_ui()
+    UI_THEME.apply(self, "", true)
     _connect_services()
     _refresh_all()
 

@@ -512,7 +512,7 @@ require("debug_profile_enabled" in player_data and "set_debug_faction_rank" in p
 require("parking_style" in zone_script and '"P"' in main_gd, "personal parking bay has visible white parking markings")
 require("can_spawn_personal_vehicle" in main_gd and "intersect_shape" in main_gd, "personal vehicle spawn checks parking proximity and physical clearance")
 require("get_personal_parking_spawn_position" in main_gd and "spawn_owned_vehicle(_selected_vehicle_id, spawn_position)" in garage_dashboard, "personal garage requests the marked parking spawn position")
-require("class VehicleSpawnIn" in backend_source and "spawn_distance > 12.0" in backend_source, "server validates client parking coordinates against saved player position")
+require("class VehicleSpawnIn" in backend_source and "spawn_distance=math.sqrt(" in backend_source and ("spawn_distance > 12.0" in backend_source or "spawn_distance>12.0" in backend_source) and "saved_position=db.get(PlayerState,account.id)" in backend_source, "server validates client parking coordinates against saved player position")
 print("WISE CITY interaction zones, faction permissions and personal parking integrity checks passed.")
 
 

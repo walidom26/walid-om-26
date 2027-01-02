@@ -110,14 +110,14 @@ func _physics_process(delta: float) -> void:
             speed = move_toward(speed, 0.0, brake_strength * 0.55 * traction * delta)
         else:
             var speed_cap := max_speed * clampf(health_percent / 100.0, 0.4, 1.0)
-            if fuel_percent <= 0.01:
+            if fuel_percent <= 0.01 or health_percent <= 0.01:
                 speed_cap = 0.0
             speed = move_toward(speed, speed_cap, acceleration * traction * delta)
     elif forward_axis < 0.0:
         if speed > 0.35:
             speed = move_toward(speed, 0.0, brake_strength * 0.55 * traction * delta)
         else:
-            speed = move_toward(speed, -reverse_speed if fuel_percent > 0.01 else 0.0, acceleration * 0.62 * traction * delta)
+            speed = move_toward(speed, -reverse_speed if fuel_percent > 0.01 and health_percent > 0.01 else 0.0, acceleration * 0.62 * traction * delta)
     else:
         speed = move_toward(speed, 0.0, 1.15 * delta)
 

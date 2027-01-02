@@ -71,7 +71,12 @@ def test_legacy_faction_application_bypasses_are_retired_and_v65_writes_are_lock
     assert "select(Account).where(Account.id == account.id).with_for_update()" in sign
     assert "FactionRecruitment.account_id == account.id).with_for_update()" in sign
     assert "db=Depends(write_db_dep)" in interview_result
-    assert "FactionRecruitment.id == data.recruitment_id).with_for_update()" in interview_result
+    assert "_recruitment_on_server(db, data.recruitment_id, account.server_id, lock=True)" in interview_result
+    recruitment_lookup = V65_TEXT[V65_TEXT.index("def _recruitment_on_server"):V65_TEXT.index("def _world_position")]
+    assert "FactionRecruitment.id == recruitment_id" in recruitment_lookup
+    assert "Account.server_id == server_id" in recruitment_lookup
+    assert "if lock:" in recruitment_lookup
+    assert "query = query.with_for_update()" in recruitment_lookup
 
 
 def test_dispatch_claims_are_locked_and_calls_never_cross_servers():

@@ -131,3 +131,34 @@ CREATE INDEX IF NOT EXISTS ix_v23_police_custody_status ON v23_police_custody(st
 CREATE TABLE IF NOT EXISTS v23_police_warrants (target_account_id BIGINT PRIMARY KEY REFERENCES accounts(id), issued_by BIGINT NOT NULL REFERENCES accounts(id), reason VARCHAR(500) NOT NULL, severity INTEGER NOT NULL DEFAULT 1, active BOOLEAN NOT NULL DEFAULT TRUE, created_at BIGINT NOT NULL, closed_by BIGINT, closed_at BIGINT);
 CREATE INDEX IF NOT EXISTS ix_v23_police_warrants_issued_by ON v23_police_warrants(issued_by);
 CREATE INDEX IF NOT EXISTS ix_v23_police_warrants_active ON v23_police_warrants(active);
+
+-- V19.1: public used-vehicle marketplace listing storage and lookup indexes.
+CREATE TABLE IF NOT EXISTS used_vehicle_listings (
+ id BIGSERIAL PRIMARY KEY,
+ vehicle_id BIGINT NOT NULL REFERENCES owned_vehicles(id),
+ seller_id BIGINT NOT NULL REFERENCES accounts(id),
+ price INTEGER NOT NULL,
+ status VARCHAR(16) NOT NULL DEFAULT 'open',
+ expires_at BIGINT NOT NULL,
+ buyer_id BIGINT REFERENCES accounts(id),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_vehicle_id ON used_vehicle_listings(vehicle_id);
+CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_seller_id ON used_vehicle_listings(seller_id);
+CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_status ON used_vehicle_listings(status);
+CREATE INDEX IF NOT EXISTS ix_used_vehicle_listings_expires_at ON used_vehicle_listings(expires_at);
+
+
+-- V19.2: idempotent results for discrete owner-approved vehicle actions.
+CREATE TABLE IF NOT EXISTS vehicle_action_requests (
+    vehicle_id INTEGER NOT NULL,
+    actor_id INTEGER NOT NULL,
+    request_id VARCHAR(64) NOT NULL,
+    action VARCHAR(24) NOT NULL,
+    payload_hash VARCHAR(64) NOT NULL,
+    response_json TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (vehicle_id, actor_id, request_id)
+);
+CREATE INDEX IF NOT EXISTS ix_vehicle_action_requests_created_at
+    ON vehicle_action_requests(created_at);

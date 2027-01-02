@@ -192,3 +192,83 @@ def test_public_business_directory_hides_financial_and_staff_private_fields():
     assert forbidden_inventory.status_code == 403
     owner_inventory = client.get(f"/v53/businesses/{business_id}/inventory", headers=owner)
     assert owner_inventory.status_code == 200 and len(owner_inventory.json()["items"]) == 3
+
+
+def test_player_businesses_and_employment_are_isolated_by_server():
+    owner = register("owner-v53-isolation@test.invalid", "OwnerIsolation")
+    worker = register("worker-v53-isolation@test.invalid", "WorkerIsolation")
+    buyer = register("buyer-v53-isolation@test.invalid", "BuyerIsolation")
+    with SessionLocal() as db:
+        owner_id = db.query(Account).filter_by(email="owner-v53-isolation@test.invalid").one().id
+        worker_id = db.query(Account).filter_by(email="worker-v53-isolation@test.invalid").one().id
+        buyer_id = db.query(Account).filter_by(email="buyer-v53-isolation@test.invalid").one().id
+        db.get(Account, owner_id).server_id = "v53-owner-isolation"
+        db.query(Profile).filter_by(account_id=owner_id).one().bank = 100000
+        db.query(Profile).filter_by(account_id=buyer_id).one().cash = 1000
+        db.get(Account, worker_id).server_id = "elite"
+        db.get(Account, buyer_id).server_id = "elite"
+        db.commit()
+
+    bought = client.post("/v53/businesses/buy", headers=owner,
+                         json={"business_key": "corner_cafe"})
+    assert bought.status_code == 200, bought.text
+    business_id = bought.json()["business"]["id"]
+
+    public_remote = client.get("/v53/businesses/public", headers=buyer)
+    assert public_remote.status_code == 200, public_remote.text
+    assert all(row["id"] != business_id for row in public_remote.json()["businesses"])
+
+    locations_remote = client.get("/v53/businesses/locations", headers=buyer)
+    assert locations_remote.status_code == 200, locations_remote.text
+    assert not any(row["occupied"] for row in locations_remote.json()["locations"]
+                   if row["location_key"] == bought.json()["business"]["location"]["key"])
+
+    cross_server_invite = client.post(
+        f"/v53/businesses/{business_id}/employees/invite",
+        headers=owner, json={"employee_account_id": worker_id}
+    )
+    assert cross_server_invite.status_code == 404, cross_server_invite.text
+
+    cross_server_purchase = client.post(
+        f"/v53/businesses/{business_id}/purchase", headers=buyer,
+        json={"product_key": "coffee", "quantity": 1}
+    )
+    assert cross_server_purchase.status_code == 404, cross_server_purchase.text
+
+    cross_server_owner_view = client.get(f"/v53/businesses/{business_id}/inventory", headers=buyer)
+    assert cross_server_owner_view.status_code == 404, cross_server_owner_view.text
+
+
+def test_storefront_locations_are_independent_per_server():
+    local = register("v53-location-local@test.invalid", "Local Store Owner")
+    remote = register("v53-location-remote@test.invalid", "Remote Store Owner")
+    local_id = client.get("/me", headers=local).json()["account_id"]
+    remote_id = client.get("/me", headers=remote).json()["account_id"]
+    with SessionLocal() as db:
+        db.get(Account, local_id).server_id = "v53-location-local"
+        db.get(Account, remote_id).server_id = "v53-location-remote"
+        db.get(Profile, local_id).bank = 100000
+        db.get(Profile, remote_id).bank = 100000
+        db.commit()
+
+    local_buy = client.post("/v53/businesses/buy", headers=local,
+                            json={"business_key":"corner_cafe"})
+    remote_buy = client.post("/v53/businesses/buy", headers=remote,
+                             json={"business_key":"corner_cafe"})
+    assert local_buy.status_code == 200, local_buy.text
+    assert remote_buy.status_code == 200, remote_buy.text
+    local_business = local_buy.json()["business"]
+    remote_business = remote_buy.json()["business"]
+    assert local_business["location"]["key"] == "cafe_01"
+    assert remote_business["location"]["key"] == "cafe_01"
+    assert local_business["id"] != remote_business["id"]
+
+    local_locations = client.get("/v53/businesses/locations", headers=local).json()["locations"]
+    remote_locations = client.get("/v53/businesses/locations", headers=remote).json()["locations"]
+    local_plot = next(x for x in local_locations if x["location_key"] == "cafe_01")
+    remote_plot = next(x for x in remote_locations if x["location_key"] == "cafe_01")
+    assert local_plot["occupied"] and remote_plot["occupied"]
+    assert local_plot["owned_by_you"] and remote_plot["owned_by_you"]
+
+    cross_view = client.get(f"/v53/businesses/{local_business['id']}/inventory", headers=remote)
+    assert cross_view.status_code == 404, cross_view.text

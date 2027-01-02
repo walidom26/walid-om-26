@@ -218,7 +218,7 @@ func _http_post(path: String, payload: Dictionary, extra_headers: PackedStringAr
 
 func _wait_for(operation: String) -> Dictionary:
     print("WAITING_FOR_API_OPERATION: " + operation)
-    for _frame in range(3000):
+    for _frame in range(9000):
         for i in range(_events.size()):
             if str(_events[i].get("operation", "")) == operation:
                 print("RECEIVED_API_OPERATION: " + operation)

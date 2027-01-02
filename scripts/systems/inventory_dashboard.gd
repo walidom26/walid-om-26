@@ -5,6 +5,9 @@ var _panel: PanelContainer
 var _status: Label
 var _inventory_list: VBoxContainer
 var _shop_list: VBoxContainer
+var _shop_heading: Label
+var _shop_filter := "all"
+var _current_shop_id := "general"
 var _pending_operation := ""
 var _inventory: Array = []
 var _shop_catalog: Array = []
@@ -67,10 +70,21 @@ func _build_ui() -> void:
     _inventory_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     inventory_scroll.add_child(_inventory_list)
 
-    var shop_title := Label.new()
-    shop_title.text = "المتجر"
-    shop_title.add_theme_font_size_override("font_size", 16)
-    body.add_child(shop_title)
+    _shop_heading = Label.new()
+    _shop_heading.text = "المتجر"
+    _shop_heading.add_theme_font_size_override("font_size", 16)
+    body.add_child(_shop_heading)
+    var filter_row := HBoxContainer.new()
+    body.add_child(filter_row)
+    for filter_data in [
+        ["الكل", "all"], ["مسدسات", "pistol"], ["رشاشات", "smg"],
+        ["بنادق", "rifle"], ["ذخيرة ودروع", "ammunition_armor"]
+    ]:
+        var filter_button := Button.new()
+        filter_button.text = str(filter_data[0])
+        var captured_filter := str(filter_data[1])
+        filter_button.pressed.connect(_set_shop_filter.bind(captured_filter))
+        filter_row.add_child(filter_button)
     var shop_scroll := ScrollContainer.new()
     shop_scroll.custom_minimum_size = Vector2(0, 180)
     shop_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -84,9 +98,26 @@ func _build_ui() -> void:
     close.pressed.connect(func(): _panel.visible = false)
     body.add_child(close)
 
+func open_weapon_shop(venue_id: String) -> void:
+    _current_shop_id = venue_id
+    match venue_id:
+        "weapon_shop_01": _shop_filter = "pistol"
+        "weapon_shop_02": _shop_filter = "smg"
+        "weapon_shop_03": _shop_filter = "rifle"
+        "weapon_shop_04": _shop_filter = "ammunition_armor"
+        _: _shop_filter = "all"
+    _panel.visible = true
+    _refresh()
+
+func _set_shop_filter(filter_id: String) -> void:
+    _shop_filter = filter_id
+    _render_shop()
+
 func _toggle_panel() -> void:
     _panel.visible = not _panel.visible
     if _panel.visible:
+        _current_shop_id = "general"
+        _shop_filter = "all"
         _refresh()
 
 func _refresh() -> void:
@@ -138,19 +169,44 @@ func _render_inventory() -> void:
 
 func _render_shop() -> void:
     _clear(_shop_list)
+    var titles := {"all":"المتجر العام","pistol":"متجر المسدسات","smg":"متجر الرشاشات",
+        "rifle":"متجر البنادق","ammunition_armor":"متجر الذخيرة والدروع"}
+    _shop_heading.text = str(titles.get(_shop_filter, "المتجر"))
     for item in _shop_catalog:
         if not item is Dictionary:
+            continue
+        var kind := str(item.get("kind", ""))
+        var category := str(item.get("category", ""))
+        if _shop_filter == "pistol" and category != "pistol":
+            continue
+        if _shop_filter == "smg" and category != "smg":
+            continue
+        if _shop_filter == "rifle" and category != "rifle":
+            continue
+        if _shop_filter == "ammunition_armor" and kind not in ["ammunition", "armor"]:
+            continue
+        if _shop_filter == "all" or _shop_filter.is_empty():
+            pass
+        elif _shop_filter not in ["pistol", "smg", "rifle", "ammunition_armor"]:
             continue
         var item_id := str(item.get("id", ""))
         var row := HBoxContainer.new()
         _shop_list.add_child(row)
         var label := Label.new()
-        label.text = "%s — %s$" % [str(item.get("name", item_id)), str(maxi(0, int(item.get("price", 0))))]
+        var price_text := "%s$" % str(maxi(0, int(item.get("price", 0))))
+        var gold_price := maxi(0, int(item.get("price_gold", 0)))
+        if gold_price > 0:
+            price_text += " + %d ذهب" % gold_price
+        var category_names := {"pistol":"مسدسات", "smg":"رشاشات", "rifle":"بنادق"}
+        var kind_names := {"weapon":"سلاح", "ammunition":"ذخيرة", "armor":"درع"}
+        var category_label := str(category_names.get(category, kind_names.get(kind, "")))
+        var category_text := " • " + category_label if not category_label.is_empty() else ""
+        label.text = "%s%s — %s" % [str(item.get("name", item_id)), category_text, price_text]
         label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
         row.add_child(label)
         var buy := Button.new()
         buy.text = "شراء"
-        buy.disabled = item_id.is_empty() or int(item.get("price", 0)) <= 0
+        buy.disabled = item_id.is_empty() or int(item.get("price", 0)) <= 0 or not _is_item_allowed_for_current_shop(item)
         buy.pressed.connect(func(): _buy_item(item_id))
         row.add_child(buy)
     if _shop_catalog.is_empty():
@@ -158,10 +214,22 @@ func _render_shop() -> void:
         empty.text = "المتجر غير متاح حالياً."
         _shop_list.add_child(empty)
 
+func _is_item_allowed_for_current_shop(item: Dictionary) -> bool:
+    var kind := str(item.get("kind", ""))
+    var category := str(item.get("category", ""))
+    if _current_shop_id == "general":
+        return kind not in ["weapon", "ammunition", "armor"]
+    match _current_shop_id:
+        "weapon_shop_01": return category == "pistol"
+        "weapon_shop_02": return category == "smg"
+        "weapon_shop_03": return category == "rifle"
+        "weapon_shop_04": return kind in ["ammunition", "armor"]
+        _: return false
+
 func _buy_item(item_id: String) -> void:
     if item_id.is_empty() or not _begin("shop_buy", "جارٍ شراء الغرض والتحقق من رصيدك..."):
         return
-    var err := ApiClient.buy_shop_item(item_id)
+    var err := ApiClient.buy_shop_item(item_id, _current_shop_id)
     if err != OK:
         _finish("تعذر إرسال طلب الشراء.")
 
@@ -194,7 +262,12 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
             _render_shop()
             _finish("تم تحديث الحقيبة والمتجر.")
         "shop_buy":
-            _finish("تم الشراء وإضافة الغرض إلى حسابك.")
+            var gold_text := "دون تغيير"
+            if payload.has("gold") and payload.get("gold") != null:
+                gold_text = str(payload.get("gold"))
+            _finish("تم شراء %s • الرصيد النقدي: $%s • الذهب: %s" % [
+                str(payload.get("item", "الغرض")), str(payload.get("cash", "—")), gold_text
+            ])
             _refresh()
         "use_item":
             var hunger := int(payload.get("hunger", 0))

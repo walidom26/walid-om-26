@@ -45,7 +45,13 @@ class LeaveIn(BaseModel):
     reason: str = Field(min_length=8, max_length=180)
 
 
-def register_v80_gang_membership(app, engine, current_account, db_dep):
+class LeadershipTransferIn(BaseModel):
+    account_id: int = Field(gt=0)
+    reason: str = Field(min_length=8, max_length=180)
+
+
+def register_v80_gang_membership(app, engine, current_account, db_dep, write_db_dep=None):
+    write_db_dep = write_db_dep or db_dep
     id_column = "BIGSERIAL PRIMARY KEY" if engine.dialect.name == "postgresql" else "INTEGER PRIMARY KEY AUTOINCREMENT"
     with engine.begin() as conn:
         conn.execute(text(f"""CREATE TABLE IF NOT EXISTS v80_gang_member_actions (
@@ -58,7 +64,23 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             issued_by INTEGER NOT NULL, reason VARCHAR(180) NOT NULL,
             severity VARCHAR(12) NOT NULL DEFAULT 'normal',
             status VARCHAR(12) NOT NULL DEFAULT 'active',
-            created_at INTEGER NOT NULL, resolved_at INTEGER)"""))
+            created_at INTEGER NOT NULL, resolved_at INTEGER,
+            membership_generation INTEGER NOT NULL DEFAULT 0)"""))
+        warning_columns = {column["name"] for column in inspect(conn).get_columns("v80_gang_member_warnings")}
+        if "membership_generation" not in warning_columns:
+            conn.execute(text("""ALTER TABLE v80_gang_member_warnings
+                ADD COLUMN membership_generation INTEGER NOT NULL DEFAULT 0"""))
+        # Attach legacy warnings only to the currently active membership.
+        # Warnings belonging to departed members are archived outside any
+        # future membership generation and can never auto-remove a rejoiner.
+        conn.execute(text("""UPDATE v80_gang_member_warnings
+            SET membership_generation=COALESCE((
+                SELECT m.membership_generation FROM v24_gang_members m
+                WHERE m.gang_id=v80_gang_member_warnings.gang_id
+                  AND m.account_id=v80_gang_member_warnings.target_id
+                  AND m.active=1
+            ),-1)
+            WHERE membership_generation=0"""))
         now = int(time.time())
         conn.execute(text("""UPDATE v24_gang_invites SET status='expired'
             WHERE status='pending' AND expires_at<=:now"""), {"now": now})
@@ -69,7 +91,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         conn.execute(text("""CREATE UNIQUE INDEX IF NOT EXISTS uq_v80_pending_gang_invite
             ON v24_gang_invites(gang_id,invitee_id) WHERE status='pending'"""))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v80_gang_actions ON v80_gang_member_actions(gang_id,created_at,id)"))
-        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v80_gang_warnings ON v80_gang_member_warnings(gang_id,target_id,status,id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_v80_gang_warnings_generation ON v80_gang_member_warnings(gang_id,target_id,membership_generation,status,id)"))
 
     def one(db, sql, **params):
         return db.execute(text(sql), params).mappings().first()
@@ -97,6 +119,56 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
                 {"gang": gang_id, "target": account_id, "hq": int(session["hq_no"]),
                  "room": int(session["room_no"]), "reason": reason[:180], "now": now})
 
+    def revoke_active_driver_leases(db, gang_id: int, account_id: int, reason: str) -> int:
+        # A member removal/leave must revoke delegated vehicle control in the
+        # same transaction as membership deactivation. Guard optional tables
+        # for migration/test installations where V82/V83 are not registered.
+        if not (inspect(db.get_bind()).has_table("v83_gang_driver_leases")
+                and inspect(db.get_bind()).has_table("v82_gang_fleet_bookings")):
+            return 0
+        now = int(time.time())
+        lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
+        leases = db.execute(text("""SELECT id,booking_id,vehicle_id,owner_id
+            FROM v83_gang_driver_leases
+            WHERE gang_id=:gang AND driver_id=:target AND status='active'
+            ORDER BY id""" + lock_suffix),
+            {"gang": gang_id, "target": account_id}).mappings().all()
+        for lease in leases:
+            db.execute(text("""UPDATE v83_gang_driver_leases
+                SET status='revoked',ended_at=:now,end_reason=:reason
+                WHERE id=:id AND status='active'"""),
+                {"now": now, "reason": reason[:180], "id": lease["id"]})
+            db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,
+                lease_token=NULL,lease_until=0,last_state_at=0
+                WHERE id=:vehicle AND owner_account_id=:owner"""),
+                {"vehicle": lease["vehicle_id"], "owner": lease["owner_id"]})
+        # A legacy or partially migrated active booking may have lost its
+        # lease row. Secure its vehicle before revoking the booking anyway.
+        active_bookings = db.execute(text("""SELECT id,vehicle_id,owner_id
+            FROM v82_gang_fleet_bookings
+            WHERE gang_id=:gang AND driver_id=:target AND status='active_driving'
+            ORDER BY id""" + lock_suffix),
+            {"gang": gang_id, "target": account_id}).mappings().all()
+        for booking in active_bookings:
+            db.execute(text("""UPDATE owned_vehicles SET stored=1,locked=1,
+                lease_token=NULL,lease_until=0,last_state_at=0
+                WHERE id=:vehicle AND owner_account_id=:owner"""),
+                {"vehicle": booking["vehicle_id"], "owner": booking["owner_id"]})
+        # Revoke every grant, not only a currently driven lease. Otherwise a
+        # removed member could rejoin later and reuse an old owner-issued key.
+        db.execute(text("""UPDATE v82_gang_vehicle_keys
+            SET status='revoked',revoked_at=:now
+            WHERE gang_id=:gang AND grantee_id=:target AND status='active'"""),
+            {"now": now, "gang": gang_id, "target": account_id})
+        # Invalidate pending reservations and handovers as well as active
+        # driving bookings, including legacy rows without a matching lease.
+        db.execute(text("""UPDATE v82_gang_fleet_bookings
+            SET status='revoked',released_at=:now,release_reason=:reason
+            WHERE gang_id=:gang AND driver_id=:target
+              AND status IN ('reserved','handover_confirmed','active_driving')"""),
+            {"now": now, "reason": reason[:180], "gang": gang_id, "target": account_id})
+        return len(leases)
+
     def normalize_rank(rank):
         value = str(rank or "member")
         if value in ("leader", "deputy"):
@@ -109,14 +181,18 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             return "warrior"
         return "recruit"
 
-    def actor_gang(db, account_id):
-        row = one(db, """SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id
+    def actor_gang(db, account_id, lock=False):
+        # Serialize every administrative decision against leadership transfers.
+        # SQLite write_db_dep already holds BEGIN IMMEDIATE; PostgreSQL locks
+        # the canonical gang row and actor membership before reading authority.
+        lock_clause = " FOR UPDATE OF m,g" if lock and db.get_bind().dialect.name == "postgresql" else ""
+        row = one(db, f"""SELECT g.id AS gang_id,g.name,g.tag,m.rank,m.account_id
             FROM v24_gang_members m
             JOIN v24_gangs g ON g.id=m.gang_id
             JOIN accounts actor ON actor.id=m.account_id
             JOIN accounts gang_owner ON gang_owner.id=g.owner_account_id
             WHERE m.account_id=:account AND m.active=1
-              AND actor.server_id=gang_owner.server_id""", account=account_id)
+              AND actor.server_id=gang_owner.server_id{lock_clause}""", account=account_id)
         if not row:
             raise HTTPException(403, "Active gang membership required")
         assigned = one(db, """SELECT rank_key FROM v73_gang_rank_assignments
@@ -129,7 +205,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
 
     def target_member(db, gang_id, account_id, server_id):
         lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
-        row = one(db, """SELECT m.account_id,m.rank FROM v24_gang_members m
+        row = one(db, """SELECT m.account_id,m.rank,m.membership_generation FROM v24_gang_members m
             JOIN accounts target_account ON target_account.id=m.account_id
             WHERE m.gang_id=:gang AND m.account_id=:target AND m.active=1
               AND target_account.server_id=:server""" + lock_suffix,
@@ -140,7 +216,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             WHERE account_id=:target AND gang_id=:gang""",
             target=account_id, gang=gang_id)
         rank = normalize_rank(assigned["rank_key"] if assigned else row["rank"])
-        return {"account_id": int(row["account_id"]), "rank": rank}
+        return {"account_id": int(row["account_id"]), "rank": rank, "membership_generation": int(row["membership_generation"] or 0)}
 
     def can_manage(actor, target_rank):
         if actor["rank"] == "leader":
@@ -179,7 +255,9 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             COALESCE((SELECT rank_key FROM v73_gang_rank_assignments a
                 WHERE a.account_id=m.account_id AND a.gang_id=m.gang_id),m.rank) AS effective_rank,
             (SELECT COUNT(*) FROM v80_gang_member_warnings w
-                WHERE w.gang_id=m.gang_id AND w.target_id=m.account_id AND w.status='active') AS active_warnings
+                WHERE w.gang_id=m.gang_id AND w.target_id=m.account_id
+                  AND w.membership_generation=m.membership_generation
+                  AND w.status='active') AS active_warnings
             FROM v24_gang_members m
             JOIN accounts member_account ON member_account.id=m.account_id
             LEFT JOIN profiles p ON p.account_id=m.account_id
@@ -200,8 +278,8 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
                     "three_active_warnings": "automatic_removal"}}
 
     @app.post("/v80/gangs/invites")
-    def v80_invite(data: InviteIn, account=Depends(current_account), db=Depends(db_dep)):
-        gang = actor_gang(db, account.id)
+    def v80_invite(data: InviteIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        gang = actor_gang(db, account.id, lock=True)
         leadership(gang)
         if active_member_count(db, gang["gang_id"], account.server_id) >= 25:
             raise HTTPException(409, "Gang is full (maximum 25 active members)")
@@ -249,7 +327,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         return {"version": "V80", "invites": [dict(row) for row in rows]}
 
     @app.post("/v80/gangs/invites/accept")
-    def v80_accept_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v80_accept_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         if one(db, "SELECT 1 FROM v24_gang_members WHERE account_id=:actor AND active=1", actor=account.id):
             raise HTTPException(409, "Already in a gang")
         now = int(time.time())
@@ -299,7 +377,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
                 "member_count": member_count + 1, "member_limit": 25}
 
     @app.post("/v80/gangs/invites/decline")
-    def v80_decline_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(db_dep)):
+    def v80_decline_invite(data: InviteDecisionIn, account=Depends(current_account), db=Depends(write_db_dep)):
         changed = db.execute(text("""UPDATE v24_gang_invites SET status='declined'
             WHERE id=:id AND invitee_id=:actor AND status='pending' AND expires_at>:now
               AND gang_id IN (
@@ -318,8 +396,8 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         return {"success": True, "status": "declined"}
 
     @app.post("/v80/gangs/members/rank")
-    def v80_change_rank(data: RankIn, account=Depends(current_account), db=Depends(db_dep)):
-        actor = actor_gang(db, account.id)
+    def v80_change_rank(data: RankIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        actor = actor_gang(db, account.id, lock=True)
         leadership(actor)
         if data.account_id == account.id:
             raise HTTPException(403, "You cannot change your own rank")
@@ -345,8 +423,8 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
                 "rank": data.rank}
 
     @app.post("/v80/gangs/members/remove")
-    def v80_remove_member(data: MemberActionIn, account=Depends(current_account), db=Depends(db_dep)):
-        actor = actor_gang(db, account.id)
+    def v80_remove_member(data: MemberActionIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        actor = actor_gang(db, account.id, lock=True)
         leadership(actor)
         if data.account_id == account.id:
             raise HTTPException(403, "Use the leave endpoint to leave your gang")
@@ -359,6 +437,7 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         if changed.rowcount != 1:
             raise HTTPException(409, "Membership changed; retry")
         revoke_hq_sessions(db, int(actor["gang_id"]), int(data.account_id), "membership_removed")
+        revoked_leases = revoke_active_driver_leases(db, int(actor["gang_id"]), int(data.account_id), "gang membership removed")
         db.execute(text("DELETE FROM v73_gang_rank_assignments WHERE account_id=:target AND gang_id=:gang"),
                    {"target": data.account_id, "gang": actor["gang_id"]})
         db.execute(text("""UPDATE v24_gang_invites SET status='cancelled'
@@ -367,11 +446,71 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         log_action(db, actor["gang_id"], account.id, data.account_id, "member_removed", data.reason,
                    previous=target["rank"])
         db.commit()
-        return {"success": True, "account_id": data.account_id, "status": "removed"}
+        return {"success": True, "account_id": data.account_id, "status": "removed", "revoked_driver_leases": revoked_leases}
+
+    @app.post("/v80/gangs/leadership/transfer")
+    def v80_transfer_leadership(data: LeadershipTransferIn,
+            account=Depends(current_account), db=Depends(write_db_dep)):
+        actor = actor_gang(db, account.id, lock=True)
+        if actor["rank"] != "leader":
+            raise HTTPException(403, "Only the current gang leader can transfer leadership")
+        if data.account_id == account.id:
+            raise HTTPException(400, "Choose another active gang member")
+        # Lock and re-check the canonical gang owner so concurrent transfers
+        # cannot both succeed or leave the owner pointer behind the rank table.
+        lock_suffix = " FOR UPDATE" if db.get_bind().dialect.name == "postgresql" else ""
+        gang_row = one(db, """SELECT id,owner_account_id FROM v24_gangs
+            WHERE id=:gang""" + lock_suffix, gang=actor["gang_id"])
+        if not gang_row or int(gang_row["owner_account_id"]) != int(account.id):
+            raise HTTPException(409, "Gang leadership changed; refresh and retry")
+        target = target_member(db, actor["gang_id"], data.account_id, account.server_id)
+        if target["rank"] == "leader":
+            raise HTTPException(409, "Target already has a leader assignment; reconcile gang leadership first")
+        now = int(time.time())
+        changed = db.execute(text("""UPDATE v24_gangs SET owner_account_id=:new_owner
+            WHERE id=:gang AND owner_account_id=:old_owner"""),
+            {"new_owner": data.account_id, "gang": actor["gang_id"],
+             "old_owner": account.id})
+        if changed.rowcount != 1:
+            raise HTTPException(409, "Leadership transfer was already processed")
+        # Enforce one canonical leader even if a legacy import left stale
+        # leader labels on other active roster rows.
+        db.execute(text("""UPDATE v24_gang_members SET rank='member'
+            WHERE gang_id=:gang AND active=1 AND account_id<>:new_owner AND rank='leader'"""),
+            {"gang": actor["gang_id"], "new_owner": data.account_id})
+        db.execute(text("""UPDATE v73_gang_rank_assignments SET rank_key='member',updated_at=:now
+            WHERE gang_id=:gang AND rank_key='leader' AND account_id<>:new_owner"""),
+            {"gang": actor["gang_id"], "new_owner": data.account_id, "now": now})
+        db.execute(text("""UPDATE v24_gang_members SET rank='member'
+            WHERE gang_id=:gang AND account_id=:old_owner AND active=1"""),
+            {"gang": actor["gang_id"], "old_owner": account.id})
+        db.execute(text("""UPDATE v24_gang_members SET rank='leader'
+            WHERE gang_id=:gang AND account_id=:new_owner AND active=1"""),
+            {"gang": actor["gang_id"], "new_owner": data.account_id})
+        db.execute(text("""INSERT INTO v73_gang_rank_assignments
+            (account_id,gang_id,rank_key,updated_at)
+            VALUES(:old_owner,:gang,'deputy',:now)
+            ON CONFLICT(account_id) DO UPDATE SET gang_id=:gang,
+                rank_key='deputy',updated_at=:now"""),
+            {"old_owner": account.id, "gang": actor["gang_id"], "now": now})
+        db.execute(text("""INSERT INTO v73_gang_rank_assignments
+            (account_id,gang_id,rank_key,updated_at)
+            VALUES(:new_owner,:gang,'leader',:now)
+            ON CONFLICT(account_id) DO UPDATE SET gang_id=:gang,
+                rank_key='leader',updated_at=:now"""),
+            {"new_owner": data.account_id, "gang": actor["gang_id"], "now": now})
+        log_action(db, actor["gang_id"], account.id, data.account_id,
+                   "leadership_transferred", data.reason, previous="leader", new="leader")
+        log_action(db, actor["gang_id"], account.id, account.id,
+                   "former_leader_demoted", data.reason, previous="leader", new="deputy")
+        db.commit()
+        return {"success": True, "gang_id": int(actor["gang_id"]),
+                "previous_leader": int(account.id), "new_leader": int(data.account_id),
+                "previous_leader_rank": "deputy", "new_leader_rank": "leader"}
 
     @app.post("/v80/gangs/leave")
-    def v80_leave_gang(data: LeaveIn, account=Depends(current_account), db=Depends(db_dep)):
-        actor = actor_gang(db, account.id)
+    def v80_leave_gang(data: LeaveIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        actor = actor_gang(db, account.id, lock=True)
         if actor["rank"] == "leader":
             raise HTTPException(409, "Gang leader must transfer leadership before leaving")
         changed = db.execute(text("""UPDATE v24_gang_members SET active=0,membership_generation=membership_generation+1
@@ -380,16 +519,17 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
         if changed.rowcount != 1:
             raise HTTPException(409, "Membership changed; retry")
         revoke_hq_sessions(db, int(actor["gang_id"]), int(account.id), "membership_left")
+        revoked_leases = revoke_active_driver_leases(db, int(actor["gang_id"]), int(account.id), "gang membership left")
         db.execute(text("DELETE FROM v73_gang_rank_assignments WHERE account_id=:actor AND gang_id=:gang"),
                    {"actor": account.id, "gang": actor["gang_id"]})
         log_action(db, actor["gang_id"], account.id, account.id, "member_left", data.reason,
                    previous=actor["rank"])
         db.commit()
-        return {"success": True, "status": "left"}
+        return {"success": True, "status": "left", "revoked_driver_leases": revoked_leases}
 
     @app.post("/v80/gangs/members/warnings")
-    def v80_issue_warning(data: MemberActionIn, account=Depends(current_account), db=Depends(db_dep)):
-        actor = actor_gang(db, account.id)
+    def v80_issue_warning(data: MemberActionIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        actor = actor_gang(db, account.id, lock=True)
         leadership(actor)
         if data.account_id == account.id:
             raise HTTPException(403, "You cannot issue a warning to yourself")
@@ -398,13 +538,16 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             raise HTTPException(403, "Your rank cannot discipline this member")
         now = int(time.time())
         warning_id = db.execute(text("""INSERT INTO v80_gang_member_warnings
-            (gang_id,target_id,issued_by,reason,severity,status,created_at)
-            VALUES(:gang,:target,:actor,:reason,'normal','active',:now) RETURNING id"""),
+            (gang_id,target_id,issued_by,reason,severity,status,created_at,membership_generation)
+            VALUES(:gang,:target,:actor,:reason,'normal','active',:now,:generation) RETURNING id"""),
             {"gang": actor["gang_id"], "target": data.account_id, "actor": account.id,
-             "reason": data.reason.strip(), "now": now}).scalar_one()
+             "reason": data.reason.strip(), "now": now,
+             "generation": target["membership_generation"]}).scalar_one()
         count = int(one(db, """SELECT COUNT(*) AS n FROM v80_gang_member_warnings
-            WHERE gang_id=:gang AND target_id=:target AND status='active'""",
-            gang=actor["gang_id"], target=data.account_id)["n"])
+            WHERE gang_id=:gang AND target_id=:target
+              AND membership_generation=:generation AND status='active'""",
+            gang=actor["gang_id"], target=data.account_id,
+            generation=target["membership_generation"])["n"])
         removed = False
         if count >= 3:
             changed = db.execute(text("""UPDATE v24_gang_members SET active=0,membership_generation=membership_generation+1
@@ -415,16 +558,19 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
                 revoke_hq_sessions(db, int(actor["gang_id"]), int(data.account_id), "three_active_warnings")
                 db.execute(text("DELETE FROM v73_gang_rank_assignments WHERE account_id=:target AND gang_id=:gang"),
                            {"target": data.account_id, "gang": actor["gang_id"]})
+                revoked_leases = revoke_active_driver_leases(db, int(actor["gang_id"]), int(data.account_id), "three active gang warnings")
+            else:
+                revoked_leases = 0
         log_action(db, actor["gang_id"], account.id, data.account_id,
                    "member_removed_three_warnings" if removed else "warning_issued",
                    data.reason, previous=target["rank"])
         db.commit()
         return {"success": True, "warning_id": int(warning_id), "active_warnings": count,
-                "member_removed": removed}
+                "member_removed": removed, "revoked_driver_leases": revoked_leases if removed else 0}
 
     @app.post("/v80/gangs/members/warnings/clear")
-    def v80_clear_warning(data: WarningClearIn, account=Depends(current_account), db=Depends(db_dep)):
-        actor = actor_gang(db, account.id)
+    def v80_clear_warning(data: WarningClearIn, account=Depends(current_account), db=Depends(write_db_dep)):
+        actor = actor_gang(db, account.id, lock=True)
         if actor["rank"] != "leader":
             raise HTTPException(403, "Only the gang leader can clear a disciplinary warning")
         warning = one(db, """SELECT * FROM v80_gang_member_warnings
@@ -432,16 +578,65 @@ def register_v80_gang_membership(app, engine, current_account, db_dep):
             id=data.warning_id, gang=actor["gang_id"])
         if not warning:
             raise HTTPException(404, "Active warning not found")
+        # A warning is actionable only inside the exact membership generation
+        # in which it was issued. Old warnings remain visible in history but
+        # cannot be edited after the member leaves or rejoins.
+        current_membership = one(db, """SELECT membership_generation FROM v24_gang_members
+            WHERE gang_id=:gang AND account_id=:target AND active=1""",
+            gang=actor["gang_id"], target=warning["target_id"])
+        if (not current_membership
+                or int(current_membership["membership_generation"]) != int(warning["membership_generation"])):
+            raise HTTPException(409, "Archived warning cannot be cleared; membership has changed")
         changed = db.execute(text("""UPDATE v80_gang_member_warnings
             SET status='cleared',resolved_at=:now
-            WHERE id=:id AND gang_id=:gang AND status='active'"""),
-            {"now": int(time.time()), "id": data.warning_id, "gang": actor["gang_id"]})
+            WHERE id=:id AND gang_id=:gang AND status='active'
+              AND membership_generation=:generation
+              AND EXISTS (SELECT 1 FROM v24_gang_members m
+                  WHERE m.gang_id=:gang AND m.account_id=:target AND m.active=1
+                    AND m.membership_generation=:generation)"""),
+            {"now": int(time.time()), "id": data.warning_id, "gang": actor["gang_id"],
+             "generation": warning["membership_generation"], "target": warning["target_id"]})
         if changed.rowcount != 1:
-            raise HTTPException(409, "Warning was already resolved")
+            raise HTTPException(409, "Warning or membership changed; refresh and retry")
         log_action(db, actor["gang_id"], account.id, int(warning["target_id"]),
                    "warning_cleared", data.reason)
         db.commit()
         return {"success": True, "warning_id": data.warning_id, "status": "cleared"}
+
+    @app.get("/v80/gangs/warnings")
+    def v80_warning_history(limit: int = 50, offset: int = 0,
+            account=Depends(current_account), db=Depends(db_dep)):
+        actor = actor_gang(db, account.id)
+        safe_limit = max(1, min(100, int(limit)))
+        safe_offset = max(0, min(100000, int(offset)))
+        rows = db.execute(text("""SELECT w.id,w.target_id,w.issued_by,w.reason,w.severity,
+                w.status,w.membership_generation,w.created_at,w.resolved_at,
+                COALESCE(target_profile.display_name,'لاعب') AS target_name,
+                COALESCE(issuer_profile.display_name,'إدارة العصابة') AS issuer_name,
+                CASE WHEN current_member.active=1
+                           AND current_member.membership_generation=w.membership_generation
+                     THEN 1 ELSE 0 END AS belongs_to_current_membership
+            FROM v80_gang_member_warnings w
+            LEFT JOIN profiles target_profile ON target_profile.account_id=w.target_id
+            LEFT JOIN profiles issuer_profile ON issuer_profile.account_id=w.issued_by
+            LEFT JOIN v24_gang_members current_member
+                ON current_member.gang_id=w.gang_id AND current_member.account_id=w.target_id
+            WHERE w.gang_id=:gang
+            ORDER BY w.created_at DESC,w.id DESC
+            LIMIT :limit OFFSET :offset"""),
+            {"gang": actor["gang_id"], "limit": safe_limit, "offset": safe_offset}).mappings().all()
+        total = int(one(db, "SELECT COUNT(*) AS n FROM v80_gang_member_warnings WHERE gang_id=:gang",
+            gang=actor["gang_id"])["n"])
+        events = []
+        for row in rows:
+            item = dict(row)
+            item["belongs_to_current_membership"] = bool(item["belongs_to_current_membership"])
+            item["effective_status"] = (item["status"] if item["belongs_to_current_membership"]
+                else "archived")
+            events.append(item)
+        return {"version": "V80", "gang_id": int(actor["gang_id"]),
+                "total": total, "limit": safe_limit, "offset": safe_offset,
+                "warnings": events}
 
     @app.get("/v80/gangs/audit")
     def v80_audit(limit: int = 50, account=Depends(current_account), db=Depends(db_dep)):

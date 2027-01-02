@@ -65,7 +65,15 @@ def register_v42(app, ns):
     FactionActionLog = ns["FactionActionLog"]
     current_account = ns["current_account"]
     db_dep = ns["db_dep"]
+    write_db_dep = ns.get("serialized_write_db_dep", db_dep)
     engine = ns["engine"]
+    revoke_faction_armory_assets = ns.get("revoke_faction_armory_assets")
+    import os
+    from app.faction_service_points_v41 import install_service_point_tables, read_service_points
+    from app.faction_progression_v41 import (
+        rank_thresholds_for_faction, PROMOTION_QUALIFICATIONS, QUALIFICATION_LABELS,
+    )
+    service_point_balances, service_point_ledger = install_service_point_tables(Account.metadata, engine)
 
     reprimands = Table(
         "faction_member_reprimands", Account.metadata,
@@ -168,6 +176,8 @@ def register_v42(app, ns):
 
     def remove_member(db, actor, target, target_account, account, actor_rank, target_rank, action, reason):
         old_faction = target.faction_id
+        if revoke_faction_armory_assets:
+            revoke_faction_armory_assets(db, target_account.id, old_faction)
         if FactionMemberUnit is not None:
             unit = db.get(FactionMemberUnit, target_account.id)
             if unit:
@@ -212,7 +222,7 @@ def register_v42(app, ns):
         return {"success": True, "rank_number": 0, "message": "تمت إضافة اللاعب إلى الفصيل بالرتبة 0"}
 
     @app.post("/v42/factions/members/promote")
-    def v42_faction_promote(data: FactionCommandAction, account=Depends(current_account), db=Depends(db_dep)):
+    def v42_faction_promote(data: FactionCommandAction, account=Depends(current_account), db=Depends(write_db_dep)):
         actor, target, target_account, actor_rank, target_rank = load_command_target(account, data.target_account_id, "promote", db)
         if target_rank >= 12 or (actor_rank in (11, 12) and target_rank >= 10):
             raise HTTPException(403, "لا يمكن تجاوز حدود الترقية المخصصة لرتبتك")
@@ -254,16 +264,53 @@ def register_v42(app, ns):
                 "required_task_types": required_task_types,
                 "tasks_remaining": max(0, required_tasks - completed_tasks),
             })
+        thresholds = rank_thresholds_for_faction(
+            actor.faction_id, os.getenv("FACTION_RANK_POINT_THRESHOLDS")
+        )
+        if thresholds is None:
+            raise HTTPException(503, "إعدادات نقاط الترقية غير صالحة؛ تم إيقاف الترقية حتى تصحيحها")
+        required_points = int(thresholds[next_rank])
+        earned_points = read_service_points(
+            db, service_point_balances, service_point_ledger, target_account.id, actor.faction_id
+        )
+        if earned_points < required_points:
+            raise HTTPException(409, detail={
+                "code": "faction_promotion_points_not_met",
+                "message": "نقاط الخدمة غير مكتملة لاعتماد الترقية",
+                "service_points": earned_points,
+                "required_points": required_points,
+                "points_remaining": required_points - earned_points,
+            })
+        required_course = PROMOTION_QUALIFICATIONS.get(actor.faction_id, {}).get(next_rank)
+        if required_course:
+            training_table = Account.metadata.tables.get("v23_faction_training")
+            qualified = bool(training_table is not None and db.execute(
+                select(training_table.c.id).where(
+                    training_table.c.account_id == target_account.id,
+                    training_table.c.faction_id == actor.faction_id,
+                    training_table.c.course_id == required_course,
+                    training_table.c.passed == True,
+                ).limit(1)
+            ).first())
+            if not qualified:
+                raise HTTPException(409, detail={
+                    "code": "faction_promotion_qualification_not_met",
+                    "message": "الترقية تتطلب اجتياز التأهيل المهني المطلوب",
+                    "required_qualification": required_course,
+                    "required_qualification_name": QUALIFICATION_LABELS.get(required_course, required_course),
+                })
         target.rank = next_rank + 1
         write_audit(db, account, actor, actor_rank, target_account, target_rank, "faction.member.promote",
                     f"from={target_rank};to={next_rank};faction_xp={faction_xp};required_xp={required_xp};"
                     f"unique_tasks={completed_tasks};required_tasks={required_tasks};task_types={task_types};"
-                    f"required_task_types={required_task_types};reason={data.reason.strip()}")
+                    f"required_task_types={required_task_types};service_points={earned_points};"
+                    f"required_points={required_points};qualification={required_course or 'none'};reason={data.reason.strip()}")
         db.commit()
         return {"success": True, "rank_number": next_rank, "faction_xp": faction_xp,
                 "unique_tasks": completed_tasks, "unique_task_types": task_types,
                 "required_xp": required_xp, "required_unique_tasks": required_tasks,
-                "required_task_types": required_task_types}
+                "required_task_types": required_task_types, "service_points": earned_points,
+                "required_points": required_points, "required_qualification": required_course}
 
     @app.post("/v42/factions/members/demote")
     def v42_faction_demote(data: FactionCommandAction, account=Depends(current_account), db=Depends(db_dep)):
@@ -396,6 +443,8 @@ def register_v42(app, ns):
                 db.delete(unit)
         if profile:
             profile.faction = "Civilian"
+        if revoke_faction_armory_assets:
+            revoke_faction_armory_assets(db, account.id, member.faction_id)
         db.delete(member)
         db.add(FactionActionLog(
             account_id=account.id, faction_id=intent["faction_id"],

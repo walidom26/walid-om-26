@@ -77,7 +77,7 @@ def install(app, ns):
 
     class MedicalSaleIn(BaseModel):
         target_account_id: int = Field(gt=0)
-        item_id: str = Field(pattern="^(medkit|bandage|medicine|pills)$")
+        item_id: str = Field(pattern="^(blood_bag|bandage|medical_kit|painkiller|medicine|pills|treatment_bag)$")
         quantity: int = Field(default=1, ge=1, le=5)
 
     class InviteIn(BaseModel):
@@ -259,12 +259,16 @@ def install(app, ns):
         await live_world.notify_account(target.id, {"type":"rp_faction_invite_notice","invite_id":row.id,"faction_id":member.faction_id})
         return {"success": True, "invite_id": row.id, "status": row.status, "expires_at": row.expires_at}
 
-    MEDICAL_ITEM_PRICES = {"medkit": 180, "bandage": 25, "medicine": 120, "pills": 90}
+    MEDICAL_ITEM_PRICES = {"blood_bag": 450, "bandage": 35, "medical_kit": 250, "painkiller": 90, "medicine": 160, "pills": 100, "treatment_bag": 350}
 
     @app.post("/rp/medical-sales")
     async def rp_medical_sale_create(data: MedicalSaleIn, account=Depends(current_account), db=Depends(write_db_dep)):
         member = _official_member(account, db, "ems")
-        if "ems.treat" not in faction_capabilities(member):
+        public_rank = max(0, int(member.rank or 1) - 1)
+        minimum_rank = 0 if data.item_id == "blood_bag" else 4
+        if public_rank < minimum_rank:
+            raise HTTPException(403, "هذه المستلزمات متاحة من رتبة الإسعاف الرابعة")
+        if "ems.treat" not in faction_capabilities(member) and data.item_id != "blood_bag":
             raise HTTPException(403, "رتبتك لا تسمح ببيع المستلزمات الطبية")
         target = db.get(Account, data.target_account_id)
         if not target:
@@ -287,6 +291,35 @@ def install(app, ns):
         await live_world.notify_account(target.id, {"type":"rp_medical_sale_notice","sale_id":row.id,"seller_id":account.id,"item_id":row.item_id,"quantity":row.quantity,"total":unit_price * row.quantity})
         return {"success": True, "sale_id": row.id, "item_id": row.item_id,
                 "quantity": row.quantity, "total": unit_price * row.quantity, "status": row.status}
+
+    @app.get("/rp/medical-sales/nearby")
+    def rp_medical_sales_nearby(account=Depends(current_account), db=Depends(db_dep)):
+        _official_member(account, db, "ems")
+        actor_session = live_world.by_account.get(account.id)
+        actor_pose = live_world.last_pose.get(account.id)
+        if not actor_session or not actor_pose or len(actor_pose) < 4:
+            raise HTTPException(409, "تعذر التحقق من موقعك الحالي")
+        now_mono = __import__("time").monotonic()
+        if now_mono - float(actor_pose[3]) > 8.0:
+            raise HTTPException(409, "بيانات موقعك قديمة")
+        candidates = db.execute(
+            select(Account, Profile).join(Profile, Profile.account_id == Account.id).where(
+                Account.server_id == account.server_id, Account.id != account.id
+            )
+        ).all()
+        buyers = []
+        for target, profile in candidates:
+            target_session = live_world.by_account.get(target.id)
+            target_pose = live_world.last_pose.get(target.id)
+            if not target_session or target_session[0] != actor_session[0]:
+                continue
+            if not target_pose or len(target_pose) < 4 or now_mono - float(target_pose[3]) > 8.0:
+                continue
+            distance = sum((float(target_pose[i]) - float(actor_pose[i])) ** 2 for i in range(3)) ** 0.5
+            if distance <= 6.0:
+                buyers.append({"account_id": target.id, "display_name": profile.display_name, "distance": round(distance, 1)})
+        buyers.sort(key=lambda row: (row["distance"], row["display_name"].casefold()))
+        return {"buyers": buyers[:20]}
 
     @app.get("/rp/medical-sales/pending")
     def rp_medical_sales_pending(account=Depends(current_account), db=Depends(db_dep)):

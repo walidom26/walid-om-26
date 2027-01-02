@@ -23,7 +23,8 @@ def setup_gang(suffix):
     leader_id, leader = register(f"leader-{suffix}-v55@test.invalid", "Leader")
     mentor_id, mentor = register(f"mentor-{suffix}-v55@test.invalid", "Mentor")
     mentee_id, mentee = register(f"mentee-{suffix}-v55@test.invalid", "Mentee")
-    assert client.post("/v24/gangs", headers=leader, json={"name":f"V55 Mentors {suffix}","tag":"M" + suffix.upper()}).status_code == 200
+    gang_create = client.post("/v24/gangs", headers=leader, json={"name":f"V55 Mentors {suffix}","tag":"M" + suffix.upper()})
+    assert gang_create.status_code == 200, gang_create.text
     invite = client.post("/v80/gangs/invites", headers=leader, json={"account_id":mentor_id})
     assert invite.status_code == 200, invite.text
     invite_id = client.get("/v80/gangs/invites", headers=mentor).json()["invites"][0]["id"]
@@ -92,3 +93,23 @@ def test_faction_duty_does_not_count_as_civilian_mentorship_progress():
         db.commit()
     state = client.get("/v55/mentorship", headers=mentee).json()["mentorships"][0]
     assert state["progress"] == 1
+
+
+def test_mentorship_cannot_pair_members_across_game_servers():
+    leader_id, leader, mentor_id, mentor, mentee_id, mentee = setup_gang("server-isolation")
+    remote_id, remote = register("remote-mentee-v55@test.invalid", "Remote Mentee")
+    with SessionLocal() as db:
+        db.get(Account, remote_id).server_id = "elite"
+        gang_id = db.execute(__import__("sqlalchemy").text(
+            "SELECT gang_id FROM v24_gang_members WHERE account_id=:a"
+        ), {"a": leader_id}).scalar_one()
+        db.execute(__import__("sqlalchemy").text("""INSERT INTO v24_gang_members
+            (gang_id,account_id,rank,active,joined_at)
+            VALUES(:g,:a,'member',1,:now)"""),
+            {"g": gang_id, "a": remote_id, "now": int(time.time())})
+        db.commit()
+    rejected = client.post("/v55/mentorship", headers=leader, json={
+        "mentor_account_id": mentor_id, "mentee_account_id": remote_id,
+    })
+    assert rejected.status_code == 400, rejected.text
+    assert client.get("/v55/mentorship", headers=mentee).status_code == 200
