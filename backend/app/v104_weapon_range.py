@@ -65,6 +65,21 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
                 UNIQUE(account_id, server_id)
             )
         """))
+        conn.execute(text(f"""
+            CREATE TABLE IF NOT EXISTS v104_weapon_range_enrollments (
+                id {serial} PRIMARY KEY,
+                account_id INTEGER NOT NULL REFERENCES accounts(id),
+                server_id VARCHAR(40) NOT NULL,
+                status VARCHAR(16) NOT NULL DEFAULT 'enrolled',
+                enrolled_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                UNIQUE(account_id, server_id)
+            )
+        """))
+        conn.execute(text("""
+            CREATE INDEX IF NOT EXISTS ix_v104_weapon_enrollment_server_owner
+            ON v104_weapon_range_enrollments(server_id, account_id, status)
+        """))
 
     class RangeSessionIn(BaseModel):
         session_id: int = Field(gt=0)
@@ -89,6 +104,18 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
               AND status='active' AND expires_at>:now
             ORDER BY id DESC LIMIT 1
         """), {"account": account_id, "server": server_id, "now": now}).mappings().first()
+
+    def current_enrollment(db, account_id, server_id, lock=False):
+        query = """
+            SELECT * FROM v104_weapon_range_enrollments
+            WHERE account_id=:account AND server_id=:server
+            ORDER BY id DESC LIMIT 1
+        """
+        if lock and engine.dialect.name == "postgresql":
+            query += " FOR UPDATE"
+        return db.execute(text(query), {
+            "account": account_id, "server": server_id,
+        }).mappings().first()
 
     def permit_payload(row):
         if not row:
@@ -195,9 +222,15 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
             """), {"now": now, "id": row["id"]})
             db.commit()
             row = latest_session(db, account)
+        enrollment = current_enrollment(db, account.id, account.server_id)
         return {
             "success": True,
             "permit": permit_payload(permit),
+            "enrollment": {
+                "enrolled": bool(enrollment and enrollment["status"] == "enrolled"),
+                "status": str(enrollment["status"]) if enrollment else "missing",
+                "enrolled_at": int(enrollment["enrolled_at"]) if enrollment else 0,
+            },
             "session": session_payload(row) if row else None,
             "course": {
                 "shots_required": SHOT_COUNT,
@@ -222,10 +255,29 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
         if latest and latest["status"] == "active" and int(latest["expires_at"]) > now:
             return {"success": True, "enrolled": True, "already_enrolled": True,
                     "session": session_payload(latest), "fee": 0}
+        enrollment = current_enrollment(db, account.id, account.server_id, lock=True)
+        if enrollment and str(enrollment["status"]) == "enrolled":
+            return {"success": True, "enrolled": True, "already_enrolled": True,
+                    "fee": 0, "message": "أنت مسجل بالفعل في دورة الرماية على هذا الخادم."}
         fee = 500
         if profile.bank < fee:
             raise HTTPException(400, "رصيد البنك غير كافٍ لرسوم التدريب")
         profile.bank -= fee
+        if enrollment:
+            db.execute(text("""
+                UPDATE v104_weapon_range_enrollments
+                SET status='enrolled',enrolled_at=:now,updated_at=:now
+                WHERE id=:id AND account_id=:account AND server_id=:server
+            """), {"now": now, "id": int(enrollment["id"]),
+                    "account": account.id, "server": account.server_id})
+        else:
+            db.execute(text("""
+                INSERT INTO v104_weapon_range_enrollments
+                    (account_id,server_id,status,enrolled_at,updated_at)
+                VALUES(:account,:server,'enrolled',:now,:now)
+            """), {"account": account.id, "server": account.server_id, "now": now})
+        # Keep the legacy account-wide row as a display/compatibility mirror only.
+        # Course eligibility is always read from the server-scoped table above.
         license_row = db.scalar(select(PlayerLicense).where(
             PlayerLicense.account_id == account.id,
             PlayerLicense.license_type == "weapon",
@@ -248,12 +300,9 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
         require_range_presence(db, account)
         if current_permit(db, account.id, account.server_id, now):
             raise HTTPException(409, "تصريح حمل السلاح ساري بالفعل")
-        license_row = db.scalar(select(PlayerLicense).where(
-            PlayerLicense.account_id == account.id,
-            PlayerLicense.license_type == "weapon",
-        ).order_by(PlayerLicense.id.desc()).with_for_update())
-        if not license_row:
-            raise HTTPException(409, "سجل أولاً في مركز تدريب السلاح")
+        enrollment = current_enrollment(db, account.id, account.server_id, lock=True)
+        if not enrollment or str(enrollment["status"]) != "enrolled":
+            raise HTTPException(409, "سجل أولاً في مركز تدريب السلاح على هذا الخادم")
         current = latest_session(db, account)
         if current and current["status"] == "active" and int(current["expires_at"]) > now:
             return {"success": True, **session_payload(current), "resumed": True}
@@ -355,6 +404,11 @@ def register_v104(app, engine, current_account, db_dep, serialized_write_db_dep,
                         VALUES(:account,:server,:session,'active',:now,:expires)
                     """), {"account": account.id, "server": account.server_id,
                             "session": data.session_id, "now": now, "expires": permit_expiry})
+                db.execute(text("""
+                    UPDATE v104_weapon_range_enrollments
+                    SET status='completed',updated_at=:now
+                    WHERE account_id=:account AND server_id=:server AND status='enrolled'
+                """), {"now": now, "account": account.id, "server": account.server_id})
                 db.execute(text("""
                     INSERT INTO v28_civic_audit(actor_id,target_id,action,details,created_at)
                     VALUES(:actor,:target,'weapon_range_pass',:details,:now)
