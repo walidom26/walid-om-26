@@ -26,6 +26,13 @@ with SessionLocal() as db:
     db.query(Profile).filter(Profile.account_id==aid).update({Profile.bank:100000})
     db.add(CivicLicense(account_id=aid,license_type="driving",issued_at=int(time.time()),training_session_id=0))
     db.commit()
+unlicensed_token,unlicensed_id=register('v22-no-license@example.com','V22NoLicense')
+with SessionLocal() as db:
+    db.query(Profile).filter(Profile.account_id==unlicensed_id).update({Profile.level:2})
+    db.commit()
+assert c.post('/v22/jobs/accept',headers=h(unlicensed_token),json={'job_id':'bus_driver'}).status_code==200
+assert c.post('/v22/jobs/start',headers=h(unlicensed_token)).status_code==403
+assert c.get('/v22/jobs/me',headers=h(unlicensed_token)).json()['active_run'] is None
 # Canonical money transfer: debit/credit/audit in same transaction; idem retry does not pay twice.
 before_a=c.get('/v22/economy/account',headers=h(a)).json(); before_b=c.get('/v22/economy/account',headers=h(b)).json()
 payload={'recipient_account_id':bid,'amount':1000,'from_pocket':'bank','to_pocket':'bank','memo':'اختبار تحويل','idempotency_key':'v22-transfer-test-0001'}
