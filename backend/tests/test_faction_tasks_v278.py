@@ -33,7 +33,13 @@ assert second.status_code==409,second.text
 claimed_board=client.get('/v27/factions/tasks',headers=h)
 claimed_patrol=next(t for t in claimed_board.json()['tasks'] if t['id']==patrol['id'])
 assert claimed_patrol['evidence_required'] is True and claimed_patrol['evidence_verified'] is False
-assert claimed_patrol.get('claimed_action_log_id', 0) >= 1
+with SessionLocal() as db:
+    claim_cursor = db.execute(text("SELECT claimed_action_log_id FROM v27_faction_tasks WHERE id=:task"),
+        {"task":patrol["id"]}).scalar_one()
+    stale_log_id = db.execute(text("SELECT MAX(id) FROM faction_action_logs WHERE account_id=:account AND action_key='police.report'"),
+        {"account":member.id}).scalar_one()
+    assert claim_cursor >= (stale_log_id or 0)
+assert "claimed_action_log_id" not in claimed_patrol
 missing_evidence=client.post('/v27/factions/tasks/complete',headers=h,json={'task_id':patrol['id'],'report':'تقرير بلا أي حدث موثق.'})
 assert missing_evidence.status_code==409 and missing_evidence.json()['detail']['code']=='faction_task_evidence_missing',missing_evidence.text
 patrol_action=client.post('/v23/police/actions',headers=h,json={'action':'report','details':'تقرير دورية ميدانية موثق بعد استلام المهمة.'})

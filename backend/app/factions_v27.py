@@ -499,7 +499,9 @@ def register_v27(app, engine, Account, current_account, db_dep, ns):
             review_report=review_record.details.split(";report=",1)[1] if ";report=" in review_record.details else ""
         evidence=task_evidence(db,account.id,actor["faction_id"],r["title"],r["claimed_action_log_id"],r["claimed_at"]) if r["status"] in ("claimed","pending_review") and assigned else TASK_EVIDENCE_RULES.get((actor["faction_id"],r["title"]))
         evidence_label=evidence["label"] if isinstance(evidence,dict) else evidence[1] if evidence else "لا يتطلب حدثاً إضافياً"
-        tasks.append({**dict(r),"review_available":bool(r["status"]=="pending_review" and actor["rank"]>=review_rank and actor["on_duty"]),
+        task_payload=dict(r)
+        task_payload.pop("claimed_action_log_id",None)
+        tasks.append({**task_payload,"review_available":bool(r["status"]=="pending_review" and actor["rank"]>=review_rank and actor["on_duty"]),
           "evidence_required":bool(evidence["required"] if isinstance(evidence,dict) else evidence is not None),
           "evidence_verified":bool(evidence["verified"] if isinstance(evidence,dict) else False),
           "evidence_label":evidence_label,
