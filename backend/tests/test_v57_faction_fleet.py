@@ -1,6 +1,8 @@
 """V57 faction fleet inspection and accountability tests."""
 import os, tempfile
 from pathlib import Path
+# The legacy fixture adapter is intentionally available only in test mode.
+os.environ.setdefault("APP_ENV", "test")
 _tmp = tempfile.TemporaryDirectory()
 os.environ["DATABASE_URL"] = "sqlite:///" + str(Path(_tmp.name) / "v57.db")
 os.environ["JWT_SECRET"] = "test-only-v57-fleet-secret-000000000000000000"
