@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "backend/app/main.py"
+      - "backend/app/v100_civic_progression.py"
       - "backend/requirements.txt"
       - "backend/tests/test_v100_civic_progression.py"
       - "backend/tests/test_vehicle_showrooms.py"
