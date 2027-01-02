@@ -4517,7 +4517,6 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     mission_run = _v22_active_mission_run_for_vehicle(db, row, account.id) if is_mission_only_vehicle(row.model_id) else None
     if is_mission_only_vehicle(row.model_id) and mission_run is None:
         raise HTTPException(403, "هذه المركبة لا تُستخدم إلا أثناء وردية النقل المسجلة لصاحبها.")
-    now=int(time.time())
     is_owner = int(row.owner_account_id) == int(account.id)
     booking = None
     if not is_owner:
@@ -4546,12 +4545,23 @@ def spawn_owned_vehicle(vehicle_id:int,data:Optional[VehicleSpawnIn]=None,accoun
     saved_position=db.get(PlayerState,account.id)
     requested_coordinates = (data.x, data.y, data.z) if data is not None else (None, None, None)
     if any(value is not None for value in requested_coordinates):
-        if any(value is None for value in requested_coordinates) or not saved_position:
-            raise HTTPException(400,"A complete parking position and saved player position are required")
-        spawn_distance = math.sqrt((data.x-saved_position.x)**2 + (data.y-saved_position.y)**2 + (data.z-saved_position.z)**2)
-        if spawn_distance > 12.0:
-            raise HTTPException(403,"Vehicle spawn point is too far from your last saved position")
-        row.world_x=data.x; row.world_y=data.y; row.world_z=data.z; row.world_heading=saved_position.heading
+        if any(value is None for value in requested_coordinates):
+            raise HTTPException(400,"A complete vehicle spawn position is required")
+        if mission_run:
+            spawn_distance = math.sqrt((data.x-row.world_x)**2 + (data.y-row.world_y)**2 + (data.z-row.world_z)**2)
+            if spawn_distance > 12.0:
+                raise HTTPException(403,"Mission vehicle must be collected at its assigned depot")
+            row.world_x=data.x; row.world_y=data.y; row.world_z=data.z
+        else:
+            if not saved_position:
+                raise HTTPException(400,"A saved player position is required for this parking position")
+            spawn_distance = math.sqrt((data.x-saved_position.x)**2 + (data.y-saved_position.y)**2 + (data.z-saved_position.z)**2)
+            if spawn_distance > 12.0:
+                raise HTTPException(403,"Vehicle spawn point is too far from your last saved position")
+            row.world_x=data.x; row.world_y=data.y; row.world_z=data.z; row.world_heading=saved_position.heading
+    elif mission_run:
+        # Keep the depot position created with the shift; never move a mission asset to the personal garage's last parking point.
+        pass
     elif saved_position:
         row.world_x=saved_position.x+3.0; row.world_y=saved_position.y; row.world_z=saved_position.z; row.world_heading=saved_position.heading
     row.stored=False; row.locked=False; row.lease_token=secrets.token_hex(24); row.lease_until=now+90; row.last_state_at=now
