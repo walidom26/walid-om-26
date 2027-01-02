@@ -141,5 +141,5 @@ def test_vehicle_action_request_ledger_hashes_payload_and_rejects_mismatched_ret
     assert "ON CONFLICT(vehicle_id,actor_id,request_id) DO NOTHING" in helper
     assert "payload_hash" in helper
     assert "different data" in helper
-    assert "response[\\"duplicate\\"] = True" in helper
+    assert 'response["duplicate"] = True' in helper
     assert "CREATE TABLE IF NOT EXISTS vehicle_action_requests" in TEXT
