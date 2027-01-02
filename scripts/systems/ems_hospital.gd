@@ -24,6 +24,8 @@ var _dispatch_request_pending := false
 var online_dispatch_id := 0
 var pending_incident_status := ""
 var treatment_request_pending := false
+var incident_create_pending := false
+var incident_claim_pending := false
 var call_marker: Node3D
 
 func _ready() -> void:

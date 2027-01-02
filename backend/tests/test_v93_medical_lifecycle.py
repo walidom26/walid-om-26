@@ -138,6 +138,8 @@ def test_ems_dispatch_ids_are_created_only_from_server_confirmation():
     ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
     request = ems.split("func _request_help() -> void:", 1)[1].split("func _apply_job()", 1)[0]
     create_result = ems.split('elif operation == "rp_emergency_create":', 1)[1].split('elif operation == "rp_emergency_list":', 1)[0]
+    assert "var incident_create_pending := false" in ems
+    assert "var incident_claim_pending := false" in ems
     assert "incident_create_pending" in ems
     assert "ApiClient.create_rp_emergency_incident(" in request
     assert "Time.get_unix_time_from_system() * 1000" not in request
