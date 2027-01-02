@@ -88,6 +88,30 @@ assert "def _is_temporary_vehicle(vehicle: OwnedVehicle) -> bool:" in backend_ma
 assert "مركبات التدريب والنقل الحكومي لا تسجل باسم المواطن" in (ROOT / "backend/app/v28_civic.py").read_text(encoding="utf-8")
 assert "def _active_job_fleet_session" in backend_main
 assert "def _close_job_fleet_session" in backend_main
+
+# Heavy transport vehicles are never civilian-owned or sold, and the client
+# cannot enter them without an active bus/trucker shift.
+catalog = backend_main.split("def vehicle_catalog():", 1)[1].split('@app.get("/vehicles/showrooms")', 1)[0]
+showrooms = backend_main.split("def vehicle_showrooms():", 1)[1].split('@app.post("/vehicles/buy")', 1)[0]
+buy = backend_main.split("def buy_vehicle(", 1)[1].split('@app.get("/properties/catalog")', 1)[0]
+assert '"city_bus", "cargo_truck"' in catalog
+assert 'value.get("category") not in {"bus", "truck"}' in catalog
+assert 'key not in {"city_bus", "cargo_truck"}' in catalog
+assert '"city_bus", "cargo_truck"' in showrooms
+assert 'value.get("category") not in {"bus", "truck"}' in showrooms
+assert 'data.item_id in {"city_bus", "cargo_truck"}' in buy
+assert 'item.get("category") in {"bus", "truck"}' in buy
+assert "لا يمكن شراؤها أو تسجيلها باسم المواطن" in buy
+
+civilian_vehicle_models = main.split("var models := [", 1)[1].split("\\n    ]", 1)[0]
+assert '"city_bus"' not in civilian_vehicle_models
+assert '"cargo_truck"' not in civilian_vehicle_models
+assert 'vehicle.set_meta("vehicle_model_id", "compact_sedan")' in main
+assert 'vehicle.set_meta("vehicle_model_id", model_id)' in main
+entry = main.split("func _toggle_vehicle() -> void:", 1)[1].split("\\nfunc ", 1)[0]
+assert 'candidate_model_id in ["city_bus", "cargo_truck"]' in entry
+assert "ApiClient.active_v22_job_run_id <= 0" in entry
+assert "مخصصة لورديات العمل فقط" in entry
 assert "vehicle_distance > 35.0" in backend_main
 assert "استلم مركبة الوردية الحكومية من المستودع قبل تنفيذ مراحل النقل" in backend_main
 assert '_close_job_fleet_session(db, run.id, "completed"' in backend_main
