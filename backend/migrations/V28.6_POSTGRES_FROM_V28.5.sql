@@ -10,5 +10,8 @@ WHERE account.id = licence.account_id
   AND licence.server_id = 'main'
   AND account.server_id <> 'main';
 
+ALTER TABLE v28_license_applications
+    ALTER COLUMN server_id TYPE VARCHAR(40);
+
 CREATE INDEX IF NOT EXISTS ix_v28_license_server_owner
     ON v28_license_applications(account_id, server_id, license_type, id);
