@@ -11,7 +11,7 @@ os.environ["JWT_SECRET"] = "test-only-v104-weapon-range-secret"
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
-from app.main import app, SessionLocal, Account, Profile, live_world
+from app.main import app, SessionLocal, Account, Profile, PlayerLicense, live_world
 from app import v104_weapon_range as range_module
 
 client = TestClient(app)
@@ -69,6 +69,15 @@ def main():
                 "session": int(foreign_session[0]), "now": clock.time(),
                 "expires": clock.time() + 365 * 86400})
         db.commit()
+        # Legacy account-wide approval and another server's enrollment must not
+        # authorize this server's training course.
+        db.add(PlayerLicense(account_id=account_id, license_type="weapon", status="approved"))
+        db.execute(text("""
+            INSERT INTO v104_weapon_range_enrollments(
+                account_id,server_id,status,enrolled_at,updated_at
+            ) VALUES(:account,:server,'enrolled',:now,:now)
+        """), {"account": account_id, "server": server_id + "-other", "now": clock.time()})
+        db.commit()
 
     room = f"{server_id}:v104-range-{account_id}"
     websocket = object()
@@ -84,6 +93,9 @@ def main():
         state = client.get("/rp/weapon-range/state", headers=headers)
         assert state.status_code == 200, state.text
         assert state.json()["permit"]["active"] is False, state.json()
+        assert state.json()["enrollment"]["enrolled"] is False, state.json()
+        legacy_only_start = client.post("/rp/weapon-range/start", headers=headers)
+        assert legacy_only_start.status_code == 409, legacy_only_start.text
 
         away_room = f"{server_id}:away-{account_id}"
         live_world.by_account[account_id] = (away_room, websocket)
@@ -97,8 +109,17 @@ def main():
         set_pose()
         enrolled = client.post("/rp/weapon-range/enroll", headers=headers)
         assert enrolled.status_code == 200 and enrolled.json()["fee"] == 500, enrolled.text
+        repeated_enroll = client.post("/rp/weapon-range/enroll", headers=headers)
+        assert repeated_enroll.status_code == 200 and repeated_enroll.json()["fee"] == 0, repeated_enroll.text
+        assert repeated_enroll.json()["already_enrolled"] is True, repeated_enroll.json()
         with SessionLocal() as db:
             assert db.get(Profile, account_id).bank == 1500
+            enrollment_rows = db.execute(text("""
+                SELECT server_id,status FROM v104_weapon_range_enrollments
+                WHERE account_id=:account
+            """), {"account": account_id}).mappings().all()
+            assert len(enrollment_rows) == 2, enrollment_rows
+            assert {row["server_id"] for row in enrollment_rows} == {server_id, server_id + "-other"}
 
         started = client.post("/rp/weapon-range/start", headers=headers)
         assert started.status_code == 200, started.text
@@ -162,6 +183,12 @@ def main():
         assert result.json()["completed"] is True
         assert result.json()["passed"] is True, result.json()
         assert result.json()["hits"] == 7 and result.json()["score"] == 70, result.json()
+        with SessionLocal() as db:
+            completed_enrollment = db.execute(text("""
+                SELECT status FROM v104_weapon_range_enrollments
+                WHERE account_id=:account AND server_id=:server
+            """), {"account": account_id, "server": server_id}).scalar_one()
+            assert completed_enrollment == "completed"
         status = client.get("/rp/weapon-range/state", headers=headers)
         assert status.status_code == 200 and status.json()["permit"]["active"] is True, status.text
         assert int(status.json()["permit"]["expires_at"]) == clock.time() + 365 * 86400
