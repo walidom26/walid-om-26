@@ -248,3 +248,12 @@ def test_ems_hospital_handoff_teleport_is_applied_to_the_local_character():
     assert "func _on_player_teleported(position: Vector3, reason: String = \"\") -> void:" in main
     assert "player.global_position = position" in main
     assert "body.velocity = Vector3.ZERO" in main
+
+
+
+def test_ems_dashboard_displays_server_confirmed_hospital_handoff_health():
+    ems = (ROOT / "scripts" / "systems" / "ems_hospital.gd").read_text(encoding="utf-8")
+    status_handler = ems.split('elif operation == "rp_emergency_status":', 1)[1].split('elif operation == "rp_emergency_treat":', 1)[0]
+    resolved = status_handler.split('"resolved":', 1)[1].split('_finalize_mission_completion()', 1)[0]
+    assert 'payload.get("patient_health",75)' in resolved
+    assert 'patient_condition = "تم تسليم المصاب إلى المستشفى واستعاد وعيه"' in resolved
