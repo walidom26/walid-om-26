@@ -6283,6 +6283,8 @@ def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_de
     # Retire legacy fishing jobs without leaving players locked in an active run.
     legacy_runs=db.scalars(select(JobRun).where(JobRun.account_id==account.id,JobRun.job_id=="fisher",JobRun.status=="active")).all()
     changed=bool(legacy_runs)
+    fleet_vehicles_returned = _v103_job_fleet["reconcile_expired_sessions"](db, account, int(time.time()))
+    changed = changed or bool(fleet_vehicles_returned)
     for legacy_run in legacy_runs:
         legacy_run.status="cancelled"
         legacy_run.completed_at=int(time.time())
@@ -6317,6 +6319,7 @@ def v22_my_job(account:Account=Depends(current_account),db:Session=Depends(db_de
         "career_progress":total_completed % 10,
         "career_next_rank_at":10 - (total_completed % 10),
         "next_waypoint": _v22_waypoint_payload(run.job_id, active_stages) if run else None,
+        "fleet_vehicles_returned": fleet_vehicles_returned,
     }
 @app.post("/v22/jobs/accept")
 def v22_accept_job(data:V22JobStartIn,account:Account=Depends(current_account),db:Session=Depends(db_dep)):
