@@ -202,3 +202,18 @@ def test_ems_reconnect_restores_only_the_call_assigned_to_the_current_character(
     assert 'mission_stage = "transport"' in listing
     assert 'int(call.get("assigned_to",0)) == 0' in listing
     assert 'existing.merge(server_call,true)' in listing
+
+
+
+def test_emergency_proximity_uses_current_authenticated_world_pose_before_durable_snapshot():
+    live = source_for("_rp_live_world_position")
+    resolver = source_for("_rp_player_position")
+    hospital = source_for("hospital_treatment")
+    assert "live_world.by_account.get(int(account_id))" in live
+    assert 'live_world.rooms.get(room, {}).get(int(account_id))' in live
+    assert 'entry.get("ws") is not websocket' in live
+    assert 'entry.get("state")' in live
+    assert "live_position = _rp_live_world_position(account_id)" in resolver
+    assert "if live_position is not None:" in resolver
+    assert "live_position = _rp_live_world_position(account.id)" in hospital
+    assert "if live_position is None and not durable_position:" in hospital
