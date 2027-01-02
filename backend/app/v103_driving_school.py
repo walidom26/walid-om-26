@@ -223,8 +223,8 @@ def register_v103(
                 for i, item in enumerate(DRIVING_ROUTE)
             ],
             "motorcycle_license_required": False,
-            "car_license_required": False,
-            "car_driving_course_optional": True,
+            "car_license_required": True,
+            "car_driving_course_optional": False,
         }
 
     @app.post("/rp/driving-school/enroll")
