@@ -6,7 +6,7 @@ os.environ["JWT_SECRET"] = "test-only-v284-emergency-secret-000000000"
 os.environ["APP_ENV"] = "test"
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from app.main import app, SessionLocal, Account, FactionMembership, PlayerState, MedicalState, PlayerItem, RpEmergencyIncident, RpEmergencyEvent, RpMedicalCareLog, RpMedicalSupplyIssue, live_world
+from app.main import app, SessionLocal, Account, FactionMembership, FactionActionLog, PlayerState, MedicalState, PlayerItem, RpEmergencyIncident, RpEmergencyEvent, RpMedicalCareLog, RpMedicalSupplyIssue, live_world
 
 client = TestClient(app)
 
@@ -141,6 +141,14 @@ with SessionLocal() as db:
     assert len(db.scalars(select(RpEmergencyEvent).where(RpEmergencyEvent.incident_id==incident_id)).all())>=6
     care = db.scalars(select(RpMedicalCareLog).where(RpMedicalCareLog.incident_id==incident_id)).all()
     assert len(care)==4 and care[-1].treatment=="hospital_handoff"
+    faction_evidence = db.scalars(select(FactionActionLog).where(
+        FactionActionLog.account_id==medic_id,
+        FactionActionLog.faction_id=="ems",
+        FactionActionLog.action_key.in_(("ems.patient_intake","ems.treat","ems.revive","ems.transport")),
+    )).all()
+    evidence_keys = {entry.action_key for entry in faction_evidence}
+    assert {"ems.patient_intake","ems.treat","ems.revive","ems.transport"} <= evidence_keys, evidence_keys
+    assert all(entry.target_account_id == caller_id for entry in faction_evidence)
 assert any('"type":"player_teleported"' in message and 'ems_hospital_handoff' in message for message in patient_socket.messages)
 assert live_world.rooms[patient_room][caller_id]["state"] == {"x":14.0,"y":0.15,"z":-14.0,"heading":0.0}
 print("PASS: server GPS, EMS dispatch, field-care gate, rescue timer, hospital handoff, player recovery, live teleport, nearby pose synchronization and treatment audit")
