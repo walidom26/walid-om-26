@@ -171,6 +171,27 @@ spawned_fleet = c.post(f'/vehicles/{fleet_vehicle_id}/spawn', headers=fleet_head
 assert spawned_fleet.status_code == 200, spawned_fleet.text
 fleet_lease_token = spawned_fleet.json()['lease_token']
 assert len(fleet_lease_token) >= 32
+# A transport checkpoint must use a recently reported government-vehicle pose,
+# not a cached coordinate left behind after the vehicle stops sending state.
+first_transport_waypoint = fleet_run.json()['first_waypoint']
+set_live_pose(fleet_account_id, first_transport_waypoint)
+with SessionLocal() as db:
+    fleet_vehicle = db.get(OwnedVehicle, fleet_vehicle_id)
+    fleet_vehicle.world_x = float(first_transport_waypoint['x'])
+    fleet_vehicle.world_z = float(first_transport_waypoint['z'])
+    fleet_vehicle.last_state_at = int(time.time()) - 20
+    db.commit()
+stale_fleet_progress = c.post('/v22/jobs/progress', headers=fleet_headers,
+    json={'run_id':fleet_run_id,'stage':'1','idempotency_key':'v22-fleet-stale-pose'})
+assert stale_fleet_progress.status_code == 409, stale_fleet_progress.text
+with SessionLocal() as db:
+    fleet_vehicle = db.get(OwnedVehicle, fleet_vehicle_id)
+    fleet_vehicle.last_state_at = int(time.time())
+    db.commit()
+fresh_fleet_progress = c.post('/v22/jobs/progress', headers=fleet_headers,
+    json={'run_id':fleet_run_id,'stage':'1','idempotency_key':'v22-fleet-fresh-pose'})
+assert fresh_fleet_progress.status_code == 200, fresh_fleet_progress.text
+assert fresh_fleet_progress.json()['completed_stages'] == 1
 # Temporary assets cannot be converted into personal, upgraded, registered or insured assets.
 assert c.post(f'/vehicles/{fleet_vehicle_id}/service', headers=fleet_headers,
               json={'action':'repair'}).status_code == 403
