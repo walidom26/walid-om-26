@@ -391,7 +391,7 @@ print("V65 car challenge client integration checks passed; server position proof
 main_gd = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 showroom_block = main_gd.split("func _showroom_models_for_role(role: String) -> Array[String]:", 1)[1].split("\n\nfunc _showroom_model_label", 1)[0]
 showroom_contract = {
-    "Standard Dealership": ["compact_sedan", "economy_hatch", "family_sedan", "family_suv", "pickup", "offroad_4x4", "electric_sedan", "taxi_sedan", "delivery_van", "city_bus", "cargo_truck"],
+    "Standard Dealership": ["compact_sedan", "economy_hatch", "family_sedan", "family_suv", "pickup", "offroad_4x4", "electric_sedan", "taxi_sedan", "delivery_van"],
     "Luxury Dealership": ["luxury_sedan", "luxury_limousine"],
     "Motorcycle Dealership": ["sport_motorcycle", "chopper_motorcycle", "scooter_motorcycle", "moped_motorcycle", "enduro_motorcycle"],
     "Sports Dealership": ["sport_coupe", "grand_tourer", "drag_coupe", "track_day_coupe", "rear_engine_sports_coupe"],
@@ -420,8 +420,11 @@ assert set(all_showroom_models) == backend_public_models, (
     f"extra={sorted(set(all_showroom_models) - backend_public_models)}"
 )
 print("PASS: in-world dealership inventories exactly match backend public vehicle catalog")
-assert not ({"police_sedan", "army_transport", "guard_suv", "ems_van", "mechanic_tow"} & set(all_showroom_models)), "Faction fleet vehicles must not appear in civilian showrooms"
-print("PASS: dealership inventories contain no duplicates or faction fleet vehicles")
+assert not ({"police_sedan", "army_transport", "guard_suv", "ems_van", "mechanic_tow", "city_bus", "cargo_truck"} & set(all_showroom_models)), "Faction and mission-only fleet vehicles must not appear in civilian showrooms"
+assert '"city_bus":{"name":"City Bus","price":0,"category":"bus","access":"job_only"' in backend_main_source
+assert '"cargo_truck":{"name":"Cargo Truck","price":0,"category":"truck","access":"job_only"' in backend_main_source
+require((ROOT / "backend/app/v103_job_fleet.py").is_file(), "mission-only bus/truck server lease module exists")
+print("PASS: dealership inventories contain no faction or mission-only fleet vehicles")
 
 # Career selection must not mutate the job contract of an active server shift.
 backend_job_source = backend_main_source.split("def v22_accept_job(", 1)[1].split("\n@app.post(\"/v22/jobs/start\")", 1)[0]
