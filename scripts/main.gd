@@ -7739,7 +7739,7 @@ func _show_v57_championship(payload: Dictionary) -> void:
                 var checkpoint_button := Button.new()
                 checkpoint_button.text = "تسجيل الوصول إلى النقطة التالية"
                 var event_id := championship_id
-                var next_key := checkpoint_keys[checkpoint_index]
+                var next_key: String = str(checkpoint_keys[checkpoint_index])
                 checkpoint_button.pressed.connect(func():
                     var checkpoint_error: Error = ApiClient.submit_v57_championship_checkpoint(event_id, next_key)
                     if checkpoint_error != OK: _set_status("لم يُرسل تسجيل النقطة: " + str(checkpoint_error))
