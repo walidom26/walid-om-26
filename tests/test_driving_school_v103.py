@@ -103,12 +103,12 @@ assert 'data.item_id in {"city_bus", "cargo_truck"}' in buy
 assert 'item.get("category") in {"bus", "truck"}' in buy
 assert "لا يمكن شراؤها أو تسجيلها باسم المواطن" in buy
 
-civilian_vehicle_models = main.split("var models := [", 1)[1].split("\\n    ]", 1)[0]
+civilian_vehicle_models = main.split("var models := [", 1)[1].split("\n    ]", 1)[0]
 assert '"city_bus"' not in civilian_vehicle_models
 assert '"cargo_truck"' not in civilian_vehicle_models
 assert 'vehicle.set_meta("vehicle_model_id", "compact_sedan")' in main
 assert 'vehicle.set_meta("vehicle_model_id", model_id)' in main
-entry = main.split("func _toggle_vehicle() -> void:", 1)[1].split("\\nfunc ", 1)[0]
+entry = main.split("func _toggle_vehicle() -> void:", 1)[1].split("\nfunc ", 1)[0]
 assert 'candidate_model_id in ["city_bus", "cargo_truck"]' in entry
 assert "ApiClient.active_v22_job_run_id <= 0" in entry
 assert "مخصصة لورديات العمل فقط" in entry
