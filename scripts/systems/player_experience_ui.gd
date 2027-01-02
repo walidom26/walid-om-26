@@ -27,7 +27,7 @@ var _gender := "male"
 var _skin := "medium"
 var _hair := "short"
 var _hair_color := "black"
-var _outfit := {"top":"street_jacket","bottom":"denim","shoes":"sneakers","body_type":"average","age_group":"adult"}
+var _outfit := {"top":"shirt","bottom":"denim","shoes":"sneakers","body_type":"average","age_group":"adult"}
 var _appearance_controls: Dictionary = {}
 var _phone_page := "الرئيسية"
 var _training_controls: Array[OptionButton] = []
@@ -111,6 +111,7 @@ func _operation_title(operation: String) -> String:
         "appearance_fetch":"جارٍ تحميل مظهر الشخصية…",
         "appearance_save":"جارٍ حفظ مظهر شخصيتك…",
         "wardrobe_owned":"جارٍ تحميل خزانة الملابس…", "wardrobe_buy":"جارٍ شراء قطعة الملابس…",
+        "wardrobe_buy_gold":"جارٍ شراء القطعة الذهبية من الخزانة…",
         "appearance_service":"جارٍ تنفيذ خدمة المظهر…",
         "logout":"جارٍ تسجيل الخروج بأمان…",
         "save_position":"جارٍ حفظ موقعك في المدينة…",
@@ -755,11 +756,17 @@ func _show_character() -> void:
     _appearance_controls["skin"] = skin_select
     _appearance_controls["hair"] = hair_select
     _appearance_controls["color"] = color_select
-    _option_outfit("نوع الجسم", "body_type", [["نحيف","slim"],["متوسط","average"],["رياضي","athletic"],["منحنيات","curvy"],["ممتلئ","stocky"]])
-    _option_outfit("الفئة العمرية", "age_group", [["شاب","young"],["بالغ","adult"],["ناضج","mature"],["كبير السن","senior"]])
-    _option_outfit("الملابس العلوية", "top", [["سترة حضرية","street_jacket"],["قميص","shirt"],["هودي","hoodie"],["فستان","dress"],["معطف طويل","trenchcoat"],["تي شيرت","tshirt"]])
-    _option_outfit("الملابس السفلية", "bottom", [["جينز","denim"],["شورت","shorts"],["تنورة","skirt"]])
-    _option_outfit("الأحذية", "shoes", [["أحذية يومية","sneakers"],["أحذية طويلة","boots"]])
+    _option_outfit("هيئة الشخصية المجانية", "body_type", [["متوازنة","average"]])
+    var character_style_note := Label.new()
+    character_style_note.text = "الهيئات الأخرى تُفتح من متجر الملابس والشخصيات مقابل الدولار أو الذهب حسب الندرة."
+    character_style_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    character_style_note.add_theme_font_size_override("font_size", 12)
+    character_style_note.add_theme_color_override("font_color", MUTED)
+    _body.add_child(character_style_note)
+    _option_outfit("الفئة العمرية", "age_group", [["بالغ","adult"]])
+    _option_outfit("الملابس العلوية المجانية", "top", [["قميص بسيط","shirt"]])
+    _option_outfit("الملابس السفلية المجانية", "bottom", [["جينز بسيط","denim"]])
+    _option_outfit("الحذاء المجاني", "shoes", [["حذاء يومي","sneakers"]])
     _button("حفظ الشخصية والدخول إلى المدينة", func():
         var err := ApiClient.save_character_appearance(_gender, _skin, _hair, _hair_color, _outfit.duplicate(true))
         if err != OK: _message("تعذر حفظ المظهر: " + str(err))
@@ -1865,12 +1872,12 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
     var appearance: Dictionary = payload.get("appearance", {})
     var current_outfit: Dictionary = appearance.get("outfit", {})
     var slot_labels := {"top":"ملابس علوية", "bottom":"ملابس سفلية", "shoes":"أحذية",
-                        "hat":"قبعات", "accessory":"إكسسوارات"}
+                        "hat":"قبعات", "accessory":"إكسسوارات", "body_type":"هيئة الشخصية", "age_group":"الفئة العمرية"}
     if catalog.is_empty():
         _message("كتالوج الملابس غير متاح حالياً.")
         return
     var summary := Label.new()
-    summary.text = "قطعك المملوكة: %d  •  الأسعار بعملة المدينة" % owned.size()
+    summary.text = "المملوك: %d  •  العادي بالدولار  •  الأسطوري والنخبة بالذهب" % owned.size()
     summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     summary.add_theme_color_override("font_color", MUTED)
     _body.add_child(summary)
@@ -1882,6 +1889,9 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
         var item_name := str(item.get("name", item_id))
         var slot := str(item.get("slot", ""))
         var price := int(item.get("price", 0))
+        var currency := str(item.get("currency", "USD"))
+        var rarity := str(item.get("rarity", "common"))
+        var rarity_labels := {"common":"عادي", "rare":"نادر", "special":"مميز", "legendary":"أسطوري", "elite":"نخبة"}
         var is_owned := bool(owned.get(item_id, false))
         var card := PanelContainer.new()
         card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1901,8 +1911,10 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
         title.add_theme_color_override("font_color", INK)
         details.add_child(title)
         var meta := Label.new()
-        var visual_note := "تنويع لون/خامة" if str(item.get("visual_type", "mesh")) == "material_variant" else "نموذج ثلاثي الأبعاد"
-        meta.text = "%s  •  %s  •  %s" % [str(slot_labels.get(slot, slot)), visual_note, "مملوكة" if is_owned else ("مجانية" if price == 0 else _format_currency(price))]
+        var visual_type := str(item.get("visual_type", "mesh"))
+        var visual_note := "تنويع لون/خامة" if visual_type == "material_variant" else ("تعديل شكل الجسم" if visual_type == "body_morphology" else "نموذج ثلاثي الأبعاد")
+        var price_label := "مملوكة" if is_owned else ("مجانية" if price == 0 else ("%s ذهب" % _format_currency(price) if currency == "GOLD" else "%s دولار" % _format_currency(price)))
+        meta.text = "%s  •  %s  •  %s  •  %s" % [str(slot_labels.get(slot, slot)), visual_note, str(rarity_labels.get(rarity, "عادي")), price_label]
         meta.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
         meta.add_theme_font_size_override("font_size", 12)
         meta.add_theme_color_override("font_color", GOLD if is_owned else MUTED)
@@ -1931,10 +1943,10 @@ func _render_character_wardrobe(payload: Dictionary) -> void:
                     _message("تعذر تجهيز القطعة: " + str(save_error))
             )
         else:
-            action.text = "شراء"
+            action.text = "شراء بالذهب" if currency == "GOLD" else "شراء"
             action.disabled = price <= 0
             action.pressed.connect(func():
-                var buy_error := ApiClient.buy_character_wardrobe_item(item_id)
+                var buy_error := ApiClient.buy_character_wardrobe_item_with_gold(item_id) if currency == "GOLD" else ApiClient.buy_character_wardrobe_item(item_id)
                 if buy_error != OK:
                     _message("تعذر شراء القطعة: " + str(buy_error))
             )
@@ -1972,7 +1984,7 @@ func _on_request_finished(operation: String, success: bool, payload: Dictionary)
     match operation:
         "wardrobe_owned":
             _render_character_wardrobe(payload)
-        "wardrobe_buy":
+        "wardrobe_buy", "wardrobe_buy_gold":
             _message("تم شراء القطعة وإضافتها إلى خزانتك.")
             ApiClient.fetch_character_wardrobe()
         "appearance_service":

@@ -714,6 +714,11 @@ func buy_character_wardrobe_item(item_id: String) -> Error:
         return ERR_INVALID_PARAMETER
     return _send("wardrobe_buy", "/character/wardrobe/buy", HTTPClient.METHOD_POST, {"item_id":item_id}, true)
 
+func buy_character_wardrobe_item_with_gold(item_id: String) -> Error:
+    if item_id.strip_edges().is_empty() or item_id.length() > 48:
+        return ERR_INVALID_PARAMETER
+    return _send("wardrobe_buy_gold", "/character/wardrobe/buy-gold", HTTPClient.METHOD_POST, {"item_id":item_id}, true)
+
 func purchase_appearance_service(service_type: String, selection: String) -> Error:
     if service_type not in ["hair_style", "hair_color", "skin_tone"] or selection.strip_edges().is_empty():
         return ERR_INVALID_PARAMETER

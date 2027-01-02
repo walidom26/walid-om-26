@@ -192,10 +192,12 @@ print("V26.2 static integration checks passed; device/Android/audio-server tests
 # V27.1.2 original vehicle asset pack and runtime integration.
 vehicle_assets = json.loads((ROOT / "assets/models/vehicles/vehicle_asset_manifest.json").read_text(encoding="utf-8"))
 original_vehicle_assets = [item for item in vehicle_assets.get("vehicles", []) if str(item.get("license", "")).startswith("Original WISE CITY RP")]
-attributed_vehicle_assets = [item for item in vehicle_assets.get("vehicles", []) if str(item.get("license", "")).startswith("CC BY 4.0")]
+attributed_vehicle_assets = [item for item in vehicle_assets.get("vehicles", []) if "CC BY 4.0" in str(item.get("license", ""))]
+cc0_vehicle_assets = [item for item in vehicle_assets.get("vehicles", []) if "CC0-1.0" in str(item.get("license", ""))]
 require(vehicle_assets.get("count") == 41 and len(vehicle_assets.get("vehicles", [])) == 41, "V27.1.2 includes 41 total vehicle GLBs")
 require(len(original_vehicle_assets) == 25, "V27.1.2 includes 25 original WISE CITY RP vehicle GLBs")
-require(len(attributed_vehicle_assets) == 10 and all(item.get("source_license") for item in attributed_vehicle_assets), "V27.1.2 includes 10 separately attributed CC BY vehicle GLBs")
+require(len(attributed_vehicle_assets) == 15 and all(item.get("source_license") for item in attributed_vehicle_assets), "V27.1.2 includes 15 separately attributed CC BY vehicle GLBs")
+require(len(cc0_vehicle_assets) == 1 and all(item.get("source_license") for item in cc0_vehicle_assets), "V27.1.2 includes one separately licensed CC0 flagship vehicle GLB")
 require((ROOT / "scripts/vehicle_visual_factory.gd").is_file(), "V27.1.2 vehicle visual factory exists")
 main_source = (ROOT / "scripts/main.gd").read_text(encoding="utf-8")
 require("VEHICLE_VISUAL_FACTORY.apply_model(vehicle, model_id" in main_source, "Owned vehicle spawn loads model-specific GLB")
@@ -879,12 +881,23 @@ def literal_assignment(tree, name):
     raise SystemExit("FAIL: missing literal assignment " + name)
 wardrobe_catalog = literal_assignment(backend_tree, "WARDROBE_CATALOG")
 wardrobe_bindings = literal_assignment(backend_tree, "WARDROBE_ASSET_BINDINGS")
+wardrobe_gold_catalog = literal_assignment(backend_tree, "WARDROBE_GOLD_CATALOG")
+wardrobe_morphology = literal_assignment(backend_tree, "WARDROBE_MORPHOLOGY")
 clothing_manifest = json.loads((ROOT / "assets/models/clothing/charactercreator_cc0/clothing.json").read_text(encoding="utf-8"))
 clothing_assets = {item["id"]: item for item in clothing_manifest.get("items", [])}
 require(set(wardrobe_catalog) == set(wardrobe_bindings),
         "every server wardrobe listing has an explicit visual asset binding")
 for wardrobe_id, binding in wardrobe_bindings.items():
     asset_id = binding["asset"]
+    if binding["visual_type"] == "body_morphology":
+        morphology_registered = any(
+            wardrobe_id in values for values in wardrobe_morphology.values()
+        )
+        require(
+            asset_id == "character_body" and morphology_registered,
+            f"body preset {wardrobe_id} resolves to the server-authoritative character morphology system",
+        )
+        continue
     require(asset_id in clothing_assets,
             f"wardrobe item {wardrobe_id} resolves to a declared garment mesh")
     asset = clothing_assets[asset_id]
@@ -897,8 +910,22 @@ for wardrobe_id, binding in wardrobe_bindings.items():
     require(binding["visual_type"] in {"mesh", "material_variant"},
             f"wardrobe visual type is explicit for {wardrobe_id}")
     if binding["visual_type"] == "material_variant":
-        require(wardrobe_catalog[wardrobe_id][3] in {"urban", "premium"},
-                f"material variants are clearly sold as paid color/material variants: {wardrobe_id}")
+        cash_offer = wardrobe_catalog[wardrobe_id]
+        rarity = str(cash_offer[3])
+        gold_offer = wardrobe_gold_catalog.get(wardrobe_id)
+        paid_cash_variant = (
+            int(cash_offer[2]) > 0 and rarity in {"urban", "premium"}
+        )
+        paid_gold_variant = (
+            isinstance(gold_offer, dict)
+            and int(gold_offer.get("gold", 0)) > 0
+            and str(gold_offer.get("rarity", "")) == rarity
+            and rarity in {"special", "legendary", "elite"}
+        )
+        require(
+            paid_cash_variant or paid_gold_variant,
+            f"material variants are sold as paid cash/gold color variants with matching rarity: {wardrobe_id}",
+        )
 require('item.get("visual_type", "mesh")' in wardrobe_ui and "تنويع لون/خامة" in wardrobe_ui,
         "wardrobe UI discloses color/material variants instead of implying new mesh silhouettes")
 
