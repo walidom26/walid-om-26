@@ -248,13 +248,13 @@ def _is_temporary_vehicle(vehicle: OwnedVehicle) -> bool:
     )
 
 
-def _has_current_car_license(db: Session, account_id: int, now: int) -> bool:
+def _has_current_car_license(db: Session, account_id: int, server_id: str, now: int) -> bool:
     current = db.execute(text("""
         SELECT id FROM v28_license_applications
-        WHERE account_id=:account AND license_type='car'
+        WHERE account_id=:account AND server_id=:server AND license_type='car'
           AND status='active' AND expires_at>:now
         ORDER BY id DESC LIMIT 1
-    """), {"account": account_id, "now": now}).first()
+    """), {"account": account_id, "server": server_id, "now": now}).first()
     if current is not None:
         return True
     # Keep legacy approved licences valid for characters created before V28.
@@ -296,7 +296,7 @@ def _require_vehicle_driving_authority(
         if int(vehicle.owner_account_id) != int(account.id) or not training:
             raise HTTPException(403, "سيارة التدريب لا تعمل إلا أثناء حصة قيادة نشطة")
         return
-    if not _has_current_car_license(db, int(account.id), now):
+    if not _has_current_car_license(db, int(account.id), str(account.server_id), now):
         raise HTTPException(
             403,
             "رخصة سياقة سيارة سارية مطلوبة للسيارات المدنية. "
@@ -7183,8 +7183,9 @@ register_v53_businesses(app, Base, engine, current_account, db_dep, Profile, Acc
 from app.v52_racing import register_v52
 register_v52(app, {"Base": Base, "engine": engine, "Account": Account, "Profile": Profile,
                    "WalletTransaction": WalletTransaction, "OwnedVehicle": OwnedVehicle,
-                   "PlayerState": PlayerState, "current_account": current_account,
-                   "admin_account": admin_account, "db_dep": db_dep})
+                   "PlayerState": PlayerState, "vehicle_catalog": VEHICLE_CATALOG,
+                   "current_account": current_account, "admin_account": admin_account,
+                   "db_dep": db_dep})
 
 
 # V64 persistent progression: created after all legacy models are registered.
