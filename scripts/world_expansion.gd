@@ -2292,7 +2292,7 @@ func fire_weapon_range_training_shot() -> Dictionary:
 	var camera_ray_origin := camera.project_ray_origin(aim_point)
 	var aim_direction := camera.project_ray_normal(aim_point)
 	# Bind server-scored rays to the live player eye, not the offset third-person camera.
-	var ray_origin := local_player.global_position + Vector3(0.0, 1.6, 0.0)
+	var ray_origin: Vector3 = local_player.global_position + Vector3(0.0, 1.6, 0.0)
 	var ray_end := camera_ray_origin + aim_direction * 115.0
 	var query := PhysicsRayQueryParameters3D.create(ray_origin, ray_end, 4)
 	query.collide_with_areas = false
