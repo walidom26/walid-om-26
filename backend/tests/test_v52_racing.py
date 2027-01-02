@@ -13,7 +13,12 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from app.v52_racing import next_weekly_race_start
+from app.vehicle_rules import vehicle_class
+import json
 RACING = (ROOT / "app" / "v52_racing.py").read_text(encoding="utf-8")
+MAIN = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
+VEHICLE_CATALOG = json.loads((ROOT.parent / "data" / "vehicles_catalog.json").read_text(encoding="utf-8"))
+VEHICLES_BY_ID = {item["id"]: item for item in VEHICLE_CATALOG["models"]}
 
 
 class V52RacingContractTests(unittest.TestCase):
@@ -34,9 +39,19 @@ class V52RacingContractTests(unittest.TestCase):
 
     def test_race_vehicle_classes_keep_motorcycles_and_job_fleet_separate(self):
         self.assertIn('vehicle_catalog = context["vehicle_catalog"]', RACING)
-        self.assertIn('vehicle_category = str(vehicle_spec.get("category", ""))', RACING)
+        self.assertIn("vehicle_category = vehicle_class(vehicle_spec)", RACING)
+        self.assertIn("category = vehicle_class(spec)", MAIN)
         self.assertIn('vehicle_category in {"bus", "truck"}', RACING)
         self.assertIn('\'"driving_school"\' in vehicle_extras', RACING)
+
+    def test_real_vehicle_catalog_classes_enforce_motorcycle_and_job_only_categories(self):
+        self.assertEqual(vehicle_class(VEHICLES_BY_ID["sport_motorcycle"]), "motorcycle")
+        self.assertEqual(vehicle_class(VEHICLES_BY_ID["city_bus"]), "bus")
+        self.assertEqual(vehicle_class(VEHICLES_BY_ID["cargo_truck"]), "truck")
+        self.assertEqual(vehicle_class(VEHICLES_BY_ID["compact_sedan"]), "family")
+        self.assertIn('if category == "motorcycle":', MAIN)
+        self.assertIn('category in {"bus", "truck"}', MAIN)
+        self.assertIn('vehicle_category in {"bus", "truck"}', RACING)
 
     def test_checkpoint_requires_an_unexpired_owned_vehicle_lease(self):
         self.assertIn('vehicle = db.get(OwnedVehicle, entry.vehicle_id)', RACING)
