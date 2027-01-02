@@ -187,6 +187,40 @@ repeat_dispatch = c.post('/rp/job-fleet/dispatch', headers=fleet_headers)
 assert repeat_dispatch.status_code == 200, repeat_dispatch.text
 assert repeat_dispatch.json()['already_dispatched'] is True
 assert repeat_dispatch.json()['vehicle_is_out'] is True
+# Expiring the four-hour session while its vehicle lease is still live must
+# atomically return the old vehicle, revoke its key, and permit redispatch.
+with SessionLocal() as db:
+    db.execute(text("UPDATE v103_job_fleet_sessions SET expires_at=:expired WHERE id=:id"),
+               {"expired": int(time.time()) - 1, "id": fleet_session_id})
+    fleet_vehicle = db.get(OwnedVehicle, fleet_vehicle_id)
+    fleet_vehicle.lease_until = int(time.time()) + 3600
+    db.commit()
+expired_lease_token = fleet_lease_token
+redispatch = c.post('/rp/job-fleet/dispatch', headers=fleet_headers)
+assert redispatch.status_code == 200, redispatch.text
+assert redispatch.json()["already_dispatched"] is False
+assert int(redispatch.json()["vehicle_id"]) == fleet_vehicle_id
+old_fleet_session_id = fleet_session_id
+fleet_session_id = int(redispatch.json()["session_id"])
+with SessionLocal() as db:
+    expired_session = db.execute(text(
+        "SELECT status,returned_at FROM v103_job_fleet_sessions WHERE id=:id"),
+        {"id": old_fleet_session_id}).mappings().one()
+    renewed_session = db.execute(text(
+        "SELECT status,vehicle_id FROM v103_job_fleet_sessions WHERE id=:id"),
+        {"id": fleet_session_id}).mappings().one()
+    fleet_vehicle = db.get(OwnedVehicle, fleet_vehicle_id)
+    assert expired_session["status"] == "expired" and int(expired_session["returned_at"]) > 0
+    assert renewed_session["status"] == "active" and int(renewed_session["vehicle_id"]) == fleet_vehicle_id
+    assert fleet_vehicle.stored is True and fleet_vehicle.locked is True
+    assert fleet_vehicle.lease_token is None and int(fleet_vehicle.lease_until) == 0
+old_lease_attempt = c.post(f'/vehicles/{fleet_vehicle_id}/state', headers=fleet_headers,
+    json={'lease_token':expired_lease_token,'x':-79.0,'y':0.15,'z':-18.0,'heading':0.0,'speed':1.0})
+assert old_lease_attempt.status_code == 409, old_lease_attempt.text
+renewed_spawn = c.post(f'/vehicles/{fleet_vehicle_id}/spawn', headers=fleet_headers)
+assert renewed_spawn.status_code == 200, renewed_spawn.text
+fleet_lease_token = renewed_spawn.json()['lease_token']
+assert fleet_lease_token and fleet_lease_token != expired_lease_token
 # Abandoning the exact shift immediately stores the government vehicle and invalidates its lease.
 abandon_fleet = c.post(f'/v22/jobs/abandon/{fleet_run_id}', headers=fleet_headers)
 assert abandon_fleet.status_code == 200, abandon_fleet.text
