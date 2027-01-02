@@ -28,7 +28,9 @@ assert "MIN_SHOT_INTERVAL = 1" in service
 assert "MIN_COURSE_SECONDS = 18" in service
 assert "secrets.compare_digest" in service
 assert "data.shot_index != stage" in service
-assert "data.target_index == expected_target" in service
+assert "expected_target = int(order[stage])" in service
+assert "score_server_ray(player, data.ray_origin, data.ray_direction, expected_target)" in service
+assert "data.target_index" not in service
 assert "require_range_presence(db, account, max_distance=105.0)" in service
 assert "365 * 86400" in service
 assert "'weapon_range_pass'" in service
