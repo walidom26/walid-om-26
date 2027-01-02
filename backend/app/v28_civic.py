@@ -16,6 +16,10 @@ def _upgrade_license_server_scope(engine):
                 "ALTER TABLE v28_license_applications "
                 "ADD COLUMN server_id VARCHAR(40) NOT NULL DEFAULT 'main'"
             ))
+    server_column = next(
+        column for column in inspect(engine).get_columns("v28_license_applications")
+        if column["name"] == "server_id"
+    )
     with engine.begin() as conn:
         # V28.5 introduced this column as VARCHAR(32) on some upgrade paths.
         conn.execute(text("""
@@ -32,10 +36,6 @@ def _upgrade_license_server_scope(engine):
                     AND accounts.server_id <> 'main'
               )
         """))
-        server_column = next(
-            column for column in inspect(engine).get_columns("v28_license_applications")
-            if column["name"] == "server_id"
-        )
         if engine.dialect.name == "postgresql" and getattr(server_column["type"], "length", None) != 40:
             conn.execute(text(
                 "ALTER TABLE v28_license_applications "
